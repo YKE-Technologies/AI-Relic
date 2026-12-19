@@ -1,0 +1,136 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  accent-color: #3b9eff;
+
+  /* Monochrome Containment Chassis */
+  --relic-void: #090a0d;
+  --relic-panel: #101218;
+  --relic-elevated: #161922;
+  --relic-border: #242936;
+  --relic-border-strong: #32394b;
+  --relic-text: #e6e8ee;
+  --relic-text-dim: #8b93a7;
+  --relic-text-muted: #5a6275;
+
+  /* Physics-Driven Blackbody Thermal Spectrum */
+  --thermal-crimson: #d93848;
+  --thermal-crimson-hi: #f04e5e;
+  --thermal-crimson-wash: rgba(217, 56, 72, 0.12);
+  --thermal-amber: #d99b38;
+  --thermal-white: #edf2fa;
+  --thermal-fusion: #3b9eff;
+  --thermal-fusion-hi: #6cc6ff;
+  --thermal-fusion-wash: rgba(59, 158, 255, 0.13);
+
+  /* Controlled Functional Semantics */
+  --status-verified: #4fb39a;
+  --status-critical: #ff4d5e;
+}
+
+* {
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: #242936 #090a0d;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: #090a0d;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: #242936;
+  border-radius: 3px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: #3b9eff;
+}
+
+*::-webkit-scrollbar-corner {
+  background: #090a0d;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--relic-void);
+  color: var(--relic-text);
+  font-family: "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
+}
+
+.font-mono-tabular {
+  font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.thermal-spectrum-bar {
+  background: linear-gradient(
+    90deg,
+    #6b1822 0%,
+    var(--thermal-crimson) 22%,
+    var(--thermal-amber) 48%,
+    var(--thermal-white) 72%,
+    var(--thermal-fusion) 90%,
+    var(--thermal-fusion-hi) 100%
+  );
+}
+
+.hud-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(36, 41, 54, 0.25) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(36, 41, 54, 0.25) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+@keyframes core-spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes core-spin-rev {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes core-pulse {
+  0%,
+  100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.animate-core-spin {
+  animation: core-spin-slow 24s linear infinite;
+  transform-origin: center;
+}
+
+.animate-core-spin-rev {
+  animation: core-spin-rev 16s linear infinite;
+  transform-origin: center;
+}
+
+.animate-core-pulse {
+  animation: core-pulse 3.2s ease-in-out infinite;
+}

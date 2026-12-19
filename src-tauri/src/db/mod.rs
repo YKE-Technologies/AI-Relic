@@ -1,0 +1,1633 @@
+mod bgs;
+mod social;
+mod types;
+
+pub use bgs::*;
+pub use social::*;
+pub use types::*;
+
+use crate::journal::models::{
+    ActiveDepot, CargoItem, CarrierCargoItem, DepotResource, FleetCarrier, PilotState, SystemSignal,
+};
+use chrono::Utc;
+use rusqlite::{params, Connection, OptionalExtension, Result as SqlResult};
+use serde::Deserialize;
+use std::path::PathBuf;
+
+const BASELINE_JSON: &str = include_str!("../../../data/hip_88323_baseline.json");
+const CATALOG_JSON: &str = include_str!("../../../data/trailblazers_catalog.json");
+
+pub fn resolve_db_path(fallback_dir: Option<PathBuf>) -> PathBuf {
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        let dir = PathBuf::from(appdata).join("YTEC").join("AI-Relic");
+        if std::fs::create_dir_all(&dir).is_ok() {
+            return dir.join("relic.db");
+        }
+    }
+    let dir = fallback_dir.unwrap_or_else(|| PathBuf::from("."));
+    let _ = std::fs::create_dir_all(&dir);
+    dir.join("relic.db")
+}
+
+pub fn open_and_initialize(fallback_dir: Option<PathBuf>) -> Result<Connection, String> {
+    let db_path = resolve_db_path(fallback_dir);
+    let conn = Connection::open(&db_path).map_err(|e| format!("open db: {e}"))?;
+    conn.pragma_update(None, "journal_mode", "WAL")
+        .map_err(|e| format!("wal pragma: {e}"))?;
+    initialize_schema_and_seed(&conn)?;
+    Ok(conn)
+}
+
+fn ensure_column(conn: &Connection, table: &str, col: &str, col_def: &str) -> Result<(), String> {
+    let mut stmt = conn
+        .prepare(&format!("PRAGMA table_info({table})"))
+        .map_err(|e| format!("pragma table_info({table}): {e}"))?;
+    let existing: Vec<String> = stmt
+        .query_map([], |row| row.get::<_, String>(1))
+        .map_err(|e| format!("query table_info({table}): {e}"))?
+        .filter_map(|r| r.ok())
+        .collect();
+    if !existing.iter().any(|c| c == col) {
+        conn.execute(
+            &format!("ALTER TABLE {table} ADD COLUMN {col} {col_def}"),
+            [],
+        )
+        .map_err(|e| format!("alter {table} add {col}: {e}"))?;
+    }
+    Ok(())
+}
+
+pub fn initialize_schema_and_seed(conn: &Connection) -> Result<(), String> {
+    conn.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS system_bodies (
+            body_id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            body_type TEXT NOT NULL,
+            sub_type TEXT,
+            parent_id INTEGER NOT NULL,
+            parent_type TEXT NOT NULL,
+            distance_to_arrival_ls REAL,
+            radius_m REAL,
+            mass REAL,
+            mass_unit TEXT,
+            surface_temp_k REAL,
+            gravity_g REAL,
+            landable INTEGER NOT NULL DEFAULT 0,
+            atmosphere_type TEXT,
+            volcanism_type TEXT,
+            semi_major_axis_m REAL,
+            eccentricity REAL NOT NULL DEFAULT 0.0,
+            inclination_rad REAL NOT NULL DEFAULT 0.0,
+            periapsis_rad REAL NOT NULL DEFAULT 0.0,
+            ascending_node_rad REAL NOT NULL DEFAULT 0.0,
+            mean_anomaly_rad REAL NOT NULL DEFAULT 0.0,
+            orbital_period_s REAL,
+            rotation_period_s REAL,
+            axial_tilt_rad REAL,
+            epoch_utc INTEGER NOT NULL,
+            rings_json TEXT NOT NULL DEFAULT '[]',
+            composition_json TEXT NOT NULL DEFAULT '[]',
+            materials_json TEXT NOT NULL DEFAULT '[]',
+            surface_signals_json TEXT NOT NULL DEFAULT '[]',
+            orbital_slots INTEGER,
+            surface_slots INTEGER,
+            source TEXT NOT NULL DEFAULT 'baseline',
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS system_stations (
+            market_id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            station_type TEXT NOT NULL,
+            controlling_faction TEXT,
+            primary_economy TEXT,
+            distance_to_arrival_ls REAL,
+            landing_pads_json TEXT,
+            state TEXT,
+            source TEXT NOT NULL DEFAULT 'baseline',
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS system_signals (
+            signal_key TEXT PRIMARY KEY,
+            signal_name TEXT NOT NULL,
+            signal_type TEXT,
+            is_station INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS construction_plans (
+            id TEXT PRIMARY KEY,
+            layer TEXT NOT NULL,
+            body_id INTEGER NOT NULL,
+            slot_kind TEXT NOT NULL,
+            slot_index INTEGER NOT NULL,
+            facility_key TEXT NOT NULL,
+            custom_name TEXT,
+            status TEXT NOT NULL DEFAULT 'planned',
+            priority INTEGER NOT NULL DEFAULT 0,
+            notes TEXT,
+            updated_by TEXT,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS active_depots (
+            market_id INTEGER PRIMARY KEY,
+            body_id INTEGER,
+            plan_id TEXT,
+            build_type TEXT,
+            station_name TEXT NOT NULL,
+            progress REAL NOT NULL DEFAULT 0.0,
+            complete INTEGER NOT NULL DEFAULT 0,
+            failed INTEGER NOT NULL DEFAULT 0,
+            resources_json TEXT NOT NULL DEFAULT '[]',
+            source_cmdr TEXT,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS depot_contributions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            market_id INTEGER NOT NULL,
+            cmdr_name TEXT,
+            commodity_symbol TEXT NOT NULL,
+            commodity_name TEXT NOT NULL,
+            amount INTEGER NOT NULL,
+            timestamp TEXT NOT NULL
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_depot_contributions_dedup
+            ON depot_contributions(market_id, commodity_symbol, amount, timestamp);
+
+        CREATE TABLE IF NOT EXISTS hauler_claims (
+            claim_id TEXT PRIMARY KEY,
+            depot_market_id INTEGER NOT NULL,
+            commodity_symbol TEXT NOT NULL,
+            cmdr_name TEXT NOT NULL,
+            claimed_tons INTEGER NOT NULL,
+            expires_at TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS fleet_carriers (
+            market_id INTEGER PRIMARY KEY,
+            callsign TEXT NOT NULL,
+            name TEXT,
+            carrier_type TEXT NOT NULL DEFAULT 'FleetCarrier',
+            owner_cmdr TEXT,
+            current_system TEXT,
+            parked_body_id INTEGER,
+            tritium INTEGER,
+            total_capacity INTEGER,
+            cargo_used INTEGER,
+            free_space INTEGER,
+            cargo_json TEXT NOT NULL DEFAULT '[]',
+            source TEXT NOT NULL DEFAULT 'journal_delta',
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS pilot_state (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            cmdr_name TEXT,
+            ship_type TEXT,
+            ship_name TEXT,
+            ship_ident TEXT,
+            current_system TEXT,
+            current_system_address INTEGER,
+            current_body_id INTEGER,
+            current_body_name TEXT,
+            docked INTEGER NOT NULL DEFAULT 0,
+            docked_station TEXT,
+            docked_market_id INTEGER,
+            cargo_count INTEGER NOT NULL DEFAULT 0,
+            cargo_json TEXT NOT NULL DEFAULT '[]',
+            updated_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS journal_cursor (
+            file_name TEXT PRIMARY KEY,
+            byte_offset INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS app_settings (
+            key TEXT PRIMARY KEY,
+            value_json TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS user_profiles (
+            user_id TEXT PRIMARY KEY,
+            auth_provider TEXT NOT NULL DEFAULT 'local',
+            cmdr_name TEXT NOT NULL DEFAULT 'YTEC Pilot',
+            handle TEXT,
+            squadron_title TEXT,
+            timezone TEXT,
+            bio TEXT NOT NULL DEFAULT '',
+            avatar_data_url TEXT,
+            encryption_pubkey TEXT,
+            discord_handle TEXT,
+            role TEXT NOT NULL DEFAULT 'architect',
+            approved INTEGER NOT NULL DEFAULT 1,
+            ship_cargo_capacity INTEGER NOT NULL DEFAULT 720,
+            default_pad_size TEXT NOT NULL DEFAULT 'L',
+            default_sourcing_ly INTEGER NOT NULL DEFAULT 50,
+            home_carrier_market_id INTEGER,
+            pinned_commodities_json TEXT NOT NULL DEFAULT '[]',
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS comms_messages (
+            id TEXT PRIMARY KEY,
+            room_id TEXT NOT NULL,
+            room_kind TEXT NOT NULL,
+            sender_id TEXT NOT NULL,
+            sender_cmdr TEXT NOT NULL,
+            sender_handle TEXT,
+            recipient_id TEXT,
+            body_text TEXT,
+            ciphertext_b64 TEXT,
+            nonce_b64 TEXT,
+            sender_pubkey_b64 TEXT,
+            recipient_pubkey_b64 TEXT,
+            attachment_json TEXT,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_comms_room_created
+            ON comms_messages (room_id, created_at ASC);
+
+        CREATE TABLE IF NOT EXISTS surface_pois (
+            poi_key TEXT PRIMARY KEY,
+            body_id INTEGER NOT NULL,
+            poi_name TEXT NOT NULL,
+            category TEXT NOT NULL DEFAULT 'human_poi',
+            latitude_deg REAL,
+            longitude_deg REAL,
+            first_seen_at TEXT NOT NULL,
+            last_seen_at TEXT NOT NULL,
+            last_seen_day TEXT NOT NULL,
+            sightings_count INTEGER NOT NULL DEFAULT 1,
+            distinct_days INTEGER NOT NULL DEFAULT 1
+        );
+
+        CREATE TABLE IF NOT EXISTS system_bgs_snapshots (
+            day_key TEXT PRIMARY KEY,
+            recorded_at TEXT NOT NULL,
+            population INTEGER NOT NULL DEFAULT 0,
+            allegiance TEXT NOT NULL DEFAULT 'Independent',
+            government TEXT NOT NULL DEFAULT 'None',
+            security TEXT NOT NULL DEFAULT 'Low Security',
+            economy TEXT NOT NULL DEFAULT 'Colony',
+            second_economy TEXT,
+            controlling_faction TEXT,
+            factions_json TEXT NOT NULL DEFAULT '[]',
+            conflicts_json TEXT NOT NULL DEFAULT '[]'
+        );
+        "#,
+    )
+    .map_err(|e| format!("schema init: {e}"))?;
+
+    // Upgrade older Phase 0/3/Account tables seamlessly
+    ensure_column(conn, "construction_plans", "owner_user_id", "TEXT")?;
+    ensure_column(conn, "hauler_claims", "owner_user_id", "TEXT")?;
+    ensure_column(conn, "user_profiles", "handle", "TEXT")?;
+    ensure_column(conn, "user_profiles", "squadron_title", "TEXT")?;
+    ensure_column(conn, "user_profiles", "timezone", "TEXT")?;
+    ensure_column(conn, "user_profiles", "bio", "TEXT NOT NULL DEFAULT ''")?;
+    ensure_column(conn, "user_profiles", "avatar_data_url", "TEXT")?;
+    ensure_column(conn, "user_profiles", "encryption_pubkey", "TEXT")?;
+    ensure_column(conn, "active_depots", "build_type", "TEXT")?;
+    ensure_column(
+        conn,
+        "system_bodies",
+        "composition_json",
+        "TEXT NOT NULL DEFAULT '[]'",
+    )?;
+    ensure_column(
+        conn,
+        "system_bodies",
+        "materials_json",
+        "TEXT NOT NULL DEFAULT '[]'",
+    )?;
+    ensure_column(
+        conn,
+        "system_bodies",
+        "surface_signals_json",
+        "TEXT NOT NULL DEFAULT '[]'",
+    )?;
+    ensure_column(
+        conn,
+        "system_bodies",
+        "surface_genuses_json",
+        "TEXT NOT NULL DEFAULT '[]'",
+    )?;
+    ensure_column(
+        conn,
+        "system_bodies",
+        "ring_hotspots_json",
+        "TEXT NOT NULL DEFAULT '[]'",
+    )?;
+    ensure_column(
+        conn,
+        "fleet_carriers",
+        "carrier_type",
+        "TEXT NOT NULL DEFAULT 'FleetCarrier'",
+    )?;
+    ensure_column(conn, "fleet_carriers", "total_capacity", "INTEGER")?;
+    ensure_column(conn, "fleet_carriers", "cargo_used", "INTEGER")?;
+    ensure_column(conn, "fleet_carriers", "free_space", "INTEGER")?;
+    ensure_column(
+        conn,
+        "system_stations",
+        "economies_json",
+        "TEXT NOT NULL DEFAULT '[]'",
+    )?;
+    ensure_column(
+        conn,
+        "system_stations",
+        "services_json",
+        "TEXT NOT NULL DEFAULT '[]'",
+    )?;
+    ensure_column(conn, "system_stations", "body_id", "INTEGER")?;
+    ensure_column(conn, "system_stations", "latitude_deg", "REAL")?;
+    ensure_column(conn, "system_stations", "longitude_deg", "REAL")?;
+    ensure_column(conn, "system_signals", "body_id", "INTEGER")?;
+
+    conn.execute(
+        "INSERT OR IGNORE INTO pilot_state (id) VALUES (1)",
+        [],
+    )
+    .map_err(|e| format!("init pilot_state: {e}"))?;
+
+    seed_baseline(conn)?;
+    apply_trailblazer_slot_survey(conn)?;
+    seed_default_settings(conn)?;
+    seed_public_distribution_config(conn);
+
+    // One-time cursor reset when parser capabilities upgrade (v5 adds HIP 88323 BGS Factions/Population history & StationEconomies)
+    const CURRENT_PARSER_VERSION: &str = "5";
+    let stored_ver = get_setting_str(conn, "journal_parser_version");
+    if stored_ver.as_deref() != Some(CURRENT_PARSER_VERSION) {
+        let _ = reset_journal_replay_state(conn);
+        let _ = set_setting_str(conn, "journal_parser_version", CURRENT_PARSER_VERSION);
+    }
+    Ok(())
+}
+
+/// Resets journal cursors and journal-derived delta state before a full replay from byte 0
+/// so `CargoTransfer` deltas and `depot_contributions` are reconstructed without double-counting.
+pub fn reset_journal_replay_state(conn: &Connection) -> Result<(), String> {
+    conn.execute("DELETE FROM journal_cursor", [])
+        .map_err(|e| format!("reset journal_cursor: {e}"))?;
+    conn.execute("DELETE FROM depot_contributions", [])
+        .map_err(|e| format!("reset depot_contributions: {e}"))?;
+    conn.execute(
+        "UPDATE fleet_carriers SET cargo_json = '[]' WHERE source != 'capi'",
+        [],
+    )
+    .map_err(|e| format!("reset non-capi carrier cargo: {e}"))?;
+    conn.execute(
+        "DELETE FROM system_stations WHERE station_type IN ('SpaceConstructionDepot', 'PlanetaryConstructionDepot')",
+        [],
+    )
+    .map_err(|e| format!("prune temp depots from system_stations: {e}"))?;
+    Ok(())
+}
+
+/// Loads optional public-only config (`supabaseUrl`, `supabaseAnonKey`, `frontierClientId`)
+/// from a sibling `ytec-config.json` next to `ai-relic.exe` or inside `%APPDATA%/YTEC/AI-Relic/`
+/// so YTEC colleagues can sign in immediately without manually pasting endpoint settings.
+fn seed_public_distribution_config(conn: &Connection) {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct PublicYtecConfig {
+        supabase_url: Option<String>,
+        supabase_anon_key: Option<String>,
+        frontier_client_id: Option<String>,
+    }
+
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("ytec-config.json"));
+        }
+    }
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        candidates.push(
+            PathBuf::from(appdata)
+                .join("YTEC")
+                .join("AI-Relic")
+                .join("ytec-config.json"),
+        );
+    }
+
+    for path in candidates {
+        let Ok(raw) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(cfg) = serde_json::from_str::<PublicYtecConfig>(&raw) else {
+            continue;
+        };
+        let apply_if_missing = |key: &str, val: Option<String>| {
+            if let Some(v) = val {
+                let trimmed = v.trim();
+                if !trimmed.is_empty() && !trimmed.contains("YOUR-") {
+                    let exists = get_setting_str(conn, key)
+                        .map(|s| !s.trim().is_empty())
+                        .unwrap_or(false);
+                    if !exists {
+                        let _ = set_setting_str(conn, key, trimmed);
+                    }
+                }
+            }
+        };
+        apply_if_missing("ytec_supabase_url", cfg.supabase_url);
+        apply_if_missing("ytec_supabase_anon_key", cfg.supabase_anon_key);
+        apply_if_missing("frontier_capi_client_id", cfg.frontier_client_id);
+        break;
+    }
+}
+
+fn seed_default_settings(conn: &Connection) -> Result<(), String> {
+    let defaults = [
+        ("active_layer", "\"local\""),
+        ("ai_core_enabled", "false"),
+        ("local_only_mode", "false"),
+        ("capi_poll_minutes", "15"),
+    ];
+    for (k, v) in defaults {
+        conn.execute(
+            "INSERT OR IGNORE INTO app_settings (key, value_json) VALUES (?1, ?2)",
+            params![k, v],
+        )
+        .map_err(|e| format!("seed setting {k}: {e}"))?;
+    }
+    Ok(())
+}
+
+/// One-time backfill of the CMDR's HIP 88323 Trailblazer building slot survey into
+/// existing local databases. Only fills capacities that are still unknown (NULL), or the
+/// placeholder 0 seeded for the three stars, so architect edits are never overwritten.
+fn apply_trailblazer_slot_survey(conn: &Connection) -> Result<(), String> {
+    const KEY: &str = "trailblazer_slot_survey_v1";
+    if get_setting_str(conn, KEY).as_deref() == Some("1") {
+        return Ok(());
+    }
+    // (body_id, orbital_slots, surface_slots); None = not recorded in the survey.
+    const SURVEY: &[(i64, Option<i64>, Option<i64>)] = &[
+        (1, Some(3), Some(0)),
+        (3, Some(3), Some(0)),
+        (4, Some(2), Some(0)),
+        (5, Some(2), Some(0)),
+        (6, Some(1), Some(4)),
+        (7, Some(1), Some(2)),
+        (8, Some(1), Some(0)),
+        (10, Some(1), Some(0)),
+        (11, Some(2), Some(0)),
+        (12, Some(1), Some(0)),
+        (13, Some(1), Some(2)),
+        (14, Some(1), Some(0)),
+        (15, Some(1), Some(0)),
+        (21, Some(2), None),
+        (22, Some(2), None),
+        (23, Some(2), Some(3)),
+        (36, Some(2), Some(0)),
+        (37, Some(3), Some(2)),
+        (38, Some(1), Some(2)),
+        (39, Some(2), Some(3)),
+        (40, Some(2), Some(2)),
+        (42, Some(1), Some(3)),
+        (43, Some(1), Some(3)),
+        (44, Some(1), Some(2)),
+        (45, Some(2), Some(2)),
+        (46, Some(1), Some(0)),
+        (48, Some(0), Some(1)),
+        (49, Some(2), Some(3)),
+        (50, Some(2), Some(3)),
+        (51, Some(1), Some(3)),
+        (52, Some(2), Some(4)),
+        (53, Some(1), Some(3)),
+        (54, Some(1), Some(0)),
+        (57, Some(2), Some(1)),
+        (59, Some(1), Some(3)),
+        (60, None, Some(3)),
+        (61, Some(1), Some(2)),
+        (62, Some(1), Some(2)),
+    ];
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|e| format!("begin trailblazer slot survey tx: {e}"))?;
+    for (body_id, orbital, surface) in SURVEY {
+        if let Some(v) = orbital {
+            tx.execute(
+                "UPDATE system_bodies SET orbital_slots = ?1 WHERE body_id = ?2 \
+                 AND (orbital_slots IS NULL OR (body_type = 'Star' AND orbital_slots = 0))",
+                params![v, body_id],
+            )
+            .map_err(|e| format!("survey orbital slots {body_id}: {e}"))?;
+        }
+        if let Some(v) = surface {
+            tx.execute(
+                "UPDATE system_bodies SET surface_slots = ?1 WHERE body_id = ?2 \
+                 AND (surface_slots IS NULL OR (body_type = 'Star' AND surface_slots = 0))",
+                params![v, body_id],
+            )
+            .map_err(|e| format!("survey surface slots {body_id}: {e}"))?;
+        }
+    }
+    let encoded = serde_json::to_string("1").map_err(|e| format!("encode {KEY}: {e}"))?;
+    tx.execute(
+        "INSERT OR REPLACE INTO app_settings (key, value_json) VALUES (?1, ?2)",
+        params![KEY, encoded],
+    )
+    .map_err(|e| format!("mark trailblazer slot survey: {e}"))?;
+    tx.commit()
+        .map_err(|e| format!("commit trailblazer slot survey: {e}"))?;
+    Ok(())
+}
+
+fn seed_baseline(conn: &Connection) -> Result<(), String> {
+    let payload: BaselinePayload =
+        serde_json::from_str(BASELINE_JSON).map_err(|e| format!("parse baseline json: {e}"))?;
+    let now = Utc::now().to_rfc3339();
+
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|e| format!("begin tx: {e}"))?;
+
+    for b in &payload.bodies {
+        let rings_json =
+            serde_json::to_string(&b.rings).map_err(|e| format!("rings json: {e}"))?;
+        let comp_json =
+            serde_json::to_string(&b.composition).map_err(|e| format!("comp json: {e}"))?;
+        let mats_json =
+            serde_json::to_string(&b.materials).map_err(|e| format!("mats json: {e}"))?;
+        let sigs_json =
+            serde_json::to_string(&b.surface_signals).map_err(|e| format!("sigs json: {e}"))?;
+        tx.execute(
+            r#"
+            INSERT INTO system_bodies (
+                body_id, name, body_type, sub_type, parent_id, parent_type,
+                distance_to_arrival_ls, radius_m, mass, mass_unit, surface_temp_k,
+                gravity_g, landable, atmosphere_type, volcanism_type,
+                semi_major_axis_m, eccentricity, inclination_rad, periapsis_rad,
+                ascending_node_rad, mean_anomaly_rad, orbital_period_s,
+                rotation_period_s, axial_tilt_rad, epoch_utc, rings_json,
+                composition_json, materials_json, surface_signals_json,
+                orbital_slots, surface_slots, source, updated_at
+            ) VALUES (
+                ?1, ?2, ?3, ?4, ?5, ?6,
+                ?7, ?8, ?9, ?10, ?11,
+                ?12, ?13, ?14, ?15,
+                ?16, ?17, ?18, ?19,
+                ?20, ?21, ?22,
+                ?23, ?24, ?25, ?26,
+                ?27, ?28, ?29,
+                ?30, ?31, 'baseline', ?32
+            )
+            ON CONFLICT(body_id) DO UPDATE SET
+                composition_json = CASE WHEN system_bodies.composition_json = '[]' THEN excluded.composition_json ELSE system_bodies.composition_json END,
+                materials_json = CASE WHEN system_bodies.materials_json = '[]' THEN excluded.materials_json ELSE system_bodies.materials_json END,
+                surface_signals_json = CASE WHEN system_bodies.surface_signals_json = '[]' THEN excluded.surface_signals_json ELSE system_bodies.surface_signals_json END,
+                -- Surveyed slot counts fill unknown (NULL) or placeholder-zero rows; a
+                -- non-zero value entered in the app is never overwritten by the baseline.
+                orbital_slots = CASE WHEN system_bodies.orbital_slots IS NULL OR (system_bodies.orbital_slots = 0 AND COALESCE(excluded.orbital_slots, 0) > 0) THEN excluded.orbital_slots ELSE system_bodies.orbital_slots END,
+                surface_slots = CASE WHEN system_bodies.surface_slots IS NULL OR (system_bodies.surface_slots = 0 AND COALESCE(excluded.surface_slots, 0) > 0) THEN excluded.surface_slots ELSE system_bodies.surface_slots END
+            "#,
+            params![
+                b.body_id,
+                b.name,
+                b.body_type,
+                b.sub_type,
+                b.parent_id,
+                b.parent_type,
+                b.distance_to_arrival_ls,
+                b.radius_m,
+                b.mass,
+                b.mass_unit,
+                b.surface_temp_k,
+                b.gravity_g,
+                if b.landable { 1 } else { 0 },
+                b.atmosphere_type,
+                b.volcanism_type,
+                b.semi_major_axis_m,
+                b.eccentricity,
+                b.inclination_rad,
+                b.periapsis_rad,
+                b.ascending_node_rad,
+                b.mean_anomaly_rad,
+                b.orbital_period_s,
+                b.rotation_period_s,
+                b.axial_tilt_rad,
+                b.epoch_utc,
+                rings_json,
+                comp_json,
+                mats_json,
+                sigs_json,
+                b.orbital_slots,
+                b.surface_slots,
+                now
+            ],
+        )
+        .map_err(|e| format!("seed body {}: {e}", b.body_id))?;
+    }
+
+    for s in &payload.stations {
+        let pads_json = s
+            .landing_pads
+            .as_ref()
+            .and_then(|p| serde_json::to_string(p).ok());
+        tx.execute(
+            r#"
+            INSERT OR IGNORE INTO system_stations (
+                market_id, name, station_type, controlling_faction, primary_economy,
+                distance_to_arrival_ls, landing_pads_json, state, source, updated_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'baseline', ?9)
+            "#,
+            params![
+                s.market_id,
+                s.name,
+                s.station_type,
+                s.controlling_faction,
+                s.primary_economy,
+                s.distance_to_arrival_ls,
+                pads_json,
+                s.state,
+                now
+            ],
+        )
+        .map_err(|e| format!("seed station {}: {e}", s.market_id))?;
+    }
+
+    tx.commit().map_err(|e| format!("commit baseline: {e}"))?;
+    Ok(())
+}
+
+pub fn load_pilot_state(conn: &Connection) -> Result<PilotState, String> {
+    let row = conn
+        .query_row(
+            r#"
+            SELECT cmdr_name, ship_type, ship_name, ship_ident,
+                   current_system, current_system_address, current_body_id, current_body_name,
+                   docked, docked_station, docked_market_id, cargo_count, cargo_json, updated_at
+            FROM pilot_state WHERE id = 1
+            "#,
+            [],
+            |r| {
+                let cargo_raw: String = r.get(12)?;
+                let cargo: Vec<CargoItem> = serde_json::from_str(&cargo_raw).unwrap_or_default();
+                Ok(PilotState {
+                    cmdr_name: r.get(0)?,
+                    ship_type: r.get(1)?,
+                    ship_name: r.get(2)?,
+                    ship_ident: r.get(3)?,
+                    current_system: r.get(4)?,
+                    current_system_address: r.get(5)?,
+                    current_body_id: r.get(6)?,
+                    current_body_name: r.get(7)?,
+                    docked: r.get::<_, i64>(8)? != 0,
+                    docked_station: r.get(9)?,
+                    docked_market_id: r.get(10)?,
+                    cargo_count: r.get(11)?,
+                    cargo,
+                    updated_at: r.get(13)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(|e| format!("load pilot_state: {e}"))?;
+
+    Ok(row.unwrap_or_default())
+}
+
+pub fn save_pilot_state(conn: &Connection, pilot: &PilotState) -> Result<(), String> {
+    let cargo_json =
+        serde_json::to_string(&pilot.cargo).map_err(|e| format!("encode cargo: {e}"))?;
+    conn.execute(
+        r#"
+        UPDATE pilot_state SET
+            cmdr_name = ?1, ship_type = ?2, ship_name = ?3, ship_ident = ?4,
+            current_system = ?5, current_system_address = ?6,
+            current_body_id = ?7, current_body_name = ?8,
+            docked = ?9, docked_station = ?10, docked_market_id = ?11,
+            cargo_count = ?12, cargo_json = ?13, updated_at = ?14
+        WHERE id = 1
+        "#,
+        params![
+            pilot.cmdr_name,
+            pilot.ship_type,
+            pilot.ship_name,
+            pilot.ship_ident,
+            pilot.current_system,
+            pilot.current_system_address,
+            pilot.current_body_id,
+            pilot.current_body_name,
+            if pilot.docked { 1 } else { 0 },
+            pilot.docked_station,
+            pilot.docked_market_id,
+            pilot.cargo_count,
+            cargo_json,
+            pilot.updated_at,
+        ],
+    )
+    .map_err(|e| format!("save pilot_state: {e}"))?;
+    Ok(())
+}
+
+pub fn load_active_depots(conn: &Connection) -> Result<Vec<ActiveDepot>, String> {
+    let mut stmt = conn
+        .prepare(
+            r#"
+            SELECT market_id, body_id, plan_id, build_type, station_name, progress, complete, failed,
+                   resources_json, source_cmdr, updated_at
+            FROM active_depots
+            ORDER BY complete ASC, updated_at DESC
+            "#,
+        )
+        .map_err(|e| format!("prepare depots: {e}"))?;
+
+    let rows: SqlResult<Vec<ActiveDepot>> = stmt
+        .query_map([], |r| {
+            let res_raw: String = r.get(8)?;
+            let resources: Vec<DepotResource> = serde_json::from_str(&res_raw).unwrap_or_default();
+            Ok(ActiveDepot {
+                market_id: r.get(0)?,
+                body_id: r.get(1)?,
+                plan_id: r.get(2)?,
+                build_type: r.get(3)?,
+                station_name: r.get(4)?,
+                progress: r.get(5)?,
+                complete: r.get::<_, i64>(6)? != 0,
+                failed: r.get::<_, i64>(7)? != 0,
+                resources,
+                source_cmdr: r.get(9)?,
+                updated_at: r.get(10)?,
+            })
+        })
+        .map_err(|e| format!("query depots: {e}"))?
+        .collect();
+    rows.map_err(|e| format!("collect depots: {e}"))
+}
+
+pub fn load_fleet_carriers(conn: &Connection) -> Result<Vec<FleetCarrier>, String> {
+    let mut stmt = conn
+        .prepare(
+            r#"
+            SELECT market_id, callsign, name, carrier_type, owner_cmdr, current_system,
+                   parked_body_id, tritium, total_capacity, cargo_used, free_space,
+                   cargo_json, source, updated_at
+            FROM fleet_carriers
+            ORDER BY updated_at DESC
+            "#,
+        )
+        .map_err(|e| format!("prepare carriers: {e}"))?;
+
+    let rows: SqlResult<Vec<FleetCarrier>> = stmt
+        .query_map([], |r| {
+            let cargo_raw: String = r.get(11)?;
+            let cargo: Vec<CarrierCargoItem> = serde_json::from_str(&cargo_raw).unwrap_or_default();
+            Ok(FleetCarrier {
+                market_id: r.get(0)?,
+                callsign: r.get(1)?,
+                name: r.get(2)?,
+                carrier_type: r.get(3)?,
+                owner_cmdr: r.get(4)?,
+                current_system: r.get(5)?,
+                parked_body_id: r.get(6)?,
+                tritium: r.get(7)?,
+                total_capacity: r.get(8)?,
+                cargo_used: r.get(9)?,
+                free_space: r.get(10)?,
+                cargo,
+                source: r.get(12)?,
+                updated_at: r.get(13)?,
+            })
+        })
+        .map_err(|e| format!("query carriers: {e}"))?
+        .collect();
+    rows.map_err(|e| format!("collect carriers: {e}"))
+}
+
+pub fn load_system_signals(conn: &Connection) -> Result<Vec<SystemSignal>, String> {
+    let mut stmt = conn
+        .prepare(
+            r#"
+            SELECT signal_key, body_id, signal_name, signal_type, is_station, updated_at
+            FROM system_signals
+            ORDER BY is_station DESC, signal_name ASC
+            "#,
+        )
+        .map_err(|e| format!("prepare signals: {e}"))?;
+
+    let rows: SqlResult<Vec<SystemSignal>> = stmt
+        .query_map([], |r| {
+            Ok(SystemSignal {
+                signal_key: r.get(0)?,
+                body_id: r.get(1)?,
+                signal_name: r.get(2)?,
+                signal_type: r.get(3)?,
+                is_station: r.get::<_, i64>(4)? != 0,
+                updated_at: r.get(5)?,
+            })
+        })
+        .map_err(|e| format!("query signals: {e}"))?
+        .collect();
+    rows.map_err(|e| format!("collect signals: {e}"))
+}
+
+pub fn load_system_snapshot(
+    conn: &Connection,
+    requested_layer: Option<String>,
+) -> Result<SystemSnapshot, String> {
+    let payload: BaselinePayload =
+        serde_json::from_str(BASELINE_JSON).map_err(|e| format!("parse baseline meta: {e}"))?;
+
+    let stored_layer =
+        get_setting_str(conn, "active_layer").unwrap_or_else(|| "local".to_string());
+    let active_layer = requested_layer.unwrap_or(stored_layer);
+    let local_only_mode = get_setting_bool(conn, "local_only_mode").unwrap_or(false);
+
+    let mut stmt = conn
+        .prepare(
+            r#"
+            SELECT
+                body_id, name, body_type, sub_type, parent_id, parent_type,
+                distance_to_arrival_ls, radius_m, mass, mass_unit, surface_temp_k,
+                gravity_g, landable, atmosphere_type, volcanism_type,
+                semi_major_axis_m, eccentricity, inclination_rad, periapsis_rad,
+                ascending_node_rad, mean_anomaly_rad, orbital_period_s,
+                rotation_period_s, axial_tilt_rad, epoch_utc, rings_json,
+                composition_json, materials_json, surface_signals_json,
+                surface_genuses_json, ring_hotspots_json,
+                orbital_slots, surface_slots, source
+            FROM system_bodies
+            ORDER BY body_id ASC
+            "#,
+        )
+        .map_err(|e| format!("prepare bodies: {e}"))?;
+
+    let bodies: SqlResult<Vec<SystemBody>> = stmt
+        .query_map([], |row| {
+            let rings_raw: String = row.get(25)?;
+            let comp_raw: String = row.get(26)?;
+            let mats_raw: String = row.get(27)?;
+            let sigs_raw: String = row.get(28)?;
+            let genuses_raw: String = row.get(29)?;
+            let hotspots_raw: String = row.get(30)?;
+            let rings: Vec<RingInfo> = serde_json::from_str(&rings_raw).unwrap_or_default();
+            let composition: Vec<CompositionEntry> =
+                serde_json::from_str(&comp_raw).unwrap_or_default();
+            let materials: Vec<MaterialEntry> =
+                serde_json::from_str(&mats_raw).unwrap_or_default();
+            let surface_signals: Vec<SurfaceSignalEntry> =
+                serde_json::from_str(&sigs_raw).unwrap_or_default();
+            let surface_genuses: Vec<String> =
+                serde_json::from_str(&genuses_raw).unwrap_or_default();
+            let ring_hotspots: Vec<RingHotspotEntry> =
+                serde_json::from_str(&hotspots_raw).unwrap_or_default();
+            Ok(SystemBody {
+                body_id: row.get(0)?,
+                name: row.get(1)?,
+                body_type: row.get(2)?,
+                sub_type: row.get(3)?,
+                parent_id: row.get(4)?,
+                parent_type: row.get(5)?,
+                distance_to_arrival_ls: row.get(6)?,
+                radius_m: row.get(7)?,
+                mass: row.get(8)?,
+                mass_unit: row.get(9)?,
+                surface_temp_k: row.get(10)?,
+                gravity_g: row.get(11)?,
+                landable: row.get::<_, i64>(12)? != 0,
+                atmosphere_type: row.get(13)?,
+                volcanism_type: row.get(14)?,
+                semi_major_axis_m: row.get(15)?,
+                eccentricity: row.get(16)?,
+                inclination_rad: row.get(17)?,
+                periapsis_rad: row.get(18)?,
+                ascending_node_rad: row.get(19)?,
+                mean_anomaly_rad: row.get(20)?,
+                orbital_period_s: row.get(21)?,
+                rotation_period_s: row.get(22)?,
+                axial_tilt_rad: row.get(23)?,
+                epoch_utc: row.get(24)?,
+                rings,
+                composition,
+                materials,
+                surface_signals,
+                surface_genuses,
+                ring_hotspots,
+                orbital_slots: row.get(31)?,
+                surface_slots: row.get(32)?,
+                source: row.get(33)?,
+            })
+        })
+        .map_err(|e| format!("query bodies: {e}"))?
+        .collect();
+
+    let bodies = bodies.map_err(|e| format!("collect bodies: {e}"))?;
+
+    let mut st_stmt = conn
+        .prepare(
+            r#"
+            SELECT market_id, body_id, name, station_type, controlling_faction, primary_economy,
+                   economies_json, services_json, distance_to_arrival_ls, landing_pads_json, state,
+                   latitude_deg, longitude_deg, source, updated_at
+            FROM system_stations
+            ORDER BY name ASC
+            "#,
+        )
+        .map_err(|e| format!("prepare stations: {e}"))?;
+
+    let stations: SqlResult<Vec<StationInfo>> = st_stmt
+        .query_map([], |row| {
+            let econ_raw: String = row.get(6)?;
+            let svc_raw: String = row.get(7)?;
+            let pads_raw: Option<String> = row.get(9)?;
+            let economies: Vec<StationEconomyShare> =
+                serde_json::from_str(&econ_raw).unwrap_or_default();
+            let services: Vec<String> = serde_json::from_str(&svc_raw).unwrap_or_default();
+            let landing_pads = pads_raw.and_then(|s| serde_json::from_str(&s).ok());
+            Ok(StationInfo {
+                market_id: row.get(0)?,
+                body_id: row.get(1)?,
+                name: row.get(2)?,
+                station_type: row.get(3)?,
+                controlling_faction: row.get(4)?,
+                primary_economy: row.get(5)?,
+                economies,
+                services,
+                distance_to_arrival_ls: row.get(8)?,
+                landing_pads,
+                state: row.get(10)?,
+                latitude_deg: row.get(11)?,
+                longitude_deg: row.get(12)?,
+                source: row.get(13)?,
+                updated_at: row.get(14)?,
+            })
+        })
+        .map_err(|e| format!("query stations: {e}"))?
+        .collect();
+
+    let stations = stations.map_err(|e| format!("collect stations: {e}"))?;
+    let signals = load_system_signals(conn)?;
+    let surface_pois = load_surface_pois(conn)?;
+    let depots = load_active_depots(conn)?;
+    let carriers = load_fleet_carriers(conn)?;
+    let plans = load_construction_plans(conn, &active_layer)?;
+    let claims = load_hauler_claims(conn)?;
+    let pilot = load_pilot_state(conn)?;
+    #[cfg(not(test))]
+    let session = crate::auth::discord_ytec::load_session();
+    #[cfg(test)]
+    let session: Option<crate::auth::discord_ytec::YtecSession> = None;
+    let active_profile = resolve_active_profile(conn, session.as_ref(), &pilot)?;
+    let ai_core_enabled = load_account_ai_core_prefs(conn, &active_profile.user_id).enabled;
+    let roster = load_roster_profiles(conn)?;
+    let bgs_history = load_system_bgs_history(conn, 30)?;
+    let system_bgs = bgs_history.last().cloned();
+    let public_assets_synced_at = get_setting_str(conn, "hip_88323_public_assets_synced_at");
+
+    Ok(SystemSnapshot {
+        system_name: payload.system_name,
+        system_address: payload.system_address,
+        star_pos_ly: payload.star_pos_ly,
+        physical_body_count: payload.body_count,
+        active_layer,
+        ai_core_enabled,
+        local_only_mode,
+        db_location_label: "%APPDATA%/YTEC/AI-Relic/relic.db".to_string(),
+        bodies,
+        stations,
+        signals,
+        surface_pois,
+        depots,
+        carriers,
+        plans,
+        claims,
+        pilot,
+        active_profile,
+        roster,
+        system_bgs,
+        bgs_history,
+        public_assets_synced_at,
+    })
+}
+
+pub fn set_depot_build_type(
+    conn: &Connection,
+    market_id: i64,
+    build_type: Option<&str>,
+) -> Result<(), String> {
+    let clean = build_type
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.chars().take(64).collect::<String>());
+    conn.execute(
+        "UPDATE active_depots SET build_type = ?1 WHERE market_id = ?2",
+        params![clean, market_id],
+    )
+    .map_err(|e| format!("set depot build_type {market_id}: {e}"))?;
+    Ok(())
+}
+
+pub fn bind_station_to_body(
+    conn: &Connection,
+    market_id: i64,
+    body_id: Option<i64>,
+) -> Result<(), String> {
+    conn.execute(
+        "UPDATE system_stations SET body_id = ?1 WHERE market_id = ?2",
+        params![body_id, market_id],
+    )
+    .map_err(|e| format!("bind station {market_id} to body: {e}"))?;
+    Ok(())
+}
+
+pub fn bind_signal_to_body(
+    conn: &Connection,
+    signal_key: &str,
+    body_id: Option<i64>,
+) -> Result<(), String> {
+    conn.execute(
+        "UPDATE system_signals SET body_id = ?1 WHERE signal_key = ?2",
+        params![body_id, signal_key],
+    )
+    .map_err(|e| format!("bind signal {signal_key} to body: {e}"))?;
+    Ok(())
+}
+
+pub fn load_hauler_claims(conn: &Connection) -> Result<Vec<HaulerClaimItem>, String> {
+    let now = Utc::now().to_rfc3339();
+    let _ = conn.execute(
+        "DELETE FROM hauler_claims WHERE expires_at <= ?1",
+        params![now],
+    );
+    let mut stmt = conn
+        .prepare(
+            r#"
+            SELECT claim_id, depot_market_id, commodity_symbol, cmdr_name,
+                   owner_user_id, claimed_tons, expires_at, created_at
+            FROM hauler_claims
+            ORDER BY created_at DESC
+            "#,
+        )
+        .map_err(|e| format!("prepare claims: {e}"))?;
+
+    let rows: SqlResult<Vec<HaulerClaimItem>> = stmt
+        .query_map([], |r| {
+            Ok(HaulerClaimItem {
+                claim_id: r.get(0)?,
+                depot_market_id: r.get(1)?,
+                commodity_symbol: r.get(2)?,
+                cmdr_name: r.get(3)?,
+                owner_user_id: r.get(4)?,
+                claimed_tons: r.get(5)?,
+                expires_at: r.get(6)?,
+                created_at: r.get(7)?,
+            })
+        })
+        .map_err(|e| format!("query claims: {e}"))?
+        .collect();
+    rows.map_err(|e| format!("collect claims: {e}"))
+}
+
+pub fn insert_hauler_claim(conn: &Connection, claim: &HaulerClaimItem) -> Result<(), String> {
+    conn.execute(
+        r#"
+        INSERT INTO hauler_claims (
+            claim_id, depot_market_id, commodity_symbol, cmdr_name,
+            owner_user_id, claimed_tons, expires_at, created_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+        ON CONFLICT(claim_id) DO UPDATE SET
+            claimed_tons = excluded.claimed_tons,
+            expires_at = excluded.expires_at
+        "#,
+        params![
+            claim.claim_id,
+            claim.depot_market_id,
+            claim.commodity_symbol,
+            claim.cmdr_name,
+            claim.owner_user_id,
+            claim.claimed_tons,
+            claim.expires_at,
+            claim.created_at,
+        ],
+    )
+    .map_err(|e| format!("insert claim: {e}"))?;
+    Ok(())
+}
+
+pub fn delete_hauler_claim(conn: &Connection, claim_id: &str) -> Result<(), String> {
+    conn.execute(
+        "DELETE FROM hauler_claims WHERE claim_id = ?1",
+        params![claim_id],
+    )
+    .map_err(|e| format!("delete claim {claim_id}: {e}"))?;
+    Ok(())
+}
+
+pub fn load_trailblazers_catalog_json() -> String {
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        let override_path = PathBuf::from(appdata)
+            .join("YTEC")
+            .join("AI-Relic")
+            .join("trailblazers_catalog.json");
+        if let Ok(raw) = std::fs::read_to_string(&override_path) {
+            if !raw.trim().is_empty() {
+                return raw;
+            }
+        }
+    }
+    CATALOG_JSON.to_string()
+}
+
+pub fn load_construction_plans(
+    conn: &Connection,
+    layer: &str,
+) -> Result<Vec<ConstructionPlanItem>, String> {
+    let mut stmt = conn
+        .prepare(
+            r#"
+            SELECT id, layer, body_id, slot_kind, slot_index, facility_key,
+                   custom_name, status, priority, notes, owner_user_id, updated_by, updated_at
+            FROM construction_plans
+            WHERE layer = ?1
+            ORDER BY priority ASC, updated_at ASC
+            "#,
+        )
+        .map_err(|e| format!("prepare plans: {e}"))?;
+
+    let rows: SqlResult<Vec<ConstructionPlanItem>> = stmt
+        .query_map(params![layer], |r| {
+            Ok(ConstructionPlanItem {
+                id: r.get(0)?,
+                layer: r.get(1)?,
+                body_id: r.get(2)?,
+                slot_kind: r.get(3)?,
+                slot_index: r.get(4)?,
+                facility_key: r.get(5)?,
+                custom_name: r.get(6)?,
+                status: r.get(7)?,
+                priority: r.get(8)?,
+                notes: r.get(9)?,
+                owner_user_id: r.get(10)?,
+                updated_by: r.get(11)?,
+                updated_at: r.get(12)?,
+            })
+        })
+        .map_err(|e| format!("query plans: {e}"))?
+        .collect();
+    rows.map_err(|e| format!("collect plans: {e}"))
+}
+
+pub fn upsert_construction_plan(
+    conn: &Connection,
+    item: &ConstructionPlanItem,
+) -> Result<(), String> {
+    conn.execute(
+        r#"
+        INSERT INTO construction_plans (
+            id, layer, body_id, slot_kind, slot_index, facility_key,
+            custom_name, status, priority, notes, owner_user_id, updated_by, updated_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+        ON CONFLICT(id) DO UPDATE SET
+            layer = excluded.layer,
+            body_id = excluded.body_id,
+            slot_kind = excluded.slot_kind,
+            slot_index = excluded.slot_index,
+            facility_key = excluded.facility_key,
+            custom_name = excluded.custom_name,
+            status = excluded.status,
+            priority = excluded.priority,
+            notes = excluded.notes,
+            owner_user_id = COALESCE(excluded.owner_user_id, construction_plans.owner_user_id),
+            updated_by = excluded.updated_by,
+            updated_at = excluded.updated_at
+        "#,
+        params![
+            item.id,
+            item.layer,
+            item.body_id,
+            item.slot_kind,
+            item.slot_index,
+            item.facility_key,
+            item.custom_name,
+            item.status,
+            item.priority,
+            item.notes,
+            item.owner_user_id,
+            item.updated_by,
+            item.updated_at,
+        ],
+    )
+    .map_err(|e| format!("upsert plan {}: {e}", item.id))?;
+    Ok(())
+}
+
+pub fn delete_construction_plan(conn: &Connection, id: &str) -> Result<(), String> {
+    conn.execute("DELETE FROM construction_plans WHERE id = ?1", params![id])
+        .map_err(|e| format!("delete plan {id}: {e}"))?;
+    Ok(())
+}
+
+pub fn update_body_slot_counts(
+    conn: &Connection,
+    body_id: i64,
+    orbital_slots: Option<i64>,
+    surface_slots: Option<i64>,
+) -> Result<(), String> {
+    conn.execute(
+        "UPDATE system_bodies SET orbital_slots = ?1, surface_slots = ?2 WHERE body_id = ?3",
+        params![orbital_slots, surface_slots, body_id],
+    )
+    .map_err(|e| format!("update body slots {body_id}: {e}"))?;
+    Ok(())
+}
+
+pub fn set_setting_bool(conn: &Connection, key: &str, value: bool) -> Result<(), String> {
+    let encoded = if value { "true" } else { "false" };
+    conn.execute(
+        "INSERT INTO app_settings (key, value_json) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
+        params![key, encoded],
+    )
+    .map_err(|e| format!("set bool setting {key}: {e}"))?;
+    Ok(())
+}
+
+pub fn set_setting_str(conn: &Connection, key: &str, value: &str) -> Result<(), String> {
+    let encoded = serde_json::to_string(value).map_err(|e| format!("encode {key}: {e}"))?;
+    conn.execute(
+        "INSERT INTO app_settings (key, value_json) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
+        params![key, encoded],
+    )
+    .map_err(|e| format!("set setting {key}: {e}"))?;
+    Ok(())
+}
+
+pub fn get_setting_str(conn: &Connection, key: &str) -> Option<String> {
+    let raw: String = conn
+        .query_row(
+            "SELECT value_json FROM app_settings WHERE key = ?1",
+            params![key],
+            |r| r.get(0),
+        )
+        .ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+pub fn get_setting_bool(conn: &Connection, key: &str) -> Option<bool> {
+    let raw: String = conn
+        .query_row(
+            "SELECT value_json FROM app_settings WHERE key = ?1",
+            params![key],
+            |r| r.get(0),
+        )
+        .ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+/// Local-only, account-scoped AI Relic Core preferences persisted in `app_settings`.
+/// Always defaults to `enabled = false` for any new account (Phase 7 guardrail).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountAiCorePrefs {
+    pub enabled: bool,
+    pub compute_mode: String,
+    pub pinned_binary_sha256: Option<String>,
+    pub pinned_model_sha256: Option<String>,
+}
+
+fn ai_core_key(field: &str, user_id: &str) -> String {
+    format!("ai_core:{field}:{user_id}")
+}
+
+pub fn load_account_ai_core_prefs(conn: &Connection, user_id: &str) -> AccountAiCorePrefs {
+    let enabled = get_setting_bool(conn, &ai_core_key("enabled", user_id)).unwrap_or_else(|| {
+        // One-way legacy fallback strictly for `local:default` upgrades; new Discord accounts start OFF.
+        if user_id == "local:default" {
+            get_setting_bool(conn, "ai_core_enabled").unwrap_or(false)
+        } else {
+            false
+        }
+    });
+    let compute_mode = get_setting_str(conn, &ai_core_key("compute_mode", user_id))
+        .filter(|m| m == "cpu" || m == "vulkan")
+        .unwrap_or_else(|| "cpu".to_string());
+    let pinned_binary_sha256 = get_setting_str(conn, &ai_core_key("bin_sha", user_id))
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| s.len() == 64);
+    let pinned_model_sha256 = get_setting_str(conn, &ai_core_key("model_sha", user_id))
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| s.len() == 64);
+
+    AccountAiCorePrefs {
+        enabled,
+        compute_mode,
+        pinned_binary_sha256,
+        pinned_model_sha256,
+    }
+}
+
+pub fn save_account_ai_core_enabled(
+    conn: &Connection,
+    user_id: &str,
+    enabled: bool,
+    compute_mode: Option<&str>,
+) -> Result<AccountAiCorePrefs, String> {
+    set_setting_bool(conn, &ai_core_key("enabled", user_id), enabled)?;
+    if let Some(mode) = compute_mode {
+        if mode == "cpu" || mode == "vulkan" {
+            set_setting_str(conn, &ai_core_key("compute_mode", user_id), mode)?;
+        }
+    }
+    Ok(load_account_ai_core_prefs(conn, user_id))
+}
+
+pub fn save_account_ai_core_shas(
+    conn: &Connection,
+    user_id: &str,
+    binary_sha256: &str,
+    model_sha256: &str,
+) -> Result<(), String> {
+    let bin_clean = binary_sha256.trim().to_ascii_lowercase();
+    let mod_clean = model_sha256.trim().to_ascii_lowercase();
+    if bin_clean.len() == 64 {
+        set_setting_str(conn, &ai_core_key("bin_sha", user_id), &bin_clean)?;
+    }
+    if mod_clean.len() == 64 {
+        set_setting_str(conn, &ai_core_key("model_sha", user_id), &mod_clean)?;
+    }
+    Ok(())
+}
+
+/// Copies local-only AI Core opt-in prefs when `local:default` merges into a newly approved
+/// Discord YTEC account for the first time, without overwriting existing account-specific prefs.
+pub fn migrate_account_ai_core_prefs(conn: &Connection, from_user_id: &str, to_user_id: &str) {
+    if from_user_id == to_user_id {
+        return;
+    }
+    if get_setting_bool(conn, &ai_core_key("enabled", to_user_id)).is_some() {
+        return;
+    }
+    let from_prefs = load_account_ai_core_prefs(conn, from_user_id);
+    if !from_prefs.enabled
+        && from_prefs.compute_mode == "cpu"
+        && from_prefs.pinned_binary_sha256.is_none()
+        && from_prefs.pinned_model_sha256.is_none()
+    {
+        return;
+    }
+    let _ = save_account_ai_core_enabled(
+        conn,
+        to_user_id,
+        from_prefs.enabled,
+        Some(&from_prefs.compute_mode),
+    );
+    if let (Some(bin), Some(model)) = (
+        from_prefs.pinned_binary_sha256.as_deref(),
+        from_prefs.pinned_model_sha256.as_deref(),
+    ) {
+        let _ = save_account_ai_core_shas(conn, to_user_id, bin, model);
+    }
+}
+
+pub fn count_tracked_journal_files(conn: &Connection) -> usize {
+    conn.query_row("SELECT COUNT(*) FROM journal_cursor", [], |r| {
+        r.get::<_, i64>(0)
+    })
+    .unwrap_or(0) as usize
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seeds_all_42_hip_88323_nodes_and_barycentre_links() {
+        let conn = Connection::open_in_memory().expect("in-memory sqlite");
+        initialize_schema_and_seed(&conn).expect("schema and seed");
+        initialize_schema_and_seed(&conn).expect("idempotent re-seed");
+
+        let snap = load_system_snapshot(&conn, None).expect("snapshot");
+        assert_eq!(snap.system_name, "HIP 88323");
+        assert_eq!(snap.system_address, 560182888811);
+        assert_eq!(snap.bodies.len(), 42);
+        assert_eq!(snap.stations.len(), 1);
+        assert!(!snap.ai_core_enabled);
+
+        let bary2 = snap.bodies.iter().find(|b| b.body_id == 2).expect("bary 2");
+        assert_eq!(bary2.parent_type, "Null");
+        assert_eq!(bary2.parent_id, 0);
+
+        let bary9 = snap.bodies.iter().find(|b| b.body_id == 9).expect("bary 9");
+        assert_eq!(bary9.parent_type, "Star");
+        assert_eq!(bary9.parent_id, 1);
+
+        let bary41 = snap.bodies.iter().find(|b| b.body_id == 41).expect("bary 41");
+        assert_eq!(bary41.parent_type, "Star");
+        assert_eq!(bary41.parent_id, 4);
+
+        let bary58 = snap.bodies.iter().find(|b| b.body_id == 58).expect("bary 58");
+        assert_eq!(bary58.parent_type, "Planet");
+        assert_eq!(bary58.parent_id, 54);
+    }
+
+    #[test]
+    fn persists_user_profile_preferences_and_pinned_commodities() {
+        let conn = Connection::open_in_memory().expect("in-memory sqlite");
+        initialize_schema_and_seed(&conn).expect("schema and seed");
+
+        let snap0 = load_system_snapshot(&conn, None).expect("initial snapshot");
+        assert_eq!(snap0.active_profile.user_id, "local:default");
+        assert_eq!(snap0.active_profile.ship_cargo_capacity, 720);
+
+        let updated = update_user_profile(
+            &conn,
+            None,
+            UserProfilePatch {
+                cmdr_name: Some("Dylan Duval".to_string()),
+                handle: Some(Some("@Dylan_D".to_string())),
+                squadron_title: Some(Some("Director // YKE Technologies".to_string())),
+                timezone: Some(Some("EST".to_string())),
+                bio: Some("California Nebula salvage lead & HIP 88323 architect.".to_string()),
+                avatar_data_url: Some(Some("data:image/png;base64,iVBORw0KGgo=".to_string())),
+                ship_cargo_capacity: Some(1232),
+                default_pad_size: Some("L".to_string()),
+                default_sourcing_ly: Some(80),
+                home_carrier_market_id: Some(Some(3715220224)),
+                pinned_commodities: Some(vec![
+                    "$CMMComposite_name;".to_string(),
+                    "Steel".to_string(),
+                    "steel".to_string(),
+                ]),
+            },
+        )
+        .expect("update profile");
+
+        assert_eq!(updated.cmdr_name, "Dylan Duval");
+        assert_eq!(updated.handle.as_deref(), Some("dylan_d"));
+        assert_eq!(
+            updated.squadron_title.as_deref(),
+            Some("Director // YKE Technologies")
+        );
+        assert!(updated.bio.contains("HIP 88323"));
+        assert!(updated.avatar_data_url.is_some());
+        assert_eq!(updated.ship_cargo_capacity, 1232);
+        assert_eq!(updated.default_sourcing_ly, 80);
+        assert_eq!(updated.home_carrier_market_id, Some(3715220224));
+        assert_eq!(
+            updated.pinned_commodities,
+            vec!["cmmcomposite".to_string(), "steel".to_string()]
+        );
+    }
+
+    #[test]
+    fn tracks_surface_poi_sightings_and_multi_day_persistence() {
+        let conn = Connection::open_in_memory().expect("in-memory sqlite");
+        initialize_schema_and_seed(&conn).expect("schema and seed");
+
+        record_surface_poi(
+            &conn,
+            23,
+            "Irregular Markers [Threat 1]",
+            "human_poi",
+            Some(12.5),
+            Some(-45.25),
+            "2026-12-13T22:00:00Z",
+        )
+        .unwrap();
+        // Same day second sighting increments sightings_count but keeps distinct_days = 1
+        record_surface_poi(
+            &conn,
+            23,
+            "Irregular Markers [Threat 1]",
+            "human_poi",
+            None,
+            None,
+            "2026-12-13T23:30:00Z",
+        )
+        .unwrap();
+        // Next calendar day sighting proves persistence across days -> distinct_days = 2
+        record_surface_poi(
+            &conn,
+            23,
+            "Irregular Markers [Threat 1]",
+            "human_poi",
+            None,
+            None,
+            "2026-12-14T11:00:00Z",
+        )
+        .unwrap();
+
+        let pois = load_surface_pois(&conn).unwrap();
+        assert_eq!(pois.len(), 1);
+        assert_eq!(pois[0].body_id, 23);
+        assert_eq!(pois[0].sightings_count, 3);
+        assert_eq!(pois[0].distinct_days, 2);
+        assert_eq!(pois[0].latitude_deg, Some(12.5));
+        assert_eq!(pois[0].longitude_deg, Some(-45.25));
+    }
+
+    #[test]
+    fn merges_local_profile_into_approved_discord_without_duplicates() {
+        let conn = Connection::open_in_memory().expect("in-memory sqlite");
+        initialize_schema_and_seed(&conn).expect("schema and seed");
+        let pilot = load_pilot_state(&conn).unwrap();
+
+        // Establish local architect profile customizations
+        update_user_profile(
+            &conn,
+            None,
+            UserProfilePatch {
+                cmdr_name: Some("Dylan Duval".to_string()),
+                handle: Some(Some("@dylan_duval".to_string())),
+                squadron_title: Some(Some("Director // YKE Technologies".to_string())),
+                timezone: Some(Some("EST".to_string())),
+                bio: Some("HIP 88323 System Architect".to_string()),
+                avatar_data_url: None,
+                ship_cargo_capacity: Some(1232),
+                default_pad_size: Some("L".to_string()),
+                default_sourcing_ly: Some(75),
+                home_carrier_market_id: None,
+                pinned_commodities: Some(vec!["steel".to_string()]),
+            },
+        )
+        .unwrap();
+
+        // Unapproved pending Discord session must NOT hijack the local Architect profile
+        let pending = crate::auth::discord_ytec::YtecSession {
+            supabase_url: "https://example.supabase.co".to_string(),
+            anon_key: "anon".to_string(),
+            access_token: "tok".to_string(),
+            refresh_token: None,
+            user_id: "3102323f-3246-474a-a44c-a0c45e704f80".to_string(),
+            discord_handle: Some("Dylan".to_string()),
+            cmdr_name: Some("Dylan Duval".to_string()),
+            role: "pending".to_string(),
+            approved: false,
+        };
+        let still_local = resolve_active_profile(&conn, Some(&pending), &pilot).unwrap();
+        assert_eq!(still_local.user_id, "local:default");
+        assert_eq!(still_local.role, "architect");
+        assert_eq!(load_roster_profiles(&conn).unwrap().len(), 1);
+
+        // Once approved on Supabase as Architect, local:default merges cleanly into Discord UUID
+        let approved_sess = crate::auth::discord_ytec::YtecSession {
+            role: "architect".to_string(),
+            approved: true,
+            ..pending
+        };
+        let merged = resolve_active_profile(&conn, Some(&approved_sess), &pilot).unwrap();
+        assert_eq!(merged.user_id, "3102323f-3246-474a-a44c-a0c45e704f80");
+        assert_eq!(merged.role, "architect");
+        assert!(merged.approved);
+        assert_eq!(merged.ship_cargo_capacity, 1232);
+        assert_eq!(merged.timezone.as_deref(), Some("EST"));
+        assert_eq!(merged.bio, "HIP 88323 System Architect");
+        assert_eq!(merged.pinned_commodities, vec!["steel".to_string()]);
+
+        // Exactly ONE Dylan Duval remains in the Roster
+        let roster = load_roster_profiles(&conn).unwrap();
+        assert_eq!(roster.len(), 1);
+        assert_eq!(roster[0].user_id, "3102323f-3246-474a-a44c-a0c45e704f80");
+    }
+
+    #[test]
+    fn ai_core_prefs_are_account_scoped_default_off_and_migrate_from_local() {
+        let conn = Connection::open_in_memory().expect("in-memory sqlite");
+        initialize_schema_and_seed(&conn).expect("schema and seed");
+
+        // Fresh accounts always default OFF
+        let p_local = load_account_ai_core_prefs(&conn, "local:default");
+        let p_other = load_account_ai_core_prefs(&conn, "discord-user-2");
+        assert!(!p_local.enabled);
+        assert_eq!(p_local.compute_mode, "cpu");
+        assert!(!p_other.enabled);
+
+        // Enabling for account A does NOT enable for account B
+        let saved_a =
+            save_account_ai_core_enabled(&conn, "discord-user-1", true, Some("vulkan")).unwrap();
+        assert!(saved_a.enabled);
+        assert_eq!(saved_a.compute_mode, "vulkan");
+
+        let check_b = load_account_ai_core_prefs(&conn, "discord-user-2");
+        assert!(!check_b.enabled);
+        assert_eq!(check_b.compute_mode, "cpu");
+
+        // Enabling locally and migrating to first-time Discord account preserves settings
+        save_account_ai_core_enabled(&conn, "local:default", true, Some("cpu")).unwrap();
+        let sha = "a".repeat(64);
+        save_account_ai_core_shas(&conn, "local:default", &sha, &sha).unwrap();
+        migrate_account_ai_core_prefs(&conn, "local:default", "discord-user-new");
+
+        let migrated = load_account_ai_core_prefs(&conn, "discord-user-new");
+        assert!(migrated.enabled);
+        assert_eq!(migrated.pinned_model_sha256.as_deref(), Some(sha.as_str()));
+
+        // Existing account preferences are never overwritten by migration
+        migrate_account_ai_core_prefs(&conn, "local:default", "discord-user-1");
+        assert_eq!(
+            load_account_ai_core_prefs(&conn, "discord-user-1").compute_mode,
+            "vulkan"
+        );
+    }
+}

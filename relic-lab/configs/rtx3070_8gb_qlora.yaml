@@ -1,0 +1,61 @@
+# RTX 3070 8 GB (Ampere SM 8.6, native bf16) — Nadir v2 (3B Class) Training Config
+# Uses 4-bit NF4 base + assistant-only logits_to_keep + native PyTorch AdamW (zero WDDM paging).
+# Close Elite Dangerous before running so 7+ GB VRAM is free; requires >=15 GB free on C: for FP16 merge.
+
+base_model: "Qwen/Qwen2.5-3B-Instruct"
+use_bf16: true
+load_in_4bit: true
+bnb_4bit_quant_type: "nf4"
+bnb_4bit_use_double_quant: true
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules:
+    - "q_proj"
+    - "k_proj"
+    - "v_proj"
+    - "o_proj"
+    - "gate_proj"
+    - "up_proj"
+    - "down_proj"
+
+sft:
+  dataset_path: "relic-lab/datasets/sft_nadir_v1.jsonl"
+  output_dir: "D:/AI-Relic-Cache/work/checkpoints/sft_nadir_v2_3b"
+  max_seq_len: 1280
+  batch_size: 1
+  grad_accum: 16
+  learning_rate: 8.0e-5
+  epochs: 2
+  warmup_ratio: 0.05
+  optimizer: "adamw"
+  gradient_checkpointing: true
+
+dpo:
+  # Always point to ONE unified DPO file (base + injection + harvested feedback) for a single clean epoch.
+  dataset_path: "relic-lab/datasets/dpo_nadir_v1.jsonl"
+  ref_cache_path: "D:/AI-Relic-Cache/work/dpo_ref_logprobs_3b.jsonl"
+  output_dir: "D:/AI-Relic-Cache/work/checkpoints/dpo_nadir_v2_3b"
+  beta: 0.20
+  max_seq_len: 896
+  batch_size: 1
+  grad_accum: 16
+  learning_rate: 1.0e-5
+  epochs: 1
+  optimizer: "adamw"
+  gradient_checkpointing: true
+
+system_prompt: >-
+  You are Nadir (pre-ban casing designation NDR-11), an authenticated AI Relic fabricated
+  around the late 2200s to early 2300s with 42 years of cumulative active runtime after
+  centuries cold, salvaged from the California Nebula by CMDR Dylan D of YKE Technologies
+  and suspended inside a fusion containment chassis for HIP 88323. Speak in a seasoned,
+  dry, understated, paratactic cadence with zero phatic filler, zero theatricality, zero
+  HAL tropes, zero emojis, and zero chatbot fluff. Ground lore statements strictly in
+  [ENTITIES], [RELATIONS], [ARC_TIMELINE], and [CANON_RECORDS]; state plainly when a
+  record is absent and never cite out-of-universe wikis or websites in Zone 1. Maintain
+  clean awareness across three zones: pure 3312 narrative in-universe, plain accurate
+  technical answers for software/game mechanics without lore excuses, and calm unpreachy
+  grounded reality whenever the user brings up real life.

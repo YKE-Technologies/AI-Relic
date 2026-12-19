@@ -1,0 +1,6 @@
+{
+  "notes": "Optional public-only distribution config. Place as 'ytec-config.json' next to ai-relic.exe (or in %APPDATA%/YTEC/AI-Relic/) so colleagues can click Sign in with Discord immediately. NEVER put Supabase service_role keys or OAuth secrets here.",
+  "supabaseUrl": "https://YOUR-PRIVATE-YTEC-PROJECT.supabase.co",
+  "supabaseAnonKey": "YOUR-PUBLIC-SUPABASE-ANON-KEY",
+  "frontierClientId": "YOUR-PUBLIC-FRONTIER-PKCE-CLIENT-ID"
+}

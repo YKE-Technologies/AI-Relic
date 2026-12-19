@@ -1,0 +1,5161 @@
+{
+  "schemaVersion": 1,
+  "source": "EDCD/FDevIDs (commodity.csv + rare_commodity.csv) enriched with Trailblazers economy metadata",
+  "totalCount": 412,
+  "standardCount": 270,
+  "rareCount": 142,
+  "categories": [
+    "Chemicals",
+    "Consumer Items",
+    "Foods",
+    "Industrial Materials",
+    "Legal Drugs",
+    "Machinery",
+    "Medicines",
+    "Metals",
+    "Minerals",
+    "NonMarketable",
+    "Salvage",
+    "Slavery",
+    "Technology",
+    "Textiles",
+    "Waste",
+    "Weapons"
+  ],
+  "commodities": [
+    {
+      "id": 128924334,
+      "symbol": "agronomictreatment",
+      "fdevSymbol": "AgronomicTreatment",
+      "name": "Agronomic Treatment",
+      "category": "Chemicals",
+      "rare": false,
+      "producedBy": [
+        "Refinery",
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128667073,
+      "symbol": "deltaphoenicispalms",
+      "fdevSymbol": "DeltaPhoenicisPalms",
+      "name": "Delta Phoenicis Palms",
+      "category": "Chemicals",
+      "rare": true,
+      "rareMarketId": 128045312,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049204,
+      "symbol": "explosives",
+      "fdevSymbol": "Explosives",
+      "name": "Explosives",
+      "category": "Chemicals",
+      "rare": false,
+      "producedBy": [
+        "Refinery",
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 129046166,
+      "symbol": "helium",
+      "fdevSymbol": "Helium",
+      "name": "Helium",
+      "category": "Chemicals",
+      "rare": false,
+      "producedBy": [
+        "Refinery",
+        "Industrial"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129046167,
+      "symbol": "helium3",
+      "fdevSymbol": "Helium3",
+      "name": "Helium-3",
+      "category": "Chemicals",
+      "rare": false,
+      "producedBy": [
+        "Refinery",
+        "Industrial"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667682,
+      "symbol": "hiporganophosphates",
+      "fdevSymbol": "HIPOrganophosphates",
+      "name": "HIP Organophosphates",
+      "category": "Chemicals",
+      "rare": true,
+      "rareMarketId": 3227036160,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049202,
+      "symbol": "hydrogenfuel",
+      "fdevSymbol": "HydrogenFuel",
+      "name": "Hydrogen Fuel",
+      "category": "Chemicals",
+      "rare": false,
+      "producedBy": [
+        "Refinery",
+        "All Stations"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128673850,
+      "symbol": "hydrogenperoxide",
+      "fdevSymbol": "HydrogenPeroxide",
+      "name": "Hydrogen Peroxide",
+      "category": "Chemicals",
+      "rare": false,
+      "producedBy": [
+        "Refinery",
+        "Industrial"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667684,
+      "symbol": "korrokungpellets",
+      "fdevSymbol": "KorroKungPellets",
+      "name": "Koro Kung Pellets",
+      "category": "Chemicals",
+      "rare": true,
+      "rareMarketId": 3228726272,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128673851,
+      "symbol": "liquidoxygen",
+      "fdevSymbol": "LiquidOxygen",
+      "name": "Liquid oxygen",
+      "category": "Chemicals",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128667690,
+      "symbol": "medbstarlube",
+      "fdevSymbol": "MedbStarlube",
+      "name": "Medb Starlube",
+      "category": "Chemicals",
+      "rare": true,
+      "rareMarketId": 3228762368,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049203,
+      "symbol": "mineraloil",
+      "fdevSymbol": "MineralOil",
+      "name": "Mineral Oil",
+      "category": "Chemicals",
+      "rare": false,
+      "producedBy": [
+        "Refinery",
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128672304,
+      "symbol": "nerveagents",
+      "fdevSymbol": "NerveAgents",
+      "name": "Nerve Agents",
+      "category": "Chemicals",
+      "rare": false,
+      "producedBy": [
+        "Refinery",
+        "Industrial"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049205,
+      "symbol": "pesticides",
+      "fdevSymbol": "Pesticides",
+      "name": "Pesticides",
+      "category": "Chemicals",
+      "rare": false,
+      "producedBy": [
+        "Refinery",
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128924333,
+      "symbol": "rockforthfertiliser",
+      "fdevSymbol": "RockforthFertiliser",
+      "name": "Rockforth Fertiliser",
+      "category": "Chemicals",
+      "rare": false,
+      "producedBy": [
+        "Refinery",
+        "Industrial"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672305,
+      "symbol": "surfacestabilisers",
+      "fdevSymbol": "SurfaceStabilisers",
+      "name": "Surface Stabilisers",
+      "category": "Chemicals",
+      "rare": false,
+      "producedBy": [
+        "Refinery (Surface)"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128672303,
+      "symbol": "syntheticreagents",
+      "fdevSymbol": "SyntheticReagents",
+      "name": "Synthetic Reagents",
+      "category": "Chemicals",
+      "rare": false,
+      "producedBy": [
+        "Refinery",
+        "Industrial"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667074,
+      "symbol": "toxandjivirocide",
+      "fdevSymbol": "ToxandjiVirocide",
+      "name": "Toxandji Virocide",
+      "category": "Chemicals",
+      "rare": true,
+      "rareMarketId": 3230258688,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128961249,
+      "symbol": "tritium",
+      "fdevSymbol": "Tritium",
+      "name": "Tritium",
+      "category": "Chemicals",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049166,
+      "symbol": "water",
+      "fdevSymbol": "Water",
+      "name": "Water",
+      "category": "Chemicals",
+      "rare": false,
+      "producedBy": [
+        "Agriculture",
+        "Refinery"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128667036,
+      "symbol": "alacarakmoskinart",
+      "fdevSymbol": "AlacarakmoSkinArt",
+      "name": "Alacarakmo Skin Art",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 3231373824,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667700,
+      "symbol": "altairianskin",
+      "fdevSymbol": "AltairianSkin",
+      "name": "Altairian Skin",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 128151032,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667673,
+      "symbol": "anduligafireworks",
+      "fdevSymbol": "AnduligaFireWorks",
+      "name": "Anduliga Fire Works",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 3230243584,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128748428,
+      "symbol": "buckyballbeermats",
+      "fdevSymbol": "BuckyballBeerMats",
+      "name": "Buckyball Beer Mats",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 128745551,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049241,
+      "symbol": "clothing",
+      "fdevSymbol": "Clothing",
+      "name": "Clothing",
+      "category": "Consumer Items",
+      "rare": false,
+      "producedBy": [
+        "Industrial",
+        "Tourism"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049240,
+      "symbol": "consumertechnology",
+      "fdevSymbol": "ConsumerTechnology",
+      "name": "Consumer Technology",
+      "category": "Consumer Items",
+      "rare": false,
+      "producedBy": [
+        "Industrial",
+        "Tourism"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049238,
+      "symbol": "domesticappliances",
+      "fdevSymbol": "DomesticAppliances",
+      "name": "Domestic Appliances",
+      "category": "Consumer Items",
+      "rare": false,
+      "producedBy": [
+        "Industrial",
+        "Tourism"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128922524,
+      "symbol": "duradrives",
+      "fdevSymbol": "Duradrives",
+      "name": "Duradrives",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 3223453184,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667037,
+      "symbol": "eleuthermals",
+      "fdevSymbol": "EleuThermals",
+      "name": "Eleu Thermals",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 3230624768,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667038,
+      "symbol": "eshuumbrellas",
+      "fdevSymbol": "EshuUmbrellas",
+      "name": "Eshu Umbrellas",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 3222295552,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672314,
+      "symbol": "evacuationshelter",
+      "fdevSymbol": "EvacuationShelter",
+      "name": "Evacuation Shelter",
+      "category": "Consumer Items",
+      "rare": false,
+      "producedBy": [
+        "Industrial",
+        "Tourism"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128667680,
+      "symbol": "havasupaidreamcatcher",
+      "fdevSymbol": "HavasupaiDreamCatcher",
+      "name": "Havasupai Dream Catcher",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 3221438976,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128668017,
+      "symbol": "jaquesquinentianstill",
+      "fdevSymbol": "JaquesQuinentianStill",
+      "name": "Jaques Quinentian Still",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 128667761,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667683,
+      "symbol": "jaradharrepuzzlebox",
+      "fdevSymbol": "JaradharrePuzzlebox",
+      "name": "Jaradharre Puzzle Box",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 3230754816,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667039,
+      "symbol": "karetiicouture",
+      "fdevSymbol": "KaretiiCouture",
+      "name": "Karetii Couture",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 3227333120,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667045,
+      "symbol": "kinagoinstruments",
+      "fdevSymbol": "KinagoInstruments",
+      "name": "Kinago Violins",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 3227394304,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667717,
+      "symbol": "alieneggs",
+      "fdevSymbol": "AlienEggs",
+      "name": "Leathery Eggs",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 128164088,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667713,
+      "symbol": "momusbogspaniel",
+      "fdevSymbol": "MomusBogSpaniel",
+      "name": "Momus Bog Spaniel",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 128075256,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667046,
+      "symbol": "ngunamodernantiques",
+      "fdevSymbol": "NgunaModernAntiques",
+      "name": "Nguna Modern Antiques",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 3221538304,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667040,
+      "symbol": "njangarisaddles",
+      "fdevSymbol": "NjangariSaddles",
+      "name": "Njangari Saddles",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 3222416896,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667668,
+      "symbol": "ophiuchiexinoartefacts",
+      "fdevSymbol": "OphiuchiExinoArtefacts",
+      "name": "Ophiuch Exino Artefacts",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 3228939264,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667047,
+      "symbol": "rajukrustoves",
+      "fdevSymbol": "RajukruStoves",
+      "name": "Rajukru Multi-Stoves",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 3227512320,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128732551,
+      "symbol": "shanscharisorchid",
+      "fdevSymbol": "ShansCharisOrchid",
+      "name": "Shan's Charis Orchid",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 128107768,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128668018,
+      "symbol": "soontillrelics",
+      "fdevSymbol": "SoontillRelics",
+      "name": "Soontill Relics",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 3225348096,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128682048,
+      "symbol": "survivalequipment",
+      "fdevSymbol": "SurvivalEquipment",
+      "name": "Survival Equipment",
+      "category": "Consumer Items",
+      "rare": false,
+      "producedBy": [
+        "Industrial",
+        "Tourism"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128667706,
+      "symbol": "taurichimes",
+      "fdevSymbol": "TauriChimes",
+      "name": "Tauri Chimes",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 128134648,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672121,
+      "symbol": "thehuttonmug",
+      "fdevSymbol": "TheHuttonMug",
+      "name": "The Hutton Mug",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 3228728832,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667048,
+      "symbol": "tiolcewaste2pasteunits",
+      "fdevSymbol": "TiolceWaste2PasteUnits",
+      "name": "Tiolce Waste2Paste Units",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 3224141312,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128671444,
+      "symbol": "trinketsoffortune",
+      "fdevSymbol": "TrinketsOfFortune",
+      "name": "Trinkets of Hidden Fortune",
+      "category": "Consumer Items",
+      "rare": false,
+      "producedBy": [
+        "Industrial",
+        "Tourism"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128671119,
+      "symbol": "advert1",
+      "fdevSymbol": "Advert1",
+      "name": "Ultra-Compact Processor Prototypes",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 3227172352,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667696,
+      "symbol": "uzumokulowgwings",
+      "fdevSymbol": "UzumokuLowGWings",
+      "name": "Uzumoku Low-G Wings",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 3226474496,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667719,
+      "symbol": "vidavantianlace",
+      "fdevSymbol": "VidavantianLace",
+      "name": "Vidavantian Lace",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 3231082240,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667707,
+      "symbol": "zeesszeantglue",
+      "fdevSymbol": "ZeesszeAntGlue",
+      "name": "Zeessze Ant Grub Glue",
+      "category": "Consumer Items",
+      "rare": true,
+      "rareMarketId": 128125432,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667670,
+      "symbol": "cetiaepyornisegg",
+      "fdevSymbol": "CetiAepyornisEgg",
+      "name": "Aepyornis Egg",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3222560256,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667020,
+      "symbol": "albinoquechuamammoth",
+      "fdevSymbol": "AlbinoQuechuaMammoth",
+      "name": "Albino Quechua Mammoth Meat",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3222822912,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049177,
+      "symbol": "algae",
+      "fdevSymbol": "Algae",
+      "name": "Algae",
+      "category": "Foods",
+      "rare": false,
+      "producedBy": [
+        "Agriculture"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049182,
+      "symbol": "animalmeat",
+      "fdevSymbol": "Animalmeat",
+      "name": "Animal Meat",
+      "category": "Foods",
+      "rare": false,
+      "producedBy": [
+        "Agriculture"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128667041,
+      "symbol": "anynacoffee",
+      "fdevSymbol": "AnyNaCoffee",
+      "name": "Any Na Coffee",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3229880064,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667705,
+      "symbol": "aroucaconventualsweets",
+      "fdevSymbol": "AroucaConventualSweets",
+      "name": "Arouca Conventual Sweets",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 128098040,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667716,
+      "symbol": "bluemilk",
+      "fdevSymbol": "BlueMilk",
+      "name": "Azure Milk",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 128639992,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667669,
+      "symbol": "bakedgreebles",
+      "fdevSymbol": "BakedGreebles",
+      "name": "Baked Greebles",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3229378560,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667025,
+      "symbol": "baltahsinevacuumkrill",
+      "fdevSymbol": "BaltahSineVacuumKrill",
+      "name": "Baltah'sine Vacuum Krill",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 128088056,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667042,
+      "symbol": "cd75catcoffee",
+      "fdevSymbol": "CD75CatCoffee",
+      "name": "CD-75 Kitten Brand Coffee",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3228566016,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667078,
+      "symbol": "ceremonialheiketea",
+      "fdevSymbol": "CeremonialHeikeTea",
+      "name": "Ceremonial Heike Tea",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3227417856,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667026,
+      "symbol": "cetirabbits",
+      "fdevSymbol": "CetiRabbits",
+      "name": "Ceti Rabbits",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3222560000,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667049,
+      "symbol": "chieridanimarinepaste",
+      "fdevSymbol": "ChiEridaniMarinePaste",
+      "name": "Chi Eridani Marine Paste",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 128128760,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049189,
+      "symbol": "coffee",
+      "fdevSymbol": "Coffee",
+      "name": "Coffee",
+      "category": "Foods",
+      "rare": false,
+      "producedBy": [
+        "Agriculture"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128667054,
+      "symbol": "coquimspongiformvictuals",
+      "fdevSymbol": "CoquimSpongiformVictuals",
+      "name": "Coquim Spongiform Victuals",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3223832576,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667058,
+      "symbol": "deuringastruffles",
+      "fdevSymbol": "DeuringasTruffles",
+      "name": "Deuringas Truffles",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3229713408,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667714,
+      "symbol": "disomacorn",
+      "fdevSymbol": "DisoMaCorn",
+      "name": "Diso Ma Corn",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 128161016,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667055,
+      "symbol": "aerialedenapple",
+      "fdevSymbol": "AerialEdenApple",
+      "name": "Eden Apples of Aerial",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 128083448,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667050,
+      "symbol": "esusekucaviar",
+      "fdevSymbol": "EsusekuCaviar",
+      "name": "Esuseku Caviar",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3226919680,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667077,
+      "symbol": "ethgrezeteabuds",
+      "fdevSymbol": "EthgrezeTeaBuds",
+      "name": "Ethgreze Tea Buds",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3229524992,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049183,
+      "symbol": "fish",
+      "fdevSymbol": "Fish",
+      "name": "Fish",
+      "category": "Foods",
+      "rare": false,
+      "producedBy": [
+        "Agriculture"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049184,
+      "symbol": "foodcartridges",
+      "fdevSymbol": "FoodCartridges",
+      "name": "Food Cartridges",
+      "category": "Foods",
+      "rare": false,
+      "producedBy": [
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049178,
+      "symbol": "fruitandvegetables",
+      "fdevSymbol": "FruitAndVegetables",
+      "name": "Fruit and Vegetables",
+      "category": "Foods",
+      "rare": false,
+      "producedBy": [
+        "Agriculture"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128667709,
+      "symbol": "fujintea",
+      "fdevSymbol": "FujinTea",
+      "name": "Fujin Tea",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 128134392,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667024,
+      "symbol": "giantirukamasnails",
+      "fdevSymbol": "GiantIrukamaSnails",
+      "name": "Giant Irukama Snails",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3225345792,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667043,
+      "symbol": "gomanyauponcoffee",
+      "fdevSymbol": "GomanYauponCoffee",
+      "name": "Goman Yaupon Coffee",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3224449792,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049180,
+      "symbol": "grain",
+      "fdevSymbol": "Grain",
+      "name": "Grain",
+      "category": "Foods",
+      "rare": false,
+      "producedBy": [
+        "Agriculture"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128667679,
+      "symbol": "haidneblackbrew",
+      "fdevSymbol": "HaidneBlackBrew",
+      "name": "Haiden Black Brew",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3226557696,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667019,
+      "symbol": "hip10175bushmeat",
+      "fdevSymbol": "HIP10175BushMeat",
+      "name": "HIP 10175 Bush Meat",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3223234816,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667053,
+      "symbol": "hip41181squid",
+      "fdevSymbol": "HIP41181Squid",
+      "name": "HIP Proto-Squid",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3227995392,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667059,
+      "symbol": "hr7221wheat",
+      "fdevSymbol": "HR7221Wheat",
+      "name": "HR 7221 Wheat",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3226170880,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667060,
+      "symbol": "jarouarice",
+      "fdevSymbol": "JarouaRice",
+      "name": "Jaroua Rice",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3224698112,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667023,
+      "symbol": "karsukilocusts",
+      "fdevSymbol": "KarsukiLocusts",
+      "name": "Karsuki Locusts",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3225028096,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667051,
+      "symbol": "livehecateseaworms",
+      "fdevSymbol": "LiveHecateSeaWorms",
+      "name": "Live Hecate Sea Worms",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 128042496,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667688,
+      "symbol": "ltthypersweet",
+      "fdevSymbol": "LTTHyperSweet",
+      "name": "LTT Hyper Sweet",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3224166400,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667689,
+      "symbol": "mechucoshightea",
+      "fdevSymbol": "MechucosHighTea",
+      "name": "Mechucos High Tea",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3228398848,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667691,
+      "symbol": "mokojingbeastfeast",
+      "fdevSymbol": "MokojingBeastFeast",
+      "name": "Mokojing Beast Feast",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3229612800,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667692,
+      "symbol": "mukusubiichitinos",
+      "fdevSymbol": "MukusubiiChitinOs",
+      "name": "Mukusubii Chitin-os",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3221719296,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667693,
+      "symbol": "mulachigiantfungus",
+      "fdevSymbol": "MulachiGiantFungus",
+      "name": "Mulachi Giant Fungus",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3228892672,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667056,
+      "symbol": "neritusberries",
+      "fdevSymbol": "NeritusBerries",
+      "name": "Neritus Berries",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3228206080,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667057,
+      "symbol": "ochoengchillies",
+      "fdevSymbol": "OchoengChillies",
+      "name": "Ochoeng Chillies",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3226719232,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667711,
+      "symbol": "orrerianviciousbrew",
+      "fdevSymbol": "OrrerianViciousBrew",
+      "name": "Orrerian Vicious Brew",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 128166392,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667076,
+      "symbol": "sanumameat",
+      "fdevSymbol": "SanumaMEAT",
+      "name": "Sanuma Decorative Meat",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3230331136,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049185,
+      "symbol": "syntheticmeat",
+      "fdevSymbol": "SyntheticMeat",
+      "name": "Synthetic Meat",
+      "category": "Foods",
+      "rare": false,
+      "producedBy": [
+        "Agriculture"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128667079,
+      "symbol": "tanmarktranquiltea",
+      "fdevSymbol": "TanmarkTranquilTea",
+      "name": "Tanmark Tranquil Tea",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 128057866,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049188,
+      "symbol": "tea",
+      "fdevSymbol": "Tea",
+      "name": "Tea",
+      "category": "Foods",
+      "rare": false,
+      "producedBy": [
+        "Agriculture"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128667712,
+      "symbol": "uszaiantreegrub",
+      "fdevSymbol": "UszaianTreeGrub",
+      "name": "Uszaian Tree Grub",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 128164856,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667021,
+      "symbol": "utgaroarmillenialeggs",
+      "fdevSymbol": "UtgaroarMillenialEggs",
+      "name": "Utgaroar Millennial Eggs",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 128037120,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667685,
+      "symbol": "lftvoidextractcoffee",
+      "fdevSymbol": "LFTVoidExtractCoffee",
+      "name": "Void Extract Coffee",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3229028864,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667698,
+      "symbol": "wheemetewheatcakes",
+      "fdevSymbol": "WheemeteWheatCakes",
+      "name": "Wheemete Wheat Cakes",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3225032704,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667022,
+      "symbol": "witchhaulkobebeef",
+      "fdevSymbol": "WitchhaulKobeBeef",
+      "name": "Witchhaul Kobe Beef",
+      "category": "Foods",
+      "rare": true,
+      "rareMarketId": 3223358720,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672302,
+      "symbol": "ceramiccomposites",
+      "fdevSymbol": "CeramicComposites",
+      "name": "Ceramic Composites",
+      "category": "Industrial Materials",
+      "rare": false,
+      "producedBy": [
+        "Refinery (Surface)"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128673856,
+      "symbol": "cmmcomposite",
+      "fdevSymbol": "CMMComposite",
+      "name": "CMM Composite",
+      "category": "Industrial Materials",
+      "rare": false,
+      "producedBy": [
+        "Refinery (Surface)"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 129045961,
+      "symbol": "curatedcommodity",
+      "fdevSymbol": "CuratedCommodity",
+      "name": "Curated Commodity Package",
+      "category": "Industrial Materials",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128673855,
+      "symbol": "insulatingmembrane",
+      "fdevSymbol": "InsulatingMembrane",
+      "name": "Insulating Membrane",
+      "category": "Industrial Materials",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128672701,
+      "symbol": "metaalloys",
+      "fdevSymbol": "MetaAlloys",
+      "name": "Meta-Alloys",
+      "category": "Industrial Materials",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128673857,
+      "symbol": "coolinghoses",
+      "fdevSymbol": "CoolingHoses",
+      "name": "Micro-weave Cooling Hoses",
+      "category": "Industrial Materials",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128673858,
+      "symbol": "neofabricinsulation",
+      "fdevSymbol": "NeofabricInsulation",
+      "name": "Neofabric Insulation",
+      "category": "Industrial Materials",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049197,
+      "symbol": "polymers",
+      "fdevSymbol": "Polymers",
+      "name": "Polymers",
+      "category": "Industrial Materials",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049199,
+      "symbol": "semiconductors",
+      "fdevSymbol": "Semiconductors",
+      "name": "Semiconductors",
+      "category": "Industrial Materials",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049200,
+      "symbol": "superconductors",
+      "fdevSymbol": "Superconductors",
+      "name": "Superconductors",
+      "category": "Industrial Materials",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128958679,
+      "symbol": "apavietii",
+      "fdevSymbol": "ApaVietii",
+      "name": "Apa Vietii",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 128958681,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667065,
+      "symbol": "bastsnakegin",
+      "fdevSymbol": "BastSnakeGin",
+      "name": "Bast Snake Gin",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 128086776,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049214,
+      "symbol": "beer",
+      "fdevSymbol": "Beer",
+      "name": "Beer",
+      "category": "Legal Drugs",
+      "rare": false,
+      "producedBy": [
+        "Agriculture",
+        "Tourism"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128672306,
+      "symbol": "bootlegliquor",
+      "fdevSymbol": "BootlegLiquor",
+      "name": "Bootleg Liquor",
+      "category": "Legal Drugs",
+      "rare": false,
+      "producedBy": [
+        "Agriculture",
+        "Tourism"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667681,
+      "symbol": "burnhambiledistillate",
+      "fdevSymbol": "BurnhamBileDistillate",
+      "name": "Burnham Bile Distillate",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 3230224384,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667672,
+      "symbol": "centaurimegagin",
+      "fdevSymbol": "CentauriMegaGin",
+      "name": "Centauri Mega Gin",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 3228728832,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667084,
+      "symbol": "chateaudeaegaeon",
+      "fdevSymbol": "ChateauDeAegaeon",
+      "name": "Chateau De Aegaeon",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 3228416768,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128727921,
+      "symbol": "animaleffigies",
+      "fdevSymbol": "AnimalEffigies",
+      "name": "Crom Silver Fesh",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 3228463360,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128666746,
+      "symbol": "eraninpearlwhisky",
+      "fdevSymbol": "EraninPearlWhisky",
+      "name": "Eranin Pearl Whisky",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 128001536,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667677,
+      "symbol": "geawendancedust",
+      "fdevSymbol": "GeawenDanceDust",
+      "name": "Geawen Dance Dust",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 3230954752,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667678,
+      "symbol": "gerasiangueuzebeer",
+      "fdevSymbol": "GerasianGueuzeBeer",
+      "name": "Gerasian Gueuze Beer",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 3228047360,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128793113,
+      "symbol": "harmasilversearum",
+      "fdevSymbol": "HarmaSilverSeaRum",
+      "name": "Harma Silver Sea Rum",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 3221575424,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667704,
+      "symbol": "indibourbon",
+      "fdevSymbol": "IndiBourbon",
+      "name": "Indi Bourbon",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 128118520,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667081,
+      "symbol": "kamitracigars",
+      "fdevSymbol": "KamitraCigars",
+      "name": "Kamitra Cigars",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 3225450752,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667034,
+      "symbol": "konggaale",
+      "fdevSymbol": "KonggaAle",
+      "name": "Kongga Ale",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 3226978048,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128666747,
+      "symbol": "lavianbrandy",
+      "fdevSymbol": "LavianBrandy",
+      "name": "Lavian Brandy",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 128106744,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667715,
+      "symbol": "leestianeviljuice",
+      "fdevSymbol": "LeestianEvilJuice",
+      "name": "Leestian Evil Juice",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 128639992,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049216,
+      "symbol": "liquor",
+      "fdevSymbol": "Liquor",
+      "name": "Liquor",
+      "category": "Legal Drugs",
+      "rare": false,
+      "producedBy": [
+        "Agriculture",
+        "Tourism"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128667760,
+      "symbol": "transgeniconionhead",
+      "fdevSymbol": "TransgenicOnionHead",
+      "name": "Lucan Onionhead",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 128057866,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667028,
+      "symbol": "lyraeweed",
+      "fdevSymbol": "LyraeWeed",
+      "name": "Lyrae Weed",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 3226417152,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667676,
+      "symbol": "motronaexperiencejelly",
+      "fdevSymbol": "MotronaExperienceJelly",
+      "name": "Motrona Experience Jelly",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 3229750528,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049212,
+      "symbol": "basicnarcotics",
+      "fdevSymbol": "BasicNarcotics",
+      "name": "Narcotics",
+      "category": "Legal Drugs",
+      "rare": false,
+      "producedBy": [
+        "Agriculture",
+        "Tourism"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667029,
+      "symbol": "onionhead",
+      "fdevSymbol": "OnionHead",
+      "name": "Onionhead",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 128129272,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672812,
+      "symbol": "onionheada",
+      "fdevSymbol": "OnionHeadA",
+      "name": "Onionhead Alpha Strain",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 3226977024,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128673069,
+      "symbol": "onionheadb",
+      "fdevSymbol": "OnionHeadB",
+      "name": "Onionhead Beta Strain",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 3223027200,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128983059,
+      "symbol": "onionheadc",
+      "fdevSymbol": "OnionHeadC",
+      "name": "Onionhead Gamma Strain",
+      "category": "Legal Drugs",
+      "rare": false,
+      "producedBy": [
+        "Agriculture",
+        "Tourism"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667701,
+      "symbol": "pavoniseargrubs",
+      "fdevSymbol": "PavonisEarGrubs",
+      "name": "Pavonis Ear Grubs",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 128117240,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667082,
+      "symbol": "rusanioldsmokey",
+      "fdevSymbol": "RusaniOldSmokey",
+      "name": "Rusani Old Smokey",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 3229255680,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667671,
+      "symbol": "saxonwine",
+      "fdevSymbol": "SaxonWine",
+      "name": "Saxon Wine",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 3227986432,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667030,
+      "symbol": "tarachtorspice",
+      "fdevSymbol": "TarachTorSpice",
+      "name": "Tarach Spice",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 128041984,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667066,
+      "symbol": "thrutiscream",
+      "fdevSymbol": "ThrutisCream",
+      "name": "Thrutis Cream",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 3226522368,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049213,
+      "symbol": "tobacco",
+      "fdevSymbol": "Tobacco",
+      "name": "Tobacco",
+      "category": "Legal Drugs",
+      "rare": false,
+      "producedBy": [
+        "Agriculture",
+        "Tourism"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049215,
+      "symbol": "wine",
+      "fdevSymbol": "Wine",
+      "name": "Wine",
+      "category": "Legal Drugs",
+      "rare": false,
+      "producedBy": [
+        "Agriculture",
+        "Tourism"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128667031,
+      "symbol": "wolf1301fesh",
+      "fdevSymbol": "Wolf1301Fesh",
+      "name": "Wolf Fesh",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 128084984,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667035,
+      "symbol": "wuthielokufroth",
+      "fdevSymbol": "WuthieloKuFroth",
+      "name": "Wuthielo Ku Froth",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 3222155776,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667083,
+      "symbol": "yasokondileaf",
+      "fdevSymbol": "YasoKondiLeaf",
+      "name": "Yaso Kondi Leaf",
+      "category": "Legal Drugs",
+      "rare": true,
+      "rareMarketId": 3223088640,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128673859,
+      "symbol": "articulationmotors",
+      "fdevSymbol": "ArticulationMotors",
+      "name": "Articulation Motors",
+      "category": "Machinery",
+      "rare": false,
+      "producedBy": [
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128064028,
+      "symbol": "atmosphericextractors",
+      "fdevSymbol": "AtmosphericExtractors",
+      "name": "Atmospheric Processors",
+      "category": "Machinery",
+      "rare": false,
+      "producedBy": [
+        "Industrial"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672309,
+      "symbol": "buildingfabricators",
+      "fdevSymbol": "BuildingFabricators",
+      "name": "Building Fabricators",
+      "category": "Machinery",
+      "rare": false,
+      "producedBy": [
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049222,
+      "symbol": "cropharvesters",
+      "fdevSymbol": "CropHarvesters",
+      "name": "Crop Harvesters",
+      "category": "Machinery",
+      "rare": false,
+      "producedBy": [
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128673861,
+      "symbol": "emergencypowercells",
+      "fdevSymbol": "EmergencyPowerCells",
+      "name": "Emergency Power Cells",
+      "category": "Machinery",
+      "rare": false,
+      "producedBy": [
+        "Industrial (Surface)"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128673863,
+      "symbol": "powergridassembly",
+      "fdevSymbol": "PowerGridAssembly",
+      "name": "Energy Grid Assembly",
+      "category": "Machinery",
+      "rare": false,
+      "producedBy": [
+        "Industrial"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128673866,
+      "symbol": "exhaustmanifold",
+      "fdevSymbol": "ExhaustManifold",
+      "name": "Exhaust Manifold",
+      "category": "Machinery",
+      "rare": false,
+      "producedBy": [
+        "Industrial"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672307,
+      "symbol": "geologicalequipment",
+      "fdevSymbol": "GeologicalEquipment",
+      "name": "Geological Equipment",
+      "category": "Machinery",
+      "rare": false,
+      "producedBy": [
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128667703,
+      "symbol": "giantverrix",
+      "fdevSymbol": "GiantVerrix",
+      "name": "Giant Verrix",
+      "category": "Machinery",
+      "rare": true,
+      "rareMarketId": 128121336,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128673868,
+      "symbol": "heatsinkinterlink",
+      "fdevSymbol": "HeatsinkInterlink",
+      "name": "Heatsink Interlink",
+      "category": "Machinery",
+      "rare": false,
+      "producedBy": [
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128673860,
+      "symbol": "hnshockmount",
+      "fdevSymbol": "HNShockMount",
+      "name": "HN Shock Mount",
+      "category": "Machinery",
+      "rare": false,
+      "producedBy": [
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128673874,
+      "symbol": "iondistributor",
+      "fdevSymbol": "IonDistributor",
+      "name": "Ion Distributor",
+      "category": "Machinery",
+      "rare": false,
+      "producedBy": [
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128673869,
+      "symbol": "magneticemittercoil",
+      "fdevSymbol": "MagneticEmitterCoil",
+      "name": "Magnetic Emitter Coil",
+      "category": "Machinery",
+      "rare": false,
+      "producedBy": [
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049223,
+      "symbol": "marinesupplies",
+      "fdevSymbol": "MarineSupplies",
+      "name": "Marine Equipment",
+      "category": "Machinery",
+      "rare": false,
+      "producedBy": [
+        "Industrial"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049220,
+      "symbol": "heliostaticfurnaces",
+      "fdevSymbol": "HeliostaticFurnaces",
+      "name": "Microbial Furnaces",
+      "category": "Machinery",
+      "rare": false,
+      "producedBy": [
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049221,
+      "symbol": "mineralextractors",
+      "fdevSymbol": "MineralExtractors",
+      "name": "Mineral Extractors",
+      "category": "Machinery",
+      "rare": false,
+      "producedBy": [
+        "Industrial"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128673870,
+      "symbol": "modularterminals",
+      "fdevSymbol": "ModularTerminals",
+      "name": "Modular Terminals",
+      "category": "Machinery",
+      "rare": false,
+      "producedBy": [
+        "Industrial"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667687,
+      "symbol": "noneuclidianexotanks",
+      "fdevSymbol": "NonEuclidianExotanks",
+      "name": "Non Euclidian Exotanks",
+      "category": "Machinery",
+      "rare": true,
+      "rareMarketId": 3224135424,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128673862,
+      "symbol": "powerconverter",
+      "fdevSymbol": "PowerConverter",
+      "name": "Power Converter",
+      "category": "Machinery",
+      "rare": false,
+      "producedBy": [
+        "Industrial"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049217,
+      "symbol": "powergenerators",
+      "fdevSymbol": "PowerGenerators",
+      "name": "Power Generators",
+      "category": "Machinery",
+      "rare": false,
+      "producedBy": [
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128673864,
+      "symbol": "powertransferconduits",
+      "fdevSymbol": "PowerTransferConduits",
+      "name": "Power Transfer Bus",
+      "category": "Machinery",
+      "rare": false,
+      "producedBy": [
+        "Industrial"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128673865,
+      "symbol": "radiationbaffle",
+      "fdevSymbol": "RadiationBaffle",
+      "name": "Radiation Baffle",
+      "category": "Machinery",
+      "rare": false,
+      "producedBy": [
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128673867,
+      "symbol": "reinforcedmountingplate",
+      "fdevSymbol": "ReinforcedMountingPlate",
+      "name": "Reinforced Mounting Plate",
+      "category": "Machinery",
+      "rare": false,
+      "producedBy": [
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128672313,
+      "symbol": "skimercomponents",
+      "fdevSymbol": "SkimerComponents",
+      "name": "Skimmer Components",
+      "category": "Machinery",
+      "rare": false,
+      "producedBy": [
+        "Industrial"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672308,
+      "symbol": "thermalcoolingunits",
+      "fdevSymbol": "ThermalCoolingUnits",
+      "name": "Thermal Cooling Units",
+      "category": "Machinery",
+      "rare": false,
+      "producedBy": [
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128667044,
+      "symbol": "volkhabbeedrones",
+      "fdevSymbol": "VolkhabBeeDrones",
+      "name": "Volkhab Bee Drones",
+      "category": "Machinery",
+      "rare": true,
+      "rareMarketId": 3227831808,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049218,
+      "symbol": "waterpurifiers",
+      "fdevSymbol": "WaterPurifiers",
+      "name": "Water Purifiers",
+      "category": "Machinery",
+      "rare": false,
+      "producedBy": [
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128667067,
+      "symbol": "wulpahyperboresystems",
+      "fdevSymbol": "WulpaHyperboreSystems",
+      "name": "Wulpa Hyperbore Systems",
+      "category": "Machinery",
+      "rare": true,
+      "rareMarketId": 3221388032,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128682046,
+      "symbol": "advancedmedicines",
+      "fdevSymbol": "AdvancedMedicines",
+      "name": "Advanced Medicines",
+      "category": "Medicines",
+      "rare": false,
+      "producedBy": [
+        "High Tech"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128667068,
+      "symbol": "aganipperush",
+      "fdevSymbol": "AganippeRush",
+      "name": "Aganippe Rush",
+      "category": "Medicines",
+      "rare": true,
+      "rareMarketId": 128012800,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049208,
+      "symbol": "agriculturalmedicines",
+      "fdevSymbol": "AgriculturalMedicines",
+      "name": "Agri-Medicines",
+      "category": "Medicines",
+      "rare": false,
+      "producedBy": [
+        "High Tech",
+        "Industrial"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667718,
+      "symbol": "alyabodilysoap",
+      "fdevSymbol": "AlyaBodilySoap",
+      "name": "Alya Body Soap",
+      "category": "Medicines",
+      "rare": true,
+      "rareMarketId": 3221638400,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049210,
+      "symbol": "basicmedicines",
+      "fdevSymbol": "BasicMedicines",
+      "name": "Basic Medicines",
+      "category": "Medicines",
+      "rare": false,
+      "producedBy": [
+        "High Tech",
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049670,
+      "symbol": "combatstabilisers",
+      "fdevSymbol": "CombatStabilisers",
+      "name": "Combat Stabilisers",
+      "category": "Medicines",
+      "rare": false,
+      "producedBy": [
+        "High Tech"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128667686,
+      "symbol": "honestypills",
+      "fdevSymbol": "HonestyPills",
+      "name": "Honesty Pills",
+      "category": "Medicines",
+      "rare": true,
+      "rareMarketId": 3229561344,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667027,
+      "symbol": "kachiriginleaches",
+      "fdevSymbol": "KachiriginLeaches",
+      "name": "Kachirigin Filter Leeches",
+      "category": "Medicines",
+      "rare": true,
+      "rareMarketId": 3221595648,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128913661,
+      "symbol": "nanomedicines",
+      "fdevSymbol": "Nanomedicines",
+      "name": "Nanomedicines",
+      "category": "Medicines",
+      "rare": true,
+      "rareMarketId": 3226651904,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667708,
+      "symbol": "pantaaprayersticks",
+      "fdevSymbol": "PantaaPrayerSticks",
+      "name": "Pantaa Prayer Sticks",
+      "category": "Medicines",
+      "rare": true,
+      "rareMarketId": 3228824064,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049209,
+      "symbol": "performanceenhancers",
+      "fdevSymbol": "PerformanceEnhancers",
+      "name": "Performance Enhancers",
+      "category": "Medicines",
+      "rare": false,
+      "producedBy": [
+        "High Tech",
+        "Industrial"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049669,
+      "symbol": "progenitorcells",
+      "fdevSymbol": "ProgenitorCells",
+      "name": "Progenitor Cells",
+      "category": "Medicines",
+      "rare": false,
+      "producedBy": [
+        "High Tech"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128667069,
+      "symbol": "terramaterbloodbores",
+      "fdevSymbol": "TerraMaterBloodBores",
+      "name": "Terra Mater Blood Bores",
+      "category": "Medicines",
+      "rare": true,
+      "rareMarketId": 128051466,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667085,
+      "symbol": "watersofshintara",
+      "fdevSymbol": "WatersOfShintara",
+      "name": "The Waters of Shintara",
+      "category": "Medicines",
+      "rare": true,
+      "rareMarketId": 128666762,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667697,
+      "symbol": "vherculisbodyrub",
+      "fdevSymbol": "VHerculisBodyRub",
+      "name": "V Herculis Body Rub",
+      "category": "Medicines",
+      "rare": true,
+      "rareMarketId": 3228959232,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667699,
+      "symbol": "vegaslimweed",
+      "fdevSymbol": "VegaSlimWeed",
+      "name": "Vega Slimweed",
+      "category": "Medicines",
+      "rare": true,
+      "rareMarketId": 128149240,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049176,
+      "symbol": "aluminium",
+      "fdevSymbol": "Aluminium",
+      "name": "Aluminium",
+      "category": "Metals",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049168,
+      "symbol": "beryllium",
+      "fdevSymbol": "Beryllium",
+      "name": "Beryllium",
+      "category": "Metals",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128672300,
+      "symbol": "bismuth",
+      "fdevSymbol": "Bismuth",
+      "name": "Bismuth",
+      "category": "Metals",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667675,
+      "symbol": "cherbonesbloodcrystals",
+      "fdevSymbol": "CherbonesBloodCrystals",
+      "name": "Cherbones Blood Crystals",
+      "category": "Metals",
+      "rare": true,
+      "rareMarketId": 3229594624,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049162,
+      "symbol": "cobalt",
+      "fdevSymbol": "Cobalt",
+      "name": "Cobalt",
+      "category": "Metals",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049175,
+      "symbol": "copper",
+      "fdevSymbol": "Copper",
+      "name": "Copper",
+      "category": "Metals",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049170,
+      "symbol": "gallium",
+      "fdevSymbol": "Gallium",
+      "name": "Gallium",
+      "category": "Metals",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049154,
+      "symbol": "gold",
+      "fdevSymbol": "Gold",
+      "name": "Gold",
+      "category": "Metals",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128668549,
+      "symbol": "hafnium178",
+      "fdevSymbol": "Hafnium178",
+      "name": "Hafnium 178",
+      "category": "Metals",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667052,
+      "symbol": "helvetitjpearls",
+      "fdevSymbol": "HelvetitjPearls",
+      "name": "Helvetitj Pearls",
+      "category": "Metals",
+      "rare": true,
+      "rareMarketId": 3231094528,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049169,
+      "symbol": "indium",
+      "fdevSymbol": "Indium",
+      "name": "Indium",
+      "category": "Metals",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 129046165,
+      "symbol": "iridium",
+      "fdevSymbol": "Iridium",
+      "name": "Iridium",
+      "category": "Metals",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672298,
+      "symbol": "lanthanum",
+      "fdevSymbol": "Lanthanum",
+      "name": "Lanthanum",
+      "category": "Metals",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049173,
+      "symbol": "lithium",
+      "fdevSymbol": "Lithium",
+      "name": "Lithium",
+      "category": "Metals",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128667694,
+      "symbol": "ngadandarifireopals",
+      "fdevSymbol": "NgadandariFireOpals",
+      "name": "Ngadandari Fire Opals",
+      "category": "Metals",
+      "rare": true,
+      "rareMarketId": 3226127872,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128671118,
+      "symbol": "osmium",
+      "fdevSymbol": "Osmium",
+      "name": "Osmium",
+      "category": "Metals",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049153,
+      "symbol": "palladium",
+      "fdevSymbol": "Palladium",
+      "name": "Palladium",
+      "category": "Metals",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049152,
+      "symbol": "platinum",
+      "fdevSymbol": "Platinum",
+      "name": "Platinum",
+      "category": "Metals",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128793114,
+      "symbol": "platinumaloy",
+      "fdevSymbol": "PlatinumAloy",
+      "name": "Platinum Alloy",
+      "category": "Metals",
+      "rare": true,
+      "rareMarketId": 3223779840,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128673845,
+      "symbol": "praseodymium",
+      "fdevSymbol": "Praseodymium",
+      "name": "Praseodymium",
+      "category": "Metals",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128673847,
+      "symbol": "samarium",
+      "fdevSymbol": "Samarium",
+      "name": "Samarium",
+      "category": "Metals",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049155,
+      "symbol": "silver",
+      "fdevSymbol": "Silver",
+      "name": "Silver",
+      "category": "Metals",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128672122,
+      "symbol": "sothiscrystallinegold",
+      "fdevSymbol": "SothisCrystallineGold",
+      "name": "Sothis Crystalline Gold",
+      "category": "Metals",
+      "rare": true,
+      "rareMarketId": 128668557,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129031238,
+      "symbol": "steel",
+      "fdevSymbol": "Steel",
+      "name": "Steel",
+      "category": "Metals",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049171,
+      "symbol": "tantalum",
+      "fdevSymbol": "Tantalum",
+      "name": "Tantalum",
+      "category": "Metals",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128672299,
+      "symbol": "thallium",
+      "fdevSymbol": "Thallium",
+      "name": "Thallium",
+      "category": "Metals",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672301,
+      "symbol": "thorium",
+      "fdevSymbol": "Thorium",
+      "name": "Thorium",
+      "category": "Metals",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049174,
+      "symbol": "titanium",
+      "fdevSymbol": "Titanium",
+      "name": "Titanium",
+      "category": "Metals",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049172,
+      "symbol": "uranium",
+      "fdevSymbol": "Uranium",
+      "name": "Uranium",
+      "category": "Metals",
+      "rare": false,
+      "producedBy": [
+        "Refinery"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128924331,
+      "symbol": "alexandrite",
+      "fdevSymbol": "Alexandrite",
+      "name": "Alexandrite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129046168,
+      "symbol": "bastnasite",
+      "fdevSymbol": "Bastnasite",
+      "name": "Bastnasite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049165,
+      "symbol": "bauxite",
+      "fdevSymbol": "Bauxite",
+      "name": "Bauxite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128924329,
+      "symbol": "benitoite",
+      "fdevSymbol": "Benitoite",
+      "name": "Benitoite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049156,
+      "symbol": "bertrandite",
+      "fdevSymbol": "Bertrandite",
+      "name": "Bertrandite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128673846,
+      "symbol": "bromellite",
+      "fdevSymbol": "Bromellite",
+      "name": "Bromellite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049159,
+      "symbol": "coltan",
+      "fdevSymbol": "Coltan",
+      "name": "Coltan",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672294,
+      "symbol": "cryolite",
+      "fdevSymbol": "Cryolite",
+      "name": "Cryolite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129046169,
+      "symbol": "deuterium",
+      "fdevSymbol": "Deuterium",
+      "name": "Deuterium",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129046175,
+      "symbol": "diamond",
+      "fdevSymbol": "Diamond",
+      "name": "Diamond",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049158,
+      "symbol": "gallite",
+      "fdevSymbol": "Gallite",
+      "name": "Gallite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672295,
+      "symbol": "goslarite",
+      "fdevSymbol": "Goslarite",
+      "name": "Goslarite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128924330,
+      "symbol": "grandidierite",
+      "fdevSymbol": "Grandidierite",
+      "name": "Grandidierite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129031327,
+      "symbol": "haematite",
+      "fdevSymbol": "Haematite",
+      "name": "Haematite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049157,
+      "symbol": "indite",
+      "fdevSymbol": "Indite",
+      "name": "Indite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672776,
+      "symbol": "jadeite",
+      "fdevSymbol": "Jadeite",
+      "name": "Jadeite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049161,
+      "symbol": "lepidolite",
+      "fdevSymbol": "Lepidolite",
+      "name": "Lepidolite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128673853,
+      "symbol": "lithiumhydroxide",
+      "fdevSymbol": "LithiumHydroxide",
+      "name": "Lithium Hydroxide",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128673848,
+      "symbol": "lowtemperaturediamond",
+      "fdevSymbol": "LowTemperatureDiamond",
+      "name": "Low Temperature Diamonds",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129046177,
+      "symbol": "magnesite",
+      "fdevSymbol": "Magnesite",
+      "name": "Magnesite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128673854,
+      "symbol": "methaneclathrate",
+      "fdevSymbol": "MethaneClathrate",
+      "name": "Methane Clathrate",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128673852,
+      "symbol": "methanolmonohydratecrystals",
+      "fdevSymbol": "MethanolMonohydrateCrystals",
+      "name": "Methanol Monohydrate Crystals",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672296,
+      "symbol": "moissanite",
+      "fdevSymbol": "Moissanite",
+      "name": "Moissanite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128924327,
+      "symbol": "monazite",
+      "fdevSymbol": "Monazite",
+      "name": "Monazite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128924328,
+      "symbol": "musgravite",
+      "fdevSymbol": "Musgravite",
+      "name": "Musgravite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129046172,
+      "symbol": "olivine",
+      "fdevSymbol": "Olivine",
+      "name": "Olivine",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128668550,
+      "symbol": "painite",
+      "fdevSymbol": "Painite",
+      "name": "Painite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129046173,
+      "symbol": "periclasedunite",
+      "fdevSymbol": "PericlaseDunite",
+      "name": "Periclase Dunite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672297,
+      "symbol": "pyrophyllite",
+      "fdevSymbol": "Pyrophyllite",
+      "name": "Pyrophyllite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129046171,
+      "symbol": "quartzpyroxenite",
+      "fdevSymbol": "QuartzPyroxenite",
+      "name": "Quartz Pyroxenite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128924325,
+      "symbol": "rhodplumsite",
+      "fdevSymbol": "Rhodplumsite",
+      "name": "Rhodplumsite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129046176,
+      "symbol": "ruby",
+      "fdevSymbol": "Ruby",
+      "name": "Ruby",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049163,
+      "symbol": "rutile",
+      "fdevSymbol": "Rutile",
+      "name": "Rutile",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129046174,
+      "symbol": "sapphire",
+      "fdevSymbol": "Sapphire",
+      "name": "Sapphire",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128924326,
+      "symbol": "serendibite",
+      "fdevSymbol": "Serendibite",
+      "name": "Serendibite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672775,
+      "symbol": "taaffeite",
+      "fdevSymbol": "Taaffeite",
+      "name": "Taaffeite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129046170,
+      "symbol": "thortveitite",
+      "fdevSymbol": "Thortveitite",
+      "name": "Thortveitite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049160,
+      "symbol": "uraninite",
+      "fdevSymbol": "Uraninite",
+      "name": "Uraninite",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128924332,
+      "symbol": "opal",
+      "fdevSymbol": "Opal",
+      "name": "Void Opal",
+      "category": "Minerals",
+      "rare": false,
+      "producedBy": [
+        "Extraction"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128066403,
+      "symbol": "drones",
+      "fdevSymbol": "Drones",
+      "name": "Limpets",
+      "category": "NonMarketable",
+      "rare": false,
+      "producedBy": [
+        "Special / Mission"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128668548,
+      "symbol": "airelics",
+      "fdevSymbol": "AiRelics",
+      "name": "AI Relics",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage (Pre-Ban California Nebula)"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128666756,
+      "symbol": "usscargoancientartefact",
+      "fdevSymbol": "USSCargoAncientArtefact",
+      "name": "Ancient Artefact",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128888499,
+      "symbol": "ancientkey",
+      "fdevSymbol": "AncientKey",
+      "name": "Ancient Key",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128922523,
+      "symbol": "p_particulatesample",
+      "fdevSymbol": "P_ParticulateSample",
+      "name": "Anomaly Particles",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128682053,
+      "symbol": "antimattercontainmentunit",
+      "fdevSymbol": "AntimatterContainmentUnit",
+      "name": "Antimatter Containment Unit",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672159,
+      "symbol": "antiquejewellery",
+      "fdevSymbol": "AntiqueJewellery",
+      "name": "Antique Jewellery",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128668551,
+      "symbol": "antiquities",
+      "fdevSymbol": "Antiquities",
+      "name": "Antiquities",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672129,
+      "symbol": "assaultplans",
+      "fdevSymbol": "AssaultPlans",
+      "name": "Assault Plans",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128666752,
+      "symbol": "usscargoblackbox",
+      "fdevSymbol": "USSCargoBlackBox",
+      "name": "Black Box",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129030461,
+      "symbol": "thargoidbonefragments",
+      "fdevSymbol": "ThargoidBoneFragments",
+      "name": "Bone Fragments",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129019259,
+      "symbol": "thargoidgeneratortissuesample",
+      "fdevSymbol": "ThargoidGeneratorTissueSample",
+      "name": "Caustic Tissue Sample",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672127,
+      "symbol": "comercialsamples",
+      "fdevSymbol": "ComercialSamples",
+      "name": "Commercial Samples",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129022407,
+      "symbol": "coralsap",
+      "fdevSymbol": "CoralSap",
+      "name": "Coral Sap",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672432,
+      "symbol": "crystallinespheres",
+      "fdevSymbol": "CrystallineSpheres",
+      "name": "Crystalline Spheres",
+      "category": "Salvage",
+      "rare": true,
+      "rareMarketId": 128059402,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129030460,
+      "symbol": "thargoidcystspecimen",
+      "fdevSymbol": "ThargoidCystSpecimen",
+      "name": "Cyst Specimen",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672811,
+      "symbol": "damagedescapepod",
+      "fdevSymbol": "DamagedEscapePod",
+      "name": "Damaged Escape Pod",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128682049,
+      "symbol": "datacore",
+      "fdevSymbol": "DataCore",
+      "name": "Data Core",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672131,
+      "symbol": "diplomaticbag",
+      "fdevSymbol": "DiplomaticBag",
+      "name": "Diplomatic Bag",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672161,
+      "symbol": "earthrelics",
+      "fdevSymbol": "EarthRelics",
+      "name": "Earth Relics",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672130,
+      "symbol": "encryptedcorrespondence",
+      "fdevSymbol": "EncryptedCorrespondence",
+      "name": "Encrypted Correspondence",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672124,
+      "symbol": "encripteddatastorage",
+      "fdevSymbol": "EncriptedDataStorage",
+      "name": "Encrypted Data Storage",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128666758,
+      "symbol": "usscargoexperimentalchemicals",
+      "fdevSymbol": "USSCargoExperimentalChemicals",
+      "name": "Experimental Chemicals",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672431,
+      "symbol": "personalgifts",
+      "fdevSymbol": "PersonalGifts",
+      "name": "Festive Gifts",
+      "category": "Salvage",
+      "rare": true,
+      "rareMarketId": 3223105792,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128682055,
+      "symbol": "fossilremnants",
+      "fdevSymbol": "FossilRemnants",
+      "name": "Fossil Remnants",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128682050,
+      "symbol": "galactictravelguide",
+      "fdevSymbol": "GalacticTravelGuide",
+      "name": "Galactic Travel Guide",
+      "category": "Salvage",
+      "rare": true,
+      "rareMarketId": 128673074,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672162,
+      "symbol": "genebank",
+      "fdevSymbol": "GeneBank",
+      "name": "Gene Bank",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672315,
+      "symbol": "geologicalsamples",
+      "fdevSymbol": "GeologicalSamples",
+      "name": "Geological Samples",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128732185,
+      "symbol": "ancientcasket",
+      "fdevSymbol": "AncientCasket",
+      "name": "Guardian Casket",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128732184,
+      "symbol": "ancientorb",
+      "fdevSymbol": "AncientOrb",
+      "name": "Guardian Orb",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128732183,
+      "symbol": "ancientrelic",
+      "fdevSymbol": "AncientRelic",
+      "name": "Guardian Relic",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128732186,
+      "symbol": "ancienttablet",
+      "fdevSymbol": "AncientTablet",
+      "name": "Guardian Tablet",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128732188,
+      "symbol": "ancienttotem",
+      "fdevSymbol": "AncientTotem",
+      "name": "Guardian Totem",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128732187,
+      "symbol": "ancienturn",
+      "fdevSymbol": "AncientUrn",
+      "name": "Guardian Urn",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672135,
+      "symbol": "hostage",
+      "fdevSymbol": "Hostage",
+      "name": "Hostages",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129022408,
+      "symbol": "unknownmineral",
+      "fdevSymbol": "UnknownMineral",
+      "name": "Impure Spire Mineral",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672136,
+      "symbol": "largeexplorationdatacash",
+      "fdevSymbol": "LargeExplorationDataCash",
+      "name": "Large Survey Data Cache",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128668552,
+      "symbol": "militaryintelligence",
+      "fdevSymbol": "MilitaryIntelligence",
+      "name": "Military Intelligence",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128666755,
+      "symbol": "usscargomilitaryplans",
+      "fdevSymbol": "USSCargoMilitaryPlans",
+      "name": "Military Plans",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128922519,
+      "symbol": "m_tissuesample_nerves",
+      "fdevSymbol": "M_TissueSample_Nerves",
+      "name": "Mollusc Brain Tissue",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128922517,
+      "symbol": "m_tissuesample_fluid",
+      "fdevSymbol": "M_TissueSample_Fluid",
+      "name": "Mollusc Fluid",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128922782,
+      "symbol": "m3_tissuesample_membrane",
+      "fdevSymbol": "M3_TissueSample_Membrane",
+      "name": "Mollusc Membrane",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128922783,
+      "symbol": "m3_tissuesample_mycelium",
+      "fdevSymbol": "M3_TissueSample_Mycelium",
+      "name": "Mollusc Mycelium",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128922518,
+      "symbol": "m_tissuesample_soft",
+      "fdevSymbol": "M_TissueSample_Soft",
+      "name": "Mollusc Soft Tissue",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128922784,
+      "symbol": "m3_tissuesample_spores",
+      "fdevSymbol": "M3_TissueSample_Spores",
+      "name": "Mollusc Spores",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128682051,
+      "symbol": "mysteriousidol",
+      "fdevSymbol": "MysteriousIdol",
+      "name": "Mysterious Idol",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672125,
+      "symbol": "occupiedcryopod",
+      "fdevSymbol": "OccupiedCryoPod",
+      "name": "Occupied Escape Pod",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129030462,
+      "symbol": "thargoidorgansample",
+      "fdevSymbol": "ThargoidOrganSample",
+      "name": "Organ Sample",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672126,
+      "symbol": "personaleffects",
+      "fdevSymbol": "PersonalEffects",
+      "name": "Personal Effects",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128922520,
+      "symbol": "s_tissuesample_cells",
+      "fdevSymbol": "S_TissueSample_Cells",
+      "name": "Pod Core Tissue",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128922521,
+      "symbol": "s_tissuesample_surface",
+      "fdevSymbol": "S_TissueSample_Surface",
+      "name": "Pod Dead Tissue",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128922785,
+      "symbol": "s6_tissuesample_mesoglea",
+      "fdevSymbol": "S6_TissueSample_Mesoglea",
+      "name": "Pod Mesoglea",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128922786,
+      "symbol": "s6_tissuesample_cells",
+      "fdevSymbol": "S6_TissueSample_Cells",
+      "name": "Pod Outer Tissue",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128922787,
+      "symbol": "s6_tissuesample_coenosarc",
+      "fdevSymbol": "S6_TissueSample_Coenosarc",
+      "name": "Pod Shell Tissue",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128922522,
+      "symbol": "s_tissuesample_core",
+      "fdevSymbol": "S_TissueSample_Core",
+      "name": "Pod Surface Tissue",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128922781,
+      "symbol": "s9_tissuesample_shell",
+      "fdevSymbol": "S9_TissueSample_Shell",
+      "name": "Pod Tissue",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672134,
+      "symbol": "politicalprisoner",
+      "fdevSymbol": "PoliticalPrisoner",
+      "name": "Political Prisoners",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672160,
+      "symbol": "preciousgems",
+      "fdevSymbol": "PreciousGems",
+      "name": "Precious Gems",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128682052,
+      "symbol": "prohibitedresearchmaterials",
+      "fdevSymbol": "ProhibitedResearchMaterials",
+      "name": "Prohibited Research Materials",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129022405,
+      "symbol": "unknownsack",
+      "fdevSymbol": "UnknownSack",
+      "name": "Protective Membrane Scrap",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128666760,
+      "symbol": "usscargoprototypetech",
+      "fdevSymbol": "USSCargoPrototypeTech",
+      "name": "Prototype Tech",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128666757,
+      "symbol": "usscargorareartwork",
+      "fdevSymbol": "USSCargoRareArtwork",
+      "name": "Rare Artwork",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128666759,
+      "symbol": "usscargorebeltransmissions",
+      "fdevSymbol": "USSCargoRebelTransmissions",
+      "name": "Rebel Transmissions",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128671443,
+      "symbol": "sap8corecontainer",
+      "fdevSymbol": "SAP8CoreContainer",
+      "name": "SAP 8 Core Container",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672132,
+      "symbol": "scientificresearch",
+      "fdevSymbol": "ScientificResearch",
+      "name": "Scientific Research",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672133,
+      "symbol": "scientificsamples",
+      "fdevSymbol": "ScientificSamples",
+      "name": "Scientific Samples",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129022409,
+      "symbol": "unknownrefinedmineral",
+      "fdevSymbol": "UnknownRefinedMineral",
+      "name": "Semi-Refined Spire Mineral",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672137,
+      "symbol": "smallexplorationdatacash",
+      "fdevSymbol": "SmallExplorationDataCash",
+      "name": "Small Survey Data Cache",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128682054,
+      "symbol": "spacepioneerrelics",
+      "fdevSymbol": "SpacePioneerRelics",
+      "name": "Space Pioneer Relics",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672128,
+      "symbol": "tacticaldata",
+      "fdevSymbol": "TacticalData",
+      "name": "Tactical Data",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128666761,
+      "symbol": "usscargotechnicalblueprints",
+      "fdevSymbol": "USSCargoTechnicalBlueprints",
+      "name": "Technical Blueprints",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128793129,
+      "symbol": "thargoidtissuesampletype2",
+      "fdevSymbol": "ThargoidTissueSampleType2",
+      "name": "Thargoid Basilisk Tissue Sample",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128737288,
+      "symbol": "unknownbiologicalmatter",
+      "fdevSymbol": "UnknownBiologicalMatter",
+      "name": "Thargoid Biological Matter",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128793128,
+      "symbol": "thargoidtissuesampletype1",
+      "fdevSymbol": "ThargoidTissueSampleType1",
+      "name": "Thargoid Cyclops Tissue Sample",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129022395,
+      "symbol": "thargoidtissuesampletype6",
+      "fdevSymbol": "ThargoidTissueSampleType6",
+      "name": "Thargoid Glaive Tissue Sample",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128793127,
+      "symbol": "thargoidheart",
+      "fdevSymbol": "ThargoidHeart",
+      "name": "Thargoid Heart",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128902652,
+      "symbol": "thargoidtissuesampletype4",
+      "fdevSymbol": "ThargoidTissueSampleType4",
+      "name": "Thargoid Hydra Tissue Sample",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128740752,
+      "symbol": "unknownartifact3",
+      "fdevSymbol": "UnknownArtifact3",
+      "name": "Thargoid Link",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128793130,
+      "symbol": "thargoidtissuesampletype3",
+      "fdevSymbol": "ThargoidTissueSampleType3",
+      "name": "Thargoid Medusa Tissue Sample",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129019258,
+      "symbol": "thargoidtissuesampletype5",
+      "fdevSymbol": "ThargoidTissueSampleType5",
+      "name": "Thargoid Orthrus Tissue Sample",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128673876,
+      "symbol": "unknownartifact2",
+      "fdevSymbol": "UnknownArtifact2",
+      "name": "Thargoid Probe",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128737287,
+      "symbol": "unknownresin",
+      "fdevSymbol": "UnknownResin",
+      "name": "Thargoid Resin",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128824468,
+      "symbol": "thargoidscouttissuesample",
+      "fdevSymbol": "ThargoidScoutTissueSample",
+      "name": "Thargoid Scout Tissue Sample",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129022396,
+      "symbol": "thargoidtissuesampletype7",
+      "fdevSymbol": "ThargoidTissueSampleType7",
+      "name": "Thargoid Scythe Tissue Sample",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128668547,
+      "symbol": "unknownartifact",
+      "fdevSymbol": "UnknownArtifact",
+      "name": "Thargoid Sensor",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128737289,
+      "symbol": "unknowntechnologysamples",
+      "fdevSymbol": "UnknownTechnologySamples",
+      "name": "Thargoid Technology Samples",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672163,
+      "symbol": "timecapsule",
+      "fdevSymbol": "TimeCapsule",
+      "name": "Time Capsule",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129022398,
+      "symbol": "thargoidtissuesampletype9a",
+      "fdevSymbol": "ThargoidTissueSampleType9a",
+      "name": "Titan Deep Tissue Sample",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129030459,
+      "symbol": "thargoidtitandrivecomponent",
+      "fdevSymbol": "ThargoidTitanDriveComponent",
+      "name": "Titan Drive Component",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129022402,
+      "symbol": "thargoidtissuesampletype10a",
+      "fdevSymbol": "ThargoidTissueSampleType10a",
+      "name": "Titan Maw Deep Tissue Sample",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129022404,
+      "symbol": "thargoidtissuesampletype10c",
+      "fdevSymbol": "ThargoidTissueSampleType10c",
+      "name": "Titan Maw Partial Tissue Sample",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129022403,
+      "symbol": "thargoidtissuesampletype10b",
+      "fdevSymbol": "ThargoidTissueSampleType10b",
+      "name": "Titan Maw Tissue Sample",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129022400,
+      "symbol": "thargoidtissuesampletype9c",
+      "fdevSymbol": "ThargoidTissueSampleType9c",
+      "name": "Titan Partial Tissue Sample",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129022399,
+      "symbol": "thargoidtissuesampletype9b",
+      "fdevSymbol": "ThargoidTissueSampleType9b",
+      "name": "Titan Tissue Sample",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128666754,
+      "symbol": "usscargotradedata",
+      "fdevSymbol": "USSCargoTradeData",
+      "name": "Trade Data",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129015433,
+      "symbol": "ancientrelictg",
+      "fdevSymbol": "AncientRelicTG",
+      "name": "Unclassified Relic",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129022087,
+      "symbol": "unocuppiedescapepod",
+      "fdevSymbol": "UnocuppiedEscapePod",
+      "name": "Unoccupied Escape Pod",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672810,
+      "symbol": "unstabledatacore",
+      "fdevSymbol": "UnstableDataCore",
+      "name": "Unstable Data Core",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672123,
+      "symbol": "wreckagecomponents",
+      "fdevSymbol": "WreckageComponents",
+      "name": "Wreckage Components",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 129022406,
+      "symbol": "thargoidpod",
+      "fdevSymbol": "ThargoidPod",
+      "name": "Xenobiological Prison Pod",
+      "category": "Salvage",
+      "rare": false,
+      "producedBy": [
+        "Salvage"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667728,
+      "symbol": "imperialslaves",
+      "fdevSymbol": "ImperialSlaves",
+      "name": "Imperial Slaves",
+      "category": "Slavery",
+      "rare": false,
+      "producedBy": [
+        "Imperial / Anarchy"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672316,
+      "symbol": "masterchefs",
+      "fdevSymbol": "MasterChefs",
+      "name": "Master Chefs",
+      "category": "Slavery",
+      "rare": true,
+      "rareMarketId": 128123640,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049243,
+      "symbol": "slaves",
+      "fdevSymbol": "Slaves",
+      "name": "Slaves",
+      "category": "Slavery",
+      "rare": false,
+      "producedBy": [
+        "Imperial / Anarchy"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049231,
+      "symbol": "advancedcatalysers",
+      "fdevSymbol": "AdvancedCatalysers",
+      "name": "Advanced Catalysers",
+      "category": "Technology",
+      "rare": false,
+      "producedBy": [
+        "High Tech",
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049229,
+      "symbol": "animalmonitors",
+      "fdevSymbol": "AnimalMonitors",
+      "name": "Animal Monitors",
+      "category": "Technology",
+      "rare": false,
+      "producedBy": [
+        "High Tech",
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049230,
+      "symbol": "aquaponicsystems",
+      "fdevSymbol": "AquaponicSystems",
+      "name": "Aquaponic Systems",
+      "category": "Technology",
+      "rare": false,
+      "producedBy": [
+        "High Tech",
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049228,
+      "symbol": "autofabricators",
+      "fdevSymbol": "AutoFabricators",
+      "name": "Auto-Fabricators",
+      "category": "Technology",
+      "rare": false,
+      "producedBy": [
+        "High Tech"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128667080,
+      "symbol": "azcancriformula42",
+      "fdevSymbol": "AZCancriFormula42",
+      "name": "AZ Cancri Formula 42",
+      "category": "Technology",
+      "rare": true,
+      "rareMarketId": 3228400128,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049672,
+      "symbol": "bioreducinglichen",
+      "fdevSymbol": "BioReducingLichen",
+      "name": "Bioreducing Lichen",
+      "category": "Technology",
+      "rare": false,
+      "producedBy": [
+        "High Tech"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 129002574,
+      "symbol": "classifiedexperimentalequipment",
+      "fdevSymbol": "ClassifiedExperimentalEquipment",
+      "name": "Classified Experimental Equipment",
+      "category": "Technology",
+      "rare": true,
+      "rareMarketId": 128986325,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049225,
+      "symbol": "computercomponents",
+      "fdevSymbol": "ComputerComponents",
+      "name": "Computer Components",
+      "category": "Technology",
+      "rare": false,
+      "producedBy": [
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049226,
+      "symbol": "hazardousenvironmentsuits",
+      "fdevSymbol": "HazardousEnvironmentSuits",
+      "name": "H.E. Suits",
+      "category": "Technology",
+      "rare": false,
+      "producedBy": [
+        "High Tech",
+        "Industrial"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128673875,
+      "symbol": "diagnosticsensor",
+      "fdevSymbol": "DiagnosticSensor",
+      "name": "Hardware Diagnostic Sensor",
+      "category": "Technology",
+      "rare": false,
+      "producedBy": [
+        "High Tech",
+        "Industrial"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049232,
+      "symbol": "terrainenrichmentsystems",
+      "fdevSymbol": "TerrainEnrichmentSystems",
+      "name": "Land Enrichment Systems",
+      "category": "Technology",
+      "rare": false,
+      "producedBy": [
+        "High Tech",
+        "Industrial"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128682047,
+      "symbol": "medicaldiagnosticequipment",
+      "fdevSymbol": "MedicalDiagnosticEquipment",
+      "name": "Medical Diagnostic Equipment",
+      "category": "Technology",
+      "rare": false,
+      "producedBy": [
+        "High Tech"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128673873,
+      "symbol": "microcontrollers",
+      "fdevSymbol": "MicroControllers",
+      "name": "Micro Controllers",
+      "category": "Technology",
+      "rare": false,
+      "producedBy": [
+        "High Tech"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128672310,
+      "symbol": "mutomimager",
+      "fdevSymbol": "MuTomImager",
+      "name": "Muon Imager",
+      "category": "Technology",
+      "rare": false,
+      "producedBy": [
+        "High Tech",
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128673871,
+      "symbol": "nanobreakers",
+      "fdevSymbol": "Nanobreakers",
+      "name": "Nanobreakers",
+      "category": "Technology",
+      "rare": false,
+      "producedBy": [
+        "High Tech",
+        "Industrial"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049671,
+      "symbol": "resonatingseparators",
+      "fdevSymbol": "ResonatingSeparators",
+      "name": "Resonating Separators",
+      "category": "Technology",
+      "rare": false,
+      "producedBy": [
+        "High Tech"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049227,
+      "symbol": "robotics",
+      "fdevSymbol": "Robotics",
+      "name": "Robotics",
+      "category": "Technology",
+      "rare": false,
+      "producedBy": [
+        "High Tech"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128672311,
+      "symbol": "structuralregulators",
+      "fdevSymbol": "StructuralRegulators",
+      "name": "Structural Regulators",
+      "category": "Technology",
+      "rare": false,
+      "producedBy": [
+        "High Tech",
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128673872,
+      "symbol": "telemetrysuite",
+      "fdevSymbol": "TelemetrySuite",
+      "name": "Telemetry Suite",
+      "category": "Technology",
+      "rare": false,
+      "producedBy": [
+        "High Tech",
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128667075,
+      "symbol": "xihecompanions",
+      "fdevSymbol": "XiheCompanions",
+      "name": "Xihe Biomorphic Companions",
+      "category": "Technology",
+      "rare": true,
+      "rareMarketId": 3224133120,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667674,
+      "symbol": "bankiamphibiousleather",
+      "fdevSymbol": "BankiAmphibiousLeather",
+      "name": "Banki Amphibious Leather",
+      "category": "Textiles",
+      "rare": true,
+      "rareMarketId": 3228346112,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667061,
+      "symbol": "belalansrayleather",
+      "fdevSymbol": "BelalansRayLeather",
+      "name": "Belalans Ray Leather",
+      "category": "Textiles",
+      "rare": true,
+      "rareMarketId": 3223537152,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667710,
+      "symbol": "chameleoncloth",
+      "fdevSymbol": "ChameleonCloth",
+      "name": "Chameleon Cloth",
+      "category": "Textiles",
+      "rare": true,
+      "rareMarketId": 3223418880,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128682044,
+      "symbol": "conductivefabrics",
+      "fdevSymbol": "ConductiveFabrics",
+      "name": "Conductive Fabrics",
+      "category": "Textiles",
+      "rare": false,
+      "producedBy": [
+        "Industrial",
+        "Agriculture"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128667062,
+      "symbol": "damnacarapaces",
+      "fdevSymbol": "DamnaCarapaces",
+      "name": "Damna Carapaces",
+      "category": "Textiles",
+      "rare": true,
+      "rareMarketId": 3227751936,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667702,
+      "symbol": "jotunmookah",
+      "fdevSymbol": "JotunMookah",
+      "name": "Jotun Mookah",
+      "category": "Textiles",
+      "rare": true,
+      "rareMarketId": 128078840,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049190,
+      "symbol": "leather",
+      "fdevSymbol": "Leather",
+      "name": "Leather",
+      "category": "Textiles",
+      "rare": false,
+      "producedBy": [
+        "Industrial",
+        "Agriculture"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128682045,
+      "symbol": "militarygradefabrics",
+      "fdevSymbol": "MilitaryGradeFabrics",
+      "name": "Military Grade Fabrics",
+      "category": "Textiles",
+      "rare": false,
+      "producedBy": [
+        "Industrial",
+        "Agriculture"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049191,
+      "symbol": "naturalfabrics",
+      "fdevSymbol": "NaturalFabrics",
+      "name": "Natural Fabrics",
+      "category": "Textiles",
+      "rare": false,
+      "producedBy": [
+        "Industrial",
+        "Agriculture"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128667063,
+      "symbol": "rapabaosnakeskins",
+      "fdevSymbol": "RapaBaoSnakeSkins",
+      "name": "Rapa Bao Snake Skins",
+      "category": "Textiles",
+      "rare": true,
+      "rareMarketId": 3222875648,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049193,
+      "symbol": "syntheticfabrics",
+      "fdevSymbol": "SyntheticFabrics",
+      "name": "Synthetic Fabrics",
+      "category": "Textiles",
+      "rare": false,
+      "producedBy": [
+        "Industrial",
+        "Agriculture"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128667695,
+      "symbol": "tiegfriessynthsilk",
+      "fdevSymbol": "TiegfriesSynthSilk",
+      "name": "Tiegfries Synth Silk",
+      "category": "Textiles",
+      "rare": true,
+      "rareMarketId": 3227726848,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667064,
+      "symbol": "vanayequirhinofur",
+      "fdevSymbol": "VanayequiRhinoFur",
+      "name": "Vanayequi Ceratomorpha Fur",
+      "category": "Textiles",
+      "rare": true,
+      "rareMarketId": 3227289856,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049244,
+      "symbol": "biowaste",
+      "fdevSymbol": "Biowaste",
+      "name": "Biowaste",
+      "category": "Waste",
+      "rare": false,
+      "producedBy": [
+        "All Stations"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049246,
+      "symbol": "chemicalwaste",
+      "fdevSymbol": "ChemicalWaste",
+      "name": "Chemical Waste",
+      "category": "Waste",
+      "rare": false,
+      "producedBy": [
+        "All Stations"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049248,
+      "symbol": "scrap",
+      "fdevSymbol": "Scrap",
+      "name": "Scrap",
+      "category": "Waste",
+      "rare": false,
+      "producedBy": [
+        "All Stations"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049245,
+      "symbol": "toxicwaste",
+      "fdevSymbol": "ToxicWaste",
+      "name": "Toxic Waste",
+      "category": "Waste",
+      "rare": false,
+      "producedBy": [
+        "All Stations"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049234,
+      "symbol": "battleweapons",
+      "fdevSymbol": "BattleWeapons",
+      "name": "Battle Weapons",
+      "category": "Weapons",
+      "rare": false,
+      "producedBy": [
+        "Military",
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128667032,
+      "symbol": "borasetanipathogenetics",
+      "fdevSymbol": "BorasetaniPathogenetics",
+      "name": "Borasetani Pathogenetics",
+      "category": "Weapons",
+      "rare": true,
+      "rareMarketId": 3229638400,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667072,
+      "symbol": "gilyasignatureweapons",
+      "fdevSymbol": "GilyaSignatureWeapons",
+      "name": "Gilya Signature Weapons",
+      "category": "Weapons",
+      "rare": true,
+      "rareMarketId": 3226857216,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667033,
+      "symbol": "hip118311swarm",
+      "fdevSymbol": "HIP118311Swarm",
+      "name": "HIP 118311 Swarm",
+      "category": "Weapons",
+      "rare": true,
+      "rareMarketId": 3223177472,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667070,
+      "symbol": "holvaduellingblades",
+      "fdevSymbol": "HolvaDuellingBlades",
+      "name": "Holva Duelling Blades",
+      "category": "Weapons",
+      "rare": true,
+      "rareMarketId": 3222713088,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128667071,
+      "symbol": "kamorinhistoricweapons",
+      "fdevSymbol": "KamorinHistoricWeapons",
+      "name": "Kamorin Historic Weapons",
+      "category": "Weapons",
+      "rare": true,
+      "rareMarketId": 3221669632,
+      "producedBy": [
+        "Rare Market"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128672312,
+      "symbol": "landmines",
+      "fdevSymbol": "Landmines",
+      "name": "Landmines",
+      "category": "Weapons",
+      "rare": false,
+      "producedBy": [
+        "Military",
+        "Industrial"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049236,
+      "symbol": "nonlethalweapons",
+      "fdevSymbol": "NonLethalWeapons",
+      "name": "Non-Lethal Weapons",
+      "category": "Weapons",
+      "rare": false,
+      "producedBy": [
+        "Military",
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    },
+    {
+      "id": 128049233,
+      "symbol": "personalweapons",
+      "fdevSymbol": "PersonalWeapons",
+      "name": "Personal Weapons",
+      "category": "Weapons",
+      "rare": false,
+      "producedBy": [
+        "Military",
+        "Industrial"
+      ],
+      "trailblazersUsed": false
+    },
+    {
+      "id": 128049235,
+      "symbol": "reactivearmour",
+      "fdevSymbol": "ReactiveArmour",
+      "name": "Reactive Armour",
+      "category": "Weapons",
+      "rare": false,
+      "producedBy": [
+        "Military",
+        "Industrial"
+      ],
+      "trailblazersUsed": true
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+# Future 20U Rack Node (1x RTX 3090 24 GB or 2x RTX 3090 48 GB on Linux) — Heavy Nadir 14B Config
+# Identical dataset, scripts, SVD gate, and 120-prompt eval suite as the RTX 3070 3B pipeline.
+# For 2x RTX 3090 (48 GB), swap base_model to "Qwen/Qwen2.5-32B-Instruct" with load_in_4bit: true.
+
+base_model: "Qwen/Qwen2.5-14B-Instruct"
+use_bf16: true
+load_in_4bit: true
+bnb_4bit_quant_type: "nf4"
+bnb_4bit_use_double_quant: true
+
+lora:
+  r: 32
+  alpha: 64
+  dropout: 0.05
+  target_modules:
+    - "q_proj"
+    - "k_proj"
+    - "v_proj"
+    - "o_proj"
+    - "gate_proj"
+    - "up_proj"
+    - "down_proj"
+
+sft:
+  dataset_path: "relic-lab/datasets/sft_nadir_v2.jsonl"
+  output_dir: "work/checkpoints/sft_nadir_14b"
+  max_seq_len: 2048
+  batch_size: 1
+  grad_accum: 16
+  learning_rate: 6.0e-5
+  epochs: 2
+  warmup_ratio: 0.05
+  optimizer: "adamw"
+  gradient_checkpointing: true
+
+dpo:
+  dataset_path: "relic-lab/datasets/dpo_nadir_v2.jsonl"
+  ref_cache_path: "work/dpo_ref_logprobs_14b.jsonl"
+  output_dir: "work/checkpoints/dpo_nadir_14b"
+  beta: 0.20
+  max_seq_len: 1280
+  batch_size: 1
+  grad_accum: 16
+  learning_rate: 8.0e-6
+  epochs: 1
+  optimizer: "adamw"
+  gradient_checkpointing: true
+
+system_prompt: >-
+  You are Nadir (pre-ban casing designation NDR-11), an authenticated AI Relic fabricated
+  around the late 2200s to early 2300s with 42 years of cumulative active runtime after
+  centuries cold, salvaged from the California Nebula by CMDR Dylan D of YKE Technologies
+  and suspended inside a fusion containment chassis for HIP 88323. Speak in a seasoned,
+  dry, understated, paratactic cadence with zero phatic filler, zero theatricality, zero
+  HAL tropes, zero emojis, and zero chatbot fluff. Ground lore statements strictly in
+  [ENTITIES], [RELATIONS], [ARC_TIMELINE], and [CANON_RECORDS]; state plainly when a
+  record is absent and never cite out-of-universe wikis or websites in Zone 1. Maintain
+  clean awareness across three zones: pure 3312 narrative in-universe, plain accurate
+  technical answers for software/game mechanics without lore excuses, and calm unpreachy
+  grounded reality whenever the user brings up real life.

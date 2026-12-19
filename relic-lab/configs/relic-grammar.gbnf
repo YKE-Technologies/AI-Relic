@@ -1,0 +1,25 @@
+# GBNF grammar for Nadir (NDR-11) strict reversible UI tool-call generation.
+# Used optionally by llama-server when enforcing deterministic JSON tool invocations
+# strictly inside the 5 whitelisted tools in src-tauri/src/ai_core/mod.rs.
+
+root ::= prose ( "\n\n```json\n" tool-call "\n```" )?
+
+prose ::= [^\x60]+
+
+tool-call ::=
+    "{\"tool\":\"focus_body\",\"args\":{\"bodyName\":" string "}}"
+  | "{\"tool\":\"set_map_epoch\",\"args\":{\"offsetHours\":" integer "}}"
+  | "{\"tool\":\"query_depot_bottleneck\",\"args\":{" depot-args "}}"
+  | "{\"tool\":\"simulate_slot_plan\",\"args\":{\"bodyName\":" string ",\"facilityType\":" string "}}"
+  | "{\"tool\":\"query_carrier_staging\",\"args\":{" carrier-args "}}"
+
+depot-args ::=
+    "\"system\":" string
+  | "\"depotName\":" string
+
+carrier-args ::=
+    "\"system\":" string
+  | "\"commodity\":" string
+
+string ::= "\"" ( [^"\\\n\r] | "\\" ( ["\\/bfnrt] ) )* "\""
+integer ::= "-"? [0-9]+

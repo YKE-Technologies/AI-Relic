@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+dist/
+dist-ssr/
+
+# Rust / Tauri
+src-tauri/target/
+src-tauri/gen/
+
+# Local databases, logs, secrets, personal telemetry
+*.db
+*.db-shm
+*.db-wal
+*.log
+.env
+.env.*
+!.env.example
+ytec-config.json
+data/ytec-config.json
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/

@@ -1,0 +1,18 @@
+- Not able to save '0' slots for planets with zero orbital & planetary slots. They show up as question marks in the planning tab.
+- Construction Slots totals may have not been integrated yet. 
+- Certain commodities are not capitalized, specifically I notice this within the active ship hold. 'aluminum' instead of 'Aluminum' (this is a nitpick). 
+- When a construction is completed, it should be moved to a 'Completed' section somewhere outside of building tab, such that only active constructions take priority. 
+- Settings tab should be moved to the bottom alongside Profile & Roster, Comms.
+- 2D Map & 3D Map should both show constructions as well. Orbitals & Planetary. 
+	- Planetary Map which displays where the player is located in the view would be amazing for planning construction locations. This is feasible due to journal files containing specific coordinate information when near a planetary body.
+- 
+---
+- I dont understand the purpose of the 4D Supercruise Transit Window in Carriers
+- I am unsure how to train and work with Nadir on my own. Need guidance on this front
+---
+- Many pages have excessive information, and/or the UI is compact to a degree where information overload is common. Requires discussion and examples.
+- Gravitational Influence View on 3D Map to see where Gravity influences Supercruise travel times. Also curious about whether or not the mass of the system could contribute to anomalies in where gravitational fields cross (think LaGrange points)
+- Field Manual & Commodities tab could be relocated to their own tab, since both are broader than construction itself. Field Manual could stay if we preferred to avoid many arbitrary changes.
+- Settings tab is quite verbose and could be streamlined. A lot of this information is valuable but feels like it's in the wrong place. 
+- Construction tab contains a boatload of information which is rather overwhelming and could be presented better. Either in a new tab or something along those lines. 
+- Planning Tab could be cleaned up, better presented. I am not sure if it's accurately tracking construction points or not. 

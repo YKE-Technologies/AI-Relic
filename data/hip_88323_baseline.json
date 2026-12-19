@@ -1,0 +1,3134 @@
+{
+  "schemaVersion": 1,
+  "systemName": "HIP 88323",
+  "systemAddress": 560182888811,
+  "starPosLy": [
+    -253.4375,
+    138.15625,
+    47.375
+  ],
+  "bodyCount": 38,
+  "generatedFrom": "spansh-public-dump-560182888811",
+  "bodies": [
+    {
+      "bodyId": 1,
+      "name": "HIP 88323 A",
+      "bodyType": "Star",
+      "subType": "F (White) Star",
+      "parentId": 0,
+      "parentType": "Null",
+      "distanceToArrivalLs": 0,
+      "radiusM": 1588551653.2037394,
+      "mass": 1.285156,
+      "massUnit": "solar",
+      "surfaceTempK": 6292,
+      "gravityG": null,
+      "landable": false,
+      "atmosphereType": null,
+      "volcanismType": null,
+      "semiMajorAxisM": 2968382894992.8306,
+      "eccentricity": 0.076209,
+      "inclinationRad": 0.193004687151085,
+      "periapsisRad": 4.784522897317547,
+      "ascendingNodeRad": -1.6850428045569346,
+      "meanAnomalyRad": 4.908191220887211,
+      "orbitalPeriodS": 8509052217.006686,
+      "rotationPeriodS": 934187.1243349968,
+      "axialTiltRad": 0,
+      "epochUtc": 1791838888,
+      "rings": [],
+      "orbitalSlots": 3,
+      "surfaceSlots": 0,
+      "composition": [],
+      "materials": [],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 2,
+      "name": "HIP 88323 barycentre 2",
+      "bodyType": "Barycentre",
+      "subType": null,
+      "parentId": 0,
+      "parentType": "Null",
+      "distanceToArrivalLs": null,
+      "radiusM": null,
+      "mass": null,
+      "massUnit": null,
+      "surfaceTempK": null,
+      "gravityG": null,
+      "landable": false,
+      "atmosphereType": null,
+      "volcanismType": null,
+      "semiMajorAxisM": 4967828333377.837,
+      "eccentricity": 0.076209,
+      "inclinationRad": 0.193004687151085,
+      "periapsisRad": 1.6429303309942167,
+      "ascendingNodeRad": -1.6850428045569346,
+      "meanAnomalyRad": 4.908191255793796,
+      "orbitalPeriodS": 8509052217.006686,
+      "rotationPeriodS": null,
+      "axialTiltRad": null,
+      "epochUtc": 1791838923,
+      "rings": [],
+      "orbitalSlots": 0,
+      "surfaceSlots": 0,
+      "composition": [],
+      "materials": [],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 3,
+      "name": "HIP 88323 B",
+      "bodyType": "Star",
+      "subType": "M (Red dwarf) Star",
+      "parentId": 2,
+      "parentType": "Null",
+      "distanceToArrivalLs": 26219.196716,
+      "radiusM": 442880311.33630455,
+      "mass": 0.476563,
+      "massUnit": "solar",
+      "surfaceTempK": 3402,
+      "gravityG": null,
+      "landable": false,
+      "atmosphereType": null,
+      "volcanismType": null,
+      "semiMajorAxisM": 50198723077.77401,
+      "eccentricity": 0.05768,
+      "inclinationRad": 0.7628687203744197,
+      "periapsisRad": 5.863231181335011,
+      "ascendingNodeRad": 0.887182588874519,
+      "meanAnomalyRad": 0.6635532900170977,
+      "orbitalPeriodS": 30682300.329208024,
+      "rotationPeriodS": 202722.68148199978,
+      "axialTiltRad": 0,
+      "epochUtc": 1791838923,
+      "rings": [],
+      "orbitalSlots": 3,
+      "surfaceSlots": 0,
+      "composition": [],
+      "materials": [],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 4,
+      "name": "HIP 88323 C",
+      "bodyType": "Star",
+      "subType": "M (Red dwarf) Star",
+      "parentId": 2,
+      "parentType": "Null",
+      "distanceToArrivalLs": 26251.701861,
+      "radiusM": 295090752.7591661,
+      "mass": 0.285156,
+      "massUnit": "solar",
+      "surfaceTempK": 2548,
+      "gravityG": null,
+      "landable": false,
+      "atmosphereType": null,
+      "volcanismType": null,
+      "semiMajorAxisM": 83893799781.7993,
+      "eccentricity": 0.05768,
+      "inclinationRad": 0.7628687203744197,
+      "periapsisRad": 2.7216386150116803,
+      "ascendingNodeRad": 0.887182588874519,
+      "meanAnomalyRad": 0.6635532900170977,
+      "orbitalPeriodS": 30682300.329208024,
+      "rotationPeriodS": 146914.94717099972,
+      "axialTiltRad": 0,
+      "epochUtc": 1791838923,
+      "rings": [],
+      "orbitalSlots": 2,
+      "surfaceSlots": 0,
+      "composition": [],
+      "materials": [],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 5,
+      "name": "HIP 88323 A 1",
+      "bodyType": "Planet",
+      "subType": "High metal content world",
+      "parentId": 1,
+      "parentType": "Star",
+      "distanceToArrivalLs": 157.304392,
+      "radiusM": 4156187,
+      "mass": 0.286461,
+      "massUnit": "earth",
+      "surfaceTempK": 749.718567,
+      "gravityG": 0.67398164576323,
+      "landable": true,
+      "atmosphereType": null,
+      "volcanismType": null,
+      "semiMajorAxisM": 47159208655.3573,
+      "eccentricity": 0.000032,
+      "inclinationRad": -0.001048070215822595,
+      "periapsisRad": 5.384154376144979,
+      "ascendingNodeRad": -2.342752034106655,
+      "meanAnomalyRad": 1.2108437932004983,
+      "orbitalPeriodS": 4926454.007625999,
+      "rotationPeriodS": 4926637.5458189985,
+      "axialTiltRad": -0.495152,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 2,
+      "surfaceSlots": 0,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 67.5111
+        },
+        {
+          "name": "Metal",
+          "percent": 32.4889
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [
+        {
+          "name": "Iron",
+          "percent": 22.144756
+        },
+        {
+          "name": "Nickel",
+          "percent": 16.749365
+        },
+        {
+          "name": "Sulphur",
+          "percent": 15.886055
+        },
+        {
+          "name": "Carbon",
+          "percent": 13.358526
+        },
+        {
+          "name": "Manganese",
+          "percent": 9.145558
+        },
+        {
+          "name": "Phosphorus",
+          "percent": 8.552359
+        },
+        {
+          "name": "Zinc",
+          "percent": 6.018116
+        },
+        {
+          "name": "Germanium",
+          "percent": 4.695995
+        },
+        {
+          "name": "Tin",
+          "percent": 1.441271
+        },
+        {
+          "name": "Tungsten",
+          "percent": 1.21597
+        },
+        {
+          "name": "Technetium",
+          "percent": 0.792029
+        }
+      ],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 6,
+      "name": "HIP 88323 A 2",
+      "bodyType": "Planet",
+      "subType": "High metal content world",
+      "parentId": 1,
+      "parentType": "Star",
+      "distanceToArrivalLs": 283.171675,
+      "radiusM": 4831928,
+      "mass": 0.469712,
+      "massUnit": "earth",
+      "surfaceTempK": 563.292419,
+      "gravityG": 0.817643315998776,
+      "landable": true,
+      "atmosphereType": null,
+      "volcanismType": null,
+      "semiMajorAxisM": 84811413288.11644,
+      "eccentricity": 0.001134,
+      "inclinationRad": 0.00007960446718346137,
+      "periapsisRad": 0.09302728831506668,
+      "ascendingNodeRad": 2.6577877340028158,
+      "meanAnomalyRad": 3.7061044077690846,
+      "orbitalPeriodS": 11881359.815597972,
+      "rotationPeriodS": 11881801.271385044,
+      "axialTiltRad": 0.904892,
+      "epochUtc": 1759120417,
+      "rings": [],
+      "orbitalSlots": 1,
+      "surfaceSlots": 4,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 66.6401
+        },
+        {
+          "name": "Metal",
+          "percent": 33.36
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [
+        {
+          "name": "Iron",
+          "percent": 22.476671
+        },
+        {
+          "name": "Nickel",
+          "percent": 17.000412
+        },
+        {
+          "name": "Sulphur",
+          "percent": 15.981193
+        },
+        {
+          "name": "Carbon",
+          "percent": 13.438527
+        },
+        {
+          "name": "Chromium",
+          "percent": 10.108505
+        },
+        {
+          "name": "Phosphorus",
+          "percent": 8.603576
+        },
+        {
+          "name": "Zinc",
+          "percent": 6.108318
+        },
+        {
+          "name": "Zirconium",
+          "percent": 2.610005
+        },
+        {
+          "name": "Molybdenum",
+          "percent": 1.467713
+        },
+        {
+          "name": "Tellurium",
+          "percent": 1.223556
+        },
+        {
+          "name": "Mercury",
+          "percent": 0.981519
+        }
+      ],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 7,
+      "name": "HIP 88323 A 2 a",
+      "bodyType": "Planet",
+      "subType": "Rocky body",
+      "parentId": 6,
+      "parentType": "Planet",
+      "distanceToArrivalLs": 283.270314,
+      "radiusM": 1916225.625,
+      "mass": 0.02179,
+      "massUnit": "earth",
+      "surfaceTempK": 563.292419,
+      "gravityG": 0.241179157744468,
+      "landable": true,
+      "atmosphereType": null,
+      "volcanismType": null,
+      "semiMajorAxisM": 69319516.42036396,
+      "eccentricity": 0,
+      "inclinationRad": 0.16380047674989934,
+      "periapsisRad": 3.564553737389459,
+      "ascendingNodeRad": -1.338793688677985,
+      "meanAnomalyRad": 4.595828510193773,
+      "orbitalPeriodS": 259084.3260289997,
+      "rotationPeriodS": 265025.74149800005,
+      "axialTiltRad": -0.124696,
+      "epochUtc": 1759120417,
+      "rings": [],
+      "orbitalSlots": 1,
+      "surfaceSlots": 2,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 86.2884
+        },
+        {
+          "name": "Metal",
+          "percent": 13.7116
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [
+        {
+          "name": "Iron",
+          "percent": 19.639849
+        },
+        {
+          "name": "Sulphur",
+          "percent": 17.758062
+        },
+        {
+          "name": "Carbon",
+          "percent": 14.932692
+        },
+        {
+          "name": "Nickel",
+          "percent": 14.854759
+        },
+        {
+          "name": "Phosphorus",
+          "percent": 9.560165
+        },
+        {
+          "name": "Chromium",
+          "percent": 8.832691
+        },
+        {
+          "name": "Manganese",
+          "percent": 8.111056
+        },
+        {
+          "name": "Arsenic",
+          "percent": 2.34759
+        },
+        {
+          "name": "Cadmium",
+          "percent": 1.525123
+        },
+        {
+          "name": "Tellurium",
+          "percent": 1.359597
+        },
+        {
+          "name": "Tungsten",
+          "percent": 1.078425
+        }
+      ],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 8,
+      "name": "HIP 88323 A 3",
+      "bodyType": "Planet",
+      "subType": "High metal content world",
+      "parentId": 1,
+      "parentType": "Star",
+      "distanceToArrivalLs": 377.787818,
+      "radiusM": 5895821,
+      "mass": 0.897276,
+      "massUnit": "earth",
+      "surfaceTempK": 522.182068,
+      "gravityG": 1.0490846334251,
+      "landable": false,
+      "atmosphereType": "Hot Sulphur dioxide",
+      "volcanismType": "Major Rocky Magma",
+      "semiMajorAxisM": 113253903388.97711,
+      "eccentricity": 0.000138,
+      "inclinationRad": -0.0000031590459461097367,
+      "periapsisRad": 4.251725800228925,
+      "ascendingNodeRad": 2.634968810670051,
+      "meanAnomalyRad": 4.450882231941222,
+      "orbitalPeriodS": 18334304.690361004,
+      "rotationPeriodS": 136209.24631299975,
+      "axialTiltRad": -0.15312,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 1,
+      "surfaceSlots": 0,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 67.5111
+        },
+        {
+          "name": "Metal",
+          "percent": 32.4889
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 9,
+      "name": "HIP 88323 barycentre 9",
+      "bodyType": "Barycentre",
+      "subType": null,
+      "parentId": 1,
+      "parentType": "Star",
+      "distanceToArrivalLs": null,
+      "radiusM": null,
+      "mass": null,
+      "massUnit": null,
+      "surfaceTempK": null,
+      "gravityG": null,
+      "landable": false,
+      "atmosphereType": null,
+      "volcanismType": null,
+      "semiMajorAxisM": 202384191751.47986,
+      "eccentricity": 0.000223,
+      "inclinationRad": -0.00013480923142404202,
+      "periapsisRad": 2.006031874891526,
+      "ascendingNodeRad": -0.5770411412668006,
+      "meanAnomalyRad": 1.7773305096014689,
+      "orbitalPeriodS": 43797524.57141901,
+      "rotationPeriodS": null,
+      "axialTiltRad": null,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 0,
+      "surfaceSlots": 0,
+      "composition": [],
+      "materials": [],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 10,
+      "name": "HIP 88323 A 4",
+      "bodyType": "Planet",
+      "subType": "High metal content world",
+      "parentId": 9,
+      "parentType": "Null",
+      "distanceToArrivalLs": 675.816295,
+      "radiusM": 5983595.5,
+      "mass": 0.942682,
+      "massUnit": "earth",
+      "surfaceTempK": 1110.450317,
+      "gravityG": 1.07007464056286,
+      "landable": false,
+      "atmosphereType": "Hot thick Carbon dioxide",
+      "volcanismType": "Major Rocky Magma",
+      "semiMajorAxisM": 220801699.16152927,
+      "eccentricity": 0.010284,
+      "inclinationRad": -0.009551628490804327,
+      "periapsisRad": 4.792105846771979,
+      "ascendingNodeRad": 0.667744523682837,
+      "meanAnomalyRad": 0.6723508839111629,
+      "orbitalPeriodS": 2720018.208026998,
+      "rotationPeriodS": 4097878.0962009984,
+      "axialTiltRad": -0.009934,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 1,
+      "surfaceSlots": 0,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 67.5111
+        },
+        {
+          "name": "Metal",
+          "percent": 32.4889
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 11,
+      "name": "HIP 88323 A 5",
+      "bodyType": "Planet",
+      "subType": "High metal content world",
+      "parentId": 9,
+      "parentType": "Null",
+      "distanceToArrivalLs": 674.217741,
+      "radiusM": 5569138,
+      "mass": 0.742427,
+      "massUnit": "earth",
+      "surfaceTempK": 951.752136,
+      "gravityG": 0.972861017640461,
+      "landable": false,
+      "atmosphereType": "Hot thick Carbon dioxide",
+      "volcanismType": "Rocky Magma",
+      "semiMajorAxisM": 280358779.43038934,
+      "eccentricity": 0.010284,
+      "inclinationRad": -0.009551628490804327,
+      "periapsisRad": 1.6505132979019417,
+      "ascendingNodeRad": 0.667744523682837,
+      "meanAnomalyRad": 0.6723508839111629,
+      "orbitalPeriodS": 2720018.208026998,
+      "rotationPeriodS": 3636663.611569004,
+      "axialTiltRad": 0.017238,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 2,
+      "surfaceSlots": 0,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 67.5111
+        },
+        {
+          "name": "Metal",
+          "percent": 32.4889
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 12,
+      "name": "HIP 88323 A 6",
+      "bodyType": "Planet",
+      "subType": "High metal content world",
+      "parentId": 1,
+      "parentType": "Star",
+      "distanceToArrivalLs": 1102.604693,
+      "radiusM": 7071841.5,
+      "mass": 1.667899,
+      "massUnit": "earth",
+      "surfaceTempK": 953.178711,
+      "gravityG": 1.35543275211584,
+      "landable": false,
+      "atmosphereType": "Hot thick Carbon dioxide",
+      "volcanismType": "Minor Metallic Magma",
+      "semiMajorAxisM": 330406713485.71796,
+      "eccentricity": 0.000542,
+      "inclinationRad": -0.00396133889666649,
+      "periapsisRad": 3.827557681625165,
+      "ascendingNodeRad": 1.9509265420584314,
+      "meanAnomalyRad": 3.7609832841317328,
+      "orbitalPeriodS": 91360398.53096007,
+      "rotationPeriodS": 115847.61021999994,
+      "axialTiltRad": 2.297029,
+      "epochUtc": 1759188925,
+      "rings": [],
+      "orbitalSlots": 1,
+      "surfaceSlots": 0,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 67.1189
+        },
+        {
+          "name": "Metal",
+          "percent": 32.8811
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 13,
+      "name": "HIP 88323 A 6 a",
+      "bodyType": "Planet",
+      "subType": "Rocky body",
+      "parentId": 12,
+      "parentType": "Planet",
+      "distanceToArrivalLs": 1101.261388,
+      "radiusM": 2231876.75,
+      "mass": 0.034832,
+      "massUnit": "earth",
+      "surfaceTempK": 293.609406,
+      "gravityG": 0.284192005710207,
+      "landable": true,
+      "atmosphereType": null,
+      "volcanismType": null,
+      "semiMajorAxisM": 577492415.904999,
+      "eccentricity": 0,
+      "inclinationRad": -0.9691467237533842,
+      "periapsisRad": 5.69857144408777,
+      "ascendingNodeRad": 1.9128606318197545,
+      "meanAnomalyRad": 1.5224364646279576,
+      "orbitalPeriodS": 3347086.7872240013,
+      "rotationPeriodS": 3381856.1585949976,
+      "axialTiltRad": 0.148993,
+      "epochUtc": 1759188925,
+      "rings": [],
+      "orbitalSlots": 1,
+      "surfaceSlots": 2,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 86.2883
+        },
+        {
+          "name": "Metal",
+          "percent": 13.7117
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [
+        {
+          "name": "Iron",
+          "percent": 20.260105
+        },
+        {
+          "name": "Sulphur",
+          "percent": 18.318882
+        },
+        {
+          "name": "Carbon",
+          "percent": 15.404283
+        },
+        {
+          "name": "Nickel",
+          "percent": 15.323895
+        },
+        {
+          "name": "Phosphorus",
+          "percent": 9.862085
+        },
+        {
+          "name": "Chromium",
+          "percent": 9.111643
+        },
+        {
+          "name": "Zinc",
+          "percent": 5.505939
+        },
+        {
+          "name": "Zirconium",
+          "percent": 2.352616
+        },
+        {
+          "name": "Cadmium",
+          "percent": 1.573289
+        },
+        {
+          "name": "Tellurium",
+          "percent": 1.402535
+        },
+        {
+          "name": "Mercury",
+          "percent": 0.884726
+        }
+      ],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 14,
+      "name": "HIP 88323 A 7",
+      "bodyType": "Planet",
+      "subType": "Water world",
+      "parentId": 1,
+      "parentType": "Star",
+      "distanceToArrivalLs": 2074.012138,
+      "radiusM": 9878416,
+      "mass": 5.51667,
+      "massUnit": "earth",
+      "surfaceTempK": 428.911438,
+      "gravityG": 2.29760609768533,
+      "landable": false,
+      "atmosphereType": "Thick Ammonia",
+      "volcanismType": "Major Silicate Vapour Geysers",
+      "semiMajorAxisM": 623261779546.738,
+      "eccentricity": 0.009433,
+      "inclinationRad": -0.010316396862443202,
+      "periapsisRad": 3.2068668680569523,
+      "ascendingNodeRad": -1.9349182250795065,
+      "meanAnomalyRad": 1.3056899589422384,
+      "orbitalPeriodS": 236695694.92340082,
+      "rotationPeriodS": 59482.583888999994,
+      "axialTiltRad": 0.317979,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 1,
+      "surfaceSlots": 0,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 67.5111
+        },
+        {
+          "name": "Metal",
+          "percent": 32.4889
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 15,
+      "name": "HIP 88323 A 8",
+      "bodyType": "Planet",
+      "subType": "High metal content world",
+      "parentId": 1,
+      "parentType": "Star",
+      "distanceToArrivalLs": 3496.073052,
+      "radiusM": 7022307,
+      "mass": 1.621606,
+      "massUnit": "earth",
+      "surfaceTempK": 495.33255,
+      "gravityG": 1.33646946058937,
+      "landable": false,
+      "atmosphereType": "Thick Methane-rich",
+      "volcanismType": "Minor Metallic Magma",
+      "semiMajorAxisM": 1062091171741.4858,
+      "eccentricity": 0.018115,
+      "inclinationRad": 0.0018412001878063782,
+      "periapsisRad": 4.692010708024621,
+      "ascendingNodeRad": -2.2903054311362934,
+      "meanAnomalyRad": 5.5393508858280285,
+      "orbitalPeriodS": 526535141.4680481,
+      "rotationPeriodS": 107123.64443299959,
+      "axialTiltRad": -0.339339,
+      "epochUtc": 1759120298,
+      "rings": [
+        {
+          "name": "HIP 88323 A 8 A Ring",
+          "ringType": "Rocky",
+          "innerRadiusM": 12097000,
+          "outerRadiusM": 40900000,
+          "massMt": 3364800
+        }
+      ],
+      "orbitalSlots": 1,
+      "surfaceSlots": 0,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 67.511
+        },
+        {
+          "name": "Metal",
+          "percent": 32.4888
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 21,
+      "name": "HIP 88323 B 1",
+      "bodyType": "Planet",
+      "subType": "Metal-rich body",
+      "parentId": 3,
+      "parentType": "Star",
+      "distanceToArrivalLs": 26334.136425,
+      "radiusM": 1216762.375,
+      "mass": 0.01224,
+      "massUnit": "earth",
+      "surfaceTempK": 1029.654053,
+      "gravityG": 0.336006322014887,
+      "landable": true,
+      "atmosphereType": null,
+      "volcanismType": "Major Metallic Magma",
+      "semiMajorAxisM": 2563654303.5507164,
+      "eccentricity": 0.000016,
+      "inclinationRad": -0.000550633925711691,
+      "periapsisRad": 4.234691439089338,
+      "ascendingNodeRad": -1.4078716039037706,
+      "meanAnomalyRad": 2.9251757009734356,
+      "orbitalPeriodS": 102543.38979700003,
+      "rotationPeriodS": 102543.47707599994,
+      "axialTiltRad": 0.145995,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 2,
+      "surfaceSlots": 0,
+      "composition": [
+        {
+          "name": "Metal",
+          "percent": 100
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        },
+        {
+          "name": "Rock",
+          "percent": 0
+        }
+      ],
+      "materials": [
+        {
+          "name": "Iron",
+          "percent": 32.580124
+        },
+        {
+          "name": "Nickel",
+          "percent": 24.642239
+        },
+        {
+          "name": "Chromium",
+          "percent": 14.652363
+        },
+        {
+          "name": "Manganese",
+          "percent": 13.455256
+        },
+        {
+          "name": "Vanadium",
+          "percent": 8.000544
+        },
+        {
+          "name": "Cadmium",
+          "percent": 2.529994
+        },
+        {
+          "name": "Molybdenum",
+          "percent": 2.127463
+        },
+        {
+          "name": "Ruthenium",
+          "percent": 2.01203
+        }
+      ],
+      "surfaceSignals": [
+        {
+          "name": "$SAA_SignalType_Geological;",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "bodyId": 22,
+      "name": "HIP 88323 B 2",
+      "bodyType": "Planet",
+      "subType": "High metal content world",
+      "parentId": 3,
+      "parentType": "Star",
+      "distanceToArrivalLs": 26320.869794,
+      "radiusM": 2564439.5,
+      "mass": 0.06251,
+      "massUnit": "earth",
+      "surfaceTempK": 707.230103,
+      "gravityG": 0.386309778729479,
+      "landable": true,
+      "atmosphereType": null,
+      "volcanismType": null,
+      "semiMajorAxisM": 6245759010.314946,
+      "eccentricity": 0.000636,
+      "inclinationRad": 0.02941239327436356,
+      "periapsisRad": 1.0411689221608216,
+      "ascendingNodeRad": 1.491816216244751,
+      "meanAnomalyRad": 5.818970765968449,
+      "orbitalPeriodS": 389938.65251499997,
+      "rotationPeriodS": 389939.0093660002,
+      "axialTiltRad": 0.147484,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 2,
+      "surfaceSlots": 0,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 67.5113
+        },
+        {
+          "name": "Metal",
+          "percent": 32.4887
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [
+        {
+          "name": "Iron",
+          "percent": 22.018951
+        },
+        {
+          "name": "Nickel",
+          "percent": 16.654211
+        },
+        {
+          "name": "Sulphur",
+          "percent": 15.795829
+        },
+        {
+          "name": "Carbon",
+          "percent": 13.282655
+        },
+        {
+          "name": "Manganese",
+          "percent": 9.093601
+        },
+        {
+          "name": "Phosphorus",
+          "percent": 8.503783
+        },
+        {
+          "name": "Vanadium",
+          "percent": 5.407087
+        },
+        {
+          "name": "Germanium",
+          "percent": 4.669323
+        },
+        {
+          "name": "Cadmium",
+          "percent": 1.709871
+        },
+        {
+          "name": "Niobium",
+          "percent": 1.504878
+        },
+        {
+          "name": "Ruthenium",
+          "percent": 1.359811
+        }
+      ],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 23,
+      "name": "HIP 88323 B 3",
+      "bodyType": "Planet",
+      "subType": "High metal content world",
+      "parentId": 3,
+      "parentType": "Star",
+      "distanceToArrivalLs": 26163.794234,
+      "radiusM": 2833393.75,
+      "mass": 0.085304,
+      "massUnit": "earth",
+      "surfaceTempK": 458.429932,
+      "gravityG": 0.431844192923422,
+      "landable": true,
+      "atmosphereType": null,
+      "volcanismType": null,
+      "semiMajorAxisM": 19413061738.0142,
+      "eccentricity": 0.000146,
+      "inclinationRad": -0.0028371897787494624,
+      "periapsisRad": 2.293379182841858,
+      "ascendingNodeRad": 1.968408649964325,
+      "meanAnomalyRad": 6.149787802774312,
+      "orbitalPeriodS": 2136778.2354350016,
+      "rotationPeriodS": 2136779.818138999,
+      "axialTiltRad": 0.478103,
+      "epochUtc": 1791839256,
+      "rings": [],
+      "orbitalSlots": 2,
+      "surfaceSlots": 3,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 67.5113
+        },
+        {
+          "name": "Metal",
+          "percent": 32.4887
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [
+        {
+          "name": "Iron",
+          "percent": 21.84465
+        },
+        {
+          "name": "Nickel",
+          "percent": 16.522379
+        },
+        {
+          "name": "Sulphur",
+          "percent": 15.67079
+        },
+        {
+          "name": "Carbon",
+          "percent": 13.177511
+        },
+        {
+          "name": "Chromium",
+          "percent": 9.824265
+        },
+        {
+          "name": "Phosphorus",
+          "percent": 8.436468
+        },
+        {
+          "name": "Zinc",
+          "percent": 5.936559
+        },
+        {
+          "name": "Germanium",
+          "percent": 4.632361
+        },
+        {
+          "name": "Cadmium",
+          "percent": 1.696336
+        },
+        {
+          "name": "Yttrium",
+          "percent": 1.304755
+        },
+        {
+          "name": "Mercury",
+          "percent": 0.95392
+        }
+      ],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 36,
+      "name": "HIP 88323 C 1",
+      "bodyType": "Planet",
+      "subType": "High metal content world",
+      "parentId": 4,
+      "parentType": "Star",
+      "distanceToArrivalLs": 26189.171021,
+      "radiusM": 1401100.875,
+      "mass": 0.009731,
+      "massUnit": "earth",
+      "surfaceTempK": 721.557129,
+      "gravityG": 0.201454879167941,
+      "landable": true,
+      "atmosphereType": null,
+      "volcanismType": null,
+      "semiMajorAxisM": 2635629236.6981554,
+      "eccentricity": 0.000072,
+      "inclinationRad": -0.00005735151922053367,
+      "periapsisRad": 2.123337443593412,
+      "ascendingNodeRad": 0.2240235163755692,
+      "meanAnomalyRad": 1.0255845107506212,
+      "orbitalPeriodS": 138185.82892399968,
+      "rotationPeriodS": 138185.92965200025,
+      "axialTiltRad": 0.237245,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 2,
+      "surfaceSlots": 0,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 67.5112
+        },
+        {
+          "name": "Metal",
+          "percent": 32.4888
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [
+        {
+          "name": "Iron",
+          "percent": 20.852734
+        },
+        {
+          "name": "Nickel",
+          "percent": 15.772134
+        },
+        {
+          "name": "Sulphur",
+          "percent": 14.9592
+        },
+        {
+          "name": "Carbon",
+          "percent": 12.579137
+        },
+        {
+          "name": "Chromium",
+          "percent": 9.378167
+        },
+        {
+          "name": "Manganese",
+          "percent": 8.611966
+        },
+        {
+          "name": "Phosphorus",
+          "percent": 8.053379
+        },
+        {
+          "name": "Zinc",
+          "percent": 5.666992
+        },
+        {
+          "name": "Cadmium",
+          "percent": 1.619309
+        },
+        {
+          "name": "Molybdenum",
+          "percent": 1.361671
+        },
+        {
+          "name": "Tellurium",
+          "percent": 1.14531
+        }
+      ],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 37,
+      "name": "HIP 88323 C 2",
+      "bodyType": "Planet",
+      "subType": "High metal content world",
+      "parentId": 4,
+      "parentType": "Star",
+      "distanceToArrivalLs": 26202.179566,
+      "radiusM": 1268023.25,
+      "mass": 0.007178,
+      "massUnit": "earth",
+      "surfaceTempK": 633.624207,
+      "gravityG": 0.181434995411441,
+      "landable": true,
+      "atmosphereType": null,
+      "volcanismType": null,
+      "semiMajorAxisM": 3758031249.0463305,
+      "eccentricity": 0.000525,
+      "inclinationRad": -0.00006969099703213358,
+      "periapsisRad": 4.867769360504438,
+      "ascendingNodeRad": -1.2607197181688898,
+      "meanAnomalyRad": 4.751965944329865,
+      "orbitalPeriodS": 235275.9778499999,
+      "rotationPeriodS": 235276.134975,
+      "axialTiltRad": 0.100477,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 3,
+      "surfaceSlots": 2,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 67.5111
+        },
+        {
+          "name": "Metal",
+          "percent": 32.4888
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [
+        {
+          "name": "Iron",
+          "percent": 20.969809
+        },
+        {
+          "name": "Nickel",
+          "percent": 15.860684
+        },
+        {
+          "name": "Sulphur",
+          "percent": 15.04318
+        },
+        {
+          "name": "Carbon",
+          "percent": 12.649756
+        },
+        {
+          "name": "Chromium",
+          "percent": 9.43082
+        },
+        {
+          "name": "Manganese",
+          "percent": 8.660316
+        },
+        {
+          "name": "Phosphorus",
+          "percent": 8.098591
+        },
+        {
+          "name": "Zinc",
+          "percent": 5.698809
+        },
+        {
+          "name": "Cadmium",
+          "percent": 1.628401
+        },
+        {
+          "name": "Molybdenum",
+          "percent": 1.369316
+        },
+        {
+          "name": "Polonium",
+          "percent": 0.590318
+        }
+      ],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 38,
+      "name": "HIP 88323 C 3",
+      "bodyType": "Planet",
+      "subType": "High metal content world",
+      "parentId": 4,
+      "parentType": "Star",
+      "distanceToArrivalLs": 26201.941181,
+      "radiusM": 1193389.25,
+      "mass": 0.005968,
+      "massUnit": "earth",
+      "surfaceTempK": 575.469116,
+      "gravityG": 0.170298460283471,
+      "landable": true,
+      "atmosphereType": null,
+      "volcanismType": null,
+      "semiMajorAxisM": 4946414768.69583,
+      "eccentricity": 0.000497,
+      "inclinationRad": -0.0017542478844720206,
+      "periapsisRad": 4.790548210227744,
+      "ascendingNodeRad": 1.4050388996211984,
+      "meanAnomalyRad": 3.312280496274035,
+      "orbitalPeriodS": 355281.656981,
+      "rotationPeriodS": 355281.9371949997,
+      "axialTiltRad": -0.274673,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 1,
+      "surfaceSlots": 2,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 67.5111
+        },
+        {
+          "name": "Metal",
+          "percent": 32.4888
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [
+        {
+          "name": "Iron",
+          "percent": 22.858999
+        },
+        {
+          "name": "Nickel",
+          "percent": 17.289591
+        },
+        {
+          "name": "Sulphur",
+          "percent": 16.398436
+        },
+        {
+          "name": "Carbon",
+          "percent": 13.789387
+        },
+        {
+          "name": "Manganese",
+          "percent": 9.440534
+        },
+        {
+          "name": "Phosphorus",
+          "percent": 8.828202
+        },
+        {
+          "name": "Germanium",
+          "percent": 4.847457
+        },
+        {
+          "name": "Selenium",
+          "percent": 2.566494
+        },
+        {
+          "name": "Cadmium",
+          "percent": 1.775105
+        },
+        {
+          "name": "Niobium",
+          "percent": 1.562291
+        },
+        {
+          "name": "Polonium",
+          "percent": 0.643501
+        }
+      ],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 39,
+      "name": "HIP 88323 C 4",
+      "bodyType": "Planet",
+      "subType": "High metal content world",
+      "parentId": 4,
+      "parentType": "Star",
+      "distanceToArrivalLs": 26187.005043,
+      "radiusM": 1579235.875,
+      "mass": 0.014149,
+      "massUnit": "earth",
+      "surfaceTempK": 516.422363,
+      "gravityG": 0.230565310492505,
+      "landable": true,
+      "atmosphereType": null,
+      "volcanismType": null,
+      "semiMajorAxisM": 6838633954.524992,
+      "eccentricity": 0.000638,
+      "inclinationRad": -0.0010814234578282065,
+      "periapsisRad": 4.448868697943074,
+      "ascendingNodeRad": -0.7322112266649758,
+      "meanAnomalyRad": 3.860731556143549,
+      "orbitalPeriodS": 577551.9847869999,
+      "rotationPeriodS": -577552.406929,
+      "axialTiltRad": 3.016779,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 2,
+      "surfaceSlots": 3,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 66.4884
+        },
+        {
+          "name": "Metal",
+          "percent": 33.5116
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [
+        {
+          "name": "Iron",
+          "percent": 21.704439
+        },
+        {
+          "name": "Nickel",
+          "percent": 16.416328
+        },
+        {
+          "name": "Sulphur",
+          "percent": 15.408346
+        },
+        {
+          "name": "Carbon",
+          "percent": 12.956823
+        },
+        {
+          "name": "Chromium",
+          "percent": 9.761206
+        },
+        {
+          "name": "Manganese",
+          "percent": 8.963712
+        },
+        {
+          "name": "Phosphorus",
+          "percent": 8.29518
+        },
+        {
+          "name": "Zirconium",
+          "percent": 2.520333
+        },
+        {
+          "name": "Cadmium",
+          "percent": 1.685448
+        },
+        {
+          "name": "Ruthenium",
+          "percent": 1.340387
+        },
+        {
+          "name": "Mercury",
+          "percent": 0.947797
+        }
+      ],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 40,
+      "name": "HIP 88323 C 4 a",
+      "bodyType": "Planet",
+      "subType": "Rocky body",
+      "parentId": 39,
+      "parentType": "Planet",
+      "distanceToArrivalLs": 26187.001453,
+      "radiusM": 637841.625,
+      "mass": 0.000771,
+      "massUnit": "earth",
+      "surfaceTempK": 516.422363,
+      "gravityG": 0.076984806770674,
+      "landable": true,
+      "atmosphereType": null,
+      "volcanismType": "Major Silicate Vapour Geysers",
+      "semiMajorAxisM": 4819269.001484007,
+      "eccentricity": 0,
+      "inclinationRad": 1.3081193001813818,
+      "periapsisRad": 4.199347980684385,
+      "ascendingNodeRad": 0.9521058176291021,
+      "meanAnomalyRad": 0.2679098727768442,
+      "orbitalPeriodS": 27259.519099999994,
+      "rotationPeriodS": 27992.067127000013,
+      "axialTiltRad": -0.046619,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 2,
+      "surfaceSlots": 2,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 86.2884
+        },
+        {
+          "name": "Metal",
+          "percent": 13.7116
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [
+        {
+          "name": "Iron",
+          "percent": 19.731287
+        },
+        {
+          "name": "Sulphur",
+          "percent": 17.840744
+        },
+        {
+          "name": "Carbon",
+          "percent": 15.002218
+        },
+        {
+          "name": "Nickel",
+          "percent": 14.92392
+        },
+        {
+          "name": "Phosphorus",
+          "percent": 9.604677
+        },
+        {
+          "name": "Chromium",
+          "percent": 8.873816
+        },
+        {
+          "name": "Manganese",
+          "percent": 8.14882
+        },
+        {
+          "name": "Arsenic",
+          "percent": 2.35852
+        },
+        {
+          "name": "Tellurium",
+          "percent": 1.365927
+        },
+        {
+          "name": "Molybdenum",
+          "percent": 1.288442
+        },
+        {
+          "name": "Mercury",
+          "percent": 0.861633
+        }
+      ],
+      "surfaceSignals": [
+        {
+          "name": "$SAA_SignalType_Geological;",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "bodyId": 41,
+      "name": "HIP 88323 barycentre 41",
+      "bodyType": "Barycentre",
+      "subType": null,
+      "parentId": 4,
+      "parentType": "Star",
+      "distanceToArrivalLs": null,
+      "radiusM": null,
+      "mass": null,
+      "massUnit": null,
+      "surfaceTempK": null,
+      "gravityG": null,
+      "landable": false,
+      "atmosphereType": null,
+      "volcanismType": null,
+      "semiMajorAxisM": 9766613185.405739,
+      "eccentricity": 0.000712,
+      "inclinationRad": 0.00024045401104725878,
+      "periapsisRad": 6.046666926329112,
+      "ascendingNodeRad": 2.6956531931769008,
+      "meanAnomalyRad": 2.4244481387722914,
+      "orbitalPeriodS": 985718.7926770032,
+      "rotationPeriodS": null,
+      "axialTiltRad": null,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 0,
+      "surfaceSlots": 0,
+      "composition": [],
+      "materials": [],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 42,
+      "name": "HIP 88323 C 5",
+      "bodyType": "Planet",
+      "subType": "High metal content world",
+      "parentId": 41,
+      "parentType": "Null",
+      "distanceToArrivalLs": 26178.512041,
+      "radiusM": 1485326,
+      "mass": 0.01163,
+      "massUnit": "earth",
+      "surfaceTempK": 461.606812,
+      "gravityG": 0.214236157846436,
+      "landable": true,
+      "atmosphereType": null,
+      "volcanismType": "Metallic Magma",
+      "semiMajorAxisM": 4415630.996227001,
+      "eccentricity": 0.182949,
+      "inclinationRad": -0.00955408940504964,
+      "periapsisRad": 1.6551045784855303,
+      "ascendingNodeRad": -0.6880675563720794,
+      "meanAnomalyRad": 3.1462454570295146,
+      "orbitalPeriodS": 63762.91274999998,
+      "rotationPeriodS": 94006.54947900039,
+      "axialTiltRad": -0.496368,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 1,
+      "surfaceSlots": 3,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 67.5111
+        },
+        {
+          "name": "Metal",
+          "percent": 32.4889
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [
+        {
+          "name": "Iron",
+          "percent": 20.991859
+        },
+        {
+          "name": "Nickel",
+          "percent": 15.877363
+        },
+        {
+          "name": "Sulphur",
+          "percent": 15.058991
+        },
+        {
+          "name": "Carbon",
+          "percent": 12.663053
+        },
+        {
+          "name": "Chromium",
+          "percent": 9.440737
+        },
+        {
+          "name": "Manganese",
+          "percent": 8.669425
+        },
+        {
+          "name": "Phosphorus",
+          "percent": 8.107103
+        },
+        {
+          "name": "Vanadium",
+          "percent": 5.154871
+        },
+        {
+          "name": "Cadmium",
+          "percent": 1.630113
+        },
+        {
+          "name": "Yttrium",
+          "percent": 1.253819
+        },
+        {
+          "name": "Tungsten",
+          "percent": 1.152664
+        }
+      ],
+      "surfaceSignals": [
+        {
+          "name": "$SAA_SignalType_Geological;",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "bodyId": 43,
+      "name": "HIP 88323 C 6",
+      "bodyType": "Planet",
+      "subType": "High metal content world",
+      "parentId": 41,
+      "parentType": "Null",
+      "distanceToArrivalLs": 26178.539133,
+      "radiusM": 1409475.25,
+      "mass": 0.009909,
+      "massUnit": "earth",
+      "surfaceTempK": 461.606812,
+      "gravityG": 0.202722035280922,
+      "landable": true,
+      "atmosphereType": null,
+      "volcanismType": "Metallic Magma",
+      "semiMajorAxisM": 5182187.855244003,
+      "eccentricity": 0.182949,
+      "inclinationRad": -0.00955408940504964,
+      "periapsisRad": 4.796697144808861,
+      "ascendingNodeRad": -0.6880675563720794,
+      "meanAnomalyRad": 3.1462454570295146,
+      "orbitalPeriodS": 63762.91274999998,
+      "rotationPeriodS": 86775.6574139999,
+      "axialTiltRad": 0.088899,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 1,
+      "surfaceSlots": 3,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 67.5111
+        },
+        {
+          "name": "Metal",
+          "percent": 32.4889
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [
+        {
+          "name": "Iron",
+          "percent": 22.818739
+        },
+        {
+          "name": "Nickel",
+          "percent": 17.259138
+        },
+        {
+          "name": "Sulphur",
+          "percent": 16.369543
+        },
+        {
+          "name": "Carbon",
+          "percent": 13.765092
+        },
+        {
+          "name": "Manganese",
+          "percent": 9.423906
+        },
+        {
+          "name": "Phosphorus",
+          "percent": 8.812647
+        },
+        {
+          "name": "Vanadium",
+          "percent": 5.603488
+        },
+        {
+          "name": "Zirconium",
+          "percent": 2.649726
+        },
+        {
+          "name": "Tin",
+          "percent": 1.485137
+        },
+        {
+          "name": "Mercury",
+          "percent": 0.996457
+        },
+        {
+          "name": "Technetium",
+          "percent": 0.816134
+        }
+      ],
+      "surfaceSignals": [
+        {
+          "name": "$SAA_SignalType_Geological;",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "bodyId": 44,
+      "name": "HIP 88323 C 7",
+      "bodyType": "Planet",
+      "subType": "High metal content world",
+      "parentId": 4,
+      "parentType": "Star",
+      "distanceToArrivalLs": 26165.974133,
+      "radiusM": 1443476,
+      "mass": 0.010657,
+      "massUnit": "earth",
+      "surfaceTempK": 430.626831,
+      "gravityG": 0.207874579382074,
+      "landable": true,
+      "atmosphereType": null,
+      "volcanismType": null,
+      "semiMajorAxisM": 12336618304.252628,
+      "eccentricity": 0.000468,
+      "inclinationRad": 0.003283313388851733,
+      "periapsisRad": 1.0264330549263558,
+      "ascendingNodeRad": -3.0787353536175033,
+      "meanAnomalyRad": 2.6823918499076895,
+      "orbitalPeriodS": 1399365.663528001,
+      "rotationPeriodS": 1399366.6706010008,
+      "axialTiltRad": 0.112091,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 1,
+      "surfaceSlots": 2,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 67.5111
+        },
+        {
+          "name": "Metal",
+          "percent": 32.4889
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [
+        {
+          "name": "Iron",
+          "percent": 20.981356
+        },
+        {
+          "name": "Nickel",
+          "percent": 15.869418
+        },
+        {
+          "name": "Sulphur",
+          "percent": 15.051455
+        },
+        {
+          "name": "Carbon",
+          "percent": 12.656717
+        },
+        {
+          "name": "Chromium",
+          "percent": 9.436013
+        },
+        {
+          "name": "Manganese",
+          "percent": 8.665087
+        },
+        {
+          "name": "Phosphorus",
+          "percent": 8.103046
+        },
+        {
+          "name": "Zinc",
+          "percent": 5.701947
+        },
+        {
+          "name": "Tin",
+          "percent": 1.365553
+        },
+        {
+          "name": "Yttrium",
+          "percent": 1.253191
+        },
+        {
+          "name": "Mercury",
+          "percent": 0.916221
+        }
+      ],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 45,
+      "name": "HIP 88323 C 8",
+      "bodyType": "Planet",
+      "subType": "High metal content world",
+      "parentId": 4,
+      "parentType": "Star",
+      "distanceToArrivalLs": 26148.473394,
+      "radiusM": 1294433,
+      "mass": 0.007643,
+      "massUnit": "earth",
+      "surfaceTempK": 389.732666,
+      "gravityG": 0.185391353115122,
+      "landable": true,
+      "atmosphereType": null,
+      "volcanismType": null,
+      "semiMajorAxisM": 17632375359.535282,
+      "eccentricity": 0.000218,
+      "inclinationRad": 0.000016074482410867775,
+      "periapsisRad": 5.632435194049759,
+      "ascendingNodeRad": -1.409764169131463,
+      "meanAnomalyRad": 2.836786625145544,
+      "orbitalPeriodS": 2391130.268573999,
+      "rotationPeriodS": 2391131.8300179974,
+      "axialTiltRad": 0.237108,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 2,
+      "surfaceSlots": 2,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 67.5111
+        },
+        {
+          "name": "Metal",
+          "percent": 32.4889
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [
+        {
+          "name": "Iron",
+          "percent": 22.40904
+        },
+        {
+          "name": "Nickel",
+          "percent": 16.949261
+        },
+        {
+          "name": "Sulphur",
+          "percent": 16.07564
+        },
+        {
+          "name": "Carbon",
+          "percent": 13.517949
+        },
+        {
+          "name": "Chromium",
+          "percent": 10.078091
+        },
+        {
+          "name": "Phosphorus",
+          "percent": 8.654423
+        },
+        {
+          "name": "Zinc",
+          "percent": 6.089939
+        },
+        {
+          "name": "Arsenic",
+          "percent": 2.125176
+        },
+        {
+          "name": "Niobium",
+          "percent": 1.531538
+        },
+        {
+          "name": "Yttrium",
+          "percent": 1.338465
+        },
+        {
+          "name": "Tungsten",
+          "percent": 1.230482
+        }
+      ],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 46,
+      "name": "HIP 88323 BC 1",
+      "bodyType": "Planet",
+      "subType": "Class III gas giant",
+      "parentId": 2,
+      "parentType": "Null",
+      "distanceToArrivalLs": 27718.584089,
+      "radiusM": 77147952,
+      "mass": 873.894409,
+      "massUnit": "earth",
+      "surfaceTempK": 264.582306,
+      "gravityG": 5.96737503823799,
+      "landable": false,
+      "atmosphereType": null,
+      "volcanismType": null,
+      "semiMajorAxisM": 473920738697.0516,
+      "eccentricity": 0.004979,
+      "inclinationRad": -0.0025690722990580933,
+      "periapsisRad": 1.952732207342667,
+      "ascendingNodeRad": 1.6707187303061846,
+      "meanAnomalyRad": 2.6022583908812416,
+      "orbitalPeriodS": 203032910.82382184,
+      "rotationPeriodS": 68398.35616000002,
+      "axialTiltRad": 0.234306,
+      "epochUtc": 1759120298,
+      "rings": [
+        {
+          "name": "HIP 88323 BC 1 A Ring",
+          "ringType": "Rocky",
+          "innerRadiusM": 127290000,
+          "outerRadiusM": 349950000,
+          "massMt": 3080000000000
+        }
+      ],
+      "orbitalSlots": 1,
+      "surfaceSlots": 0,
+      "composition": [],
+      "materials": [],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 48,
+      "name": "HIP 88323 BC 1 a",
+      "bodyType": "Planet",
+      "subType": "Rocky body",
+      "parentId": 46,
+      "parentType": "Planet",
+      "distanceToArrivalLs": 27715.905806,
+      "radiusM": 1036003.25,
+      "mass": 0.003219,
+      "massUnit": "earth",
+      "surfaceTempK": 150.943512,
+      "gravityG": 0.121882940756602,
+      "landable": true,
+      "atmosphereType": null,
+      "volcanismType": null,
+      "semiMajorAxisM": 931761264.8010249,
+      "eccentricity": 0.001276,
+      "inclinationRad": 0.00006265732014659643,
+      "periapsisRad": 3.394235188921647,
+      "ascendingNodeRad": 2.3463795264239997,
+      "meanAnomalyRad": 4.763219914613187,
+      "orbitalPeriodS": 302785.8138079998,
+      "rotationPeriodS": 294580.14790899976,
+      "axialTiltRad": 0.436024,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 0,
+      "surfaceSlots": 1,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 91.2203
+        },
+        {
+          "name": "Metal",
+          "percent": 8.7797
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [
+        {
+          "name": "Iron",
+          "percent": 18.88645
+        },
+        {
+          "name": "Sulphur",
+          "percent": 18.644293
+        },
+        {
+          "name": "Carbon",
+          "percent": 15.677918
+        },
+        {
+          "name": "Nickel",
+          "percent": 14.284923
+        },
+        {
+          "name": "Phosphorus",
+          "percent": 10.037272
+        },
+        {
+          "name": "Manganese",
+          "percent": 7.799912
+        },
+        {
+          "name": "Germanium",
+          "percent": 5.511343
+        },
+        {
+          "name": "Zinc",
+          "percent": 5.132631
+        },
+        {
+          "name": "Cadmium",
+          "percent": 1.466619
+        },
+        {
+          "name": "Tellurium",
+          "percent": 1.427449
+        },
+        {
+          "name": "Tin",
+          "percent": 1.131183
+        }
+      ],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 49,
+      "name": "HIP 88323 BC 1 b",
+      "bodyType": "Planet",
+      "subType": "Rocky body",
+      "parentId": 46,
+      "parentType": "Planet",
+      "distanceToArrivalLs": 27721.290674,
+      "radiusM": 942333.9375,
+      "mass": 0.002415,
+      "massUnit": "earth",
+      "surfaceTempK": 172.431595,
+      "gravityG": 0.110546446415825,
+      "landable": true,
+      "atmosphereType": "Thin Carbon dioxide",
+      "volcanismType": null,
+      "semiMajorAxisM": 1672071814.5370502,
+      "eccentricity": 0.000072,
+      "inclinationRad": 0.005707156840851378,
+      "periapsisRad": 0.4297860891198348,
+      "ascendingNodeRad": 0.9092443534711832,
+      "meanAnomalyRad": 2.9051150087240605,
+      "orbitalPeriodS": 727881.9859029998,
+      "rotationPeriodS": 717058.1293490004,
+      "axialTiltRad": 0.250514,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 2,
+      "surfaceSlots": 3,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 91.2203
+        },
+        {
+          "name": "Metal",
+          "percent": 8.7797
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [
+        {
+          "name": "Iron",
+          "percent": 18.503525
+        },
+        {
+          "name": "Sulphur",
+          "percent": 18.266275
+        },
+        {
+          "name": "Carbon",
+          "percent": 15.360047
+        },
+        {
+          "name": "Nickel",
+          "percent": 13.995293
+        },
+        {
+          "name": "Phosphorus",
+          "percent": 9.833765
+        },
+        {
+          "name": "Chromium",
+          "percent": 8.321651
+        },
+        {
+          "name": "Manganese",
+          "percent": 7.641768
+        },
+        {
+          "name": "Germanium",
+          "percent": 5.3996
+        },
+        {
+          "name": "Molybdenum",
+          "percent": 1.208269
+        },
+        {
+          "name": "Mercury",
+          "percent": 0.808019
+        },
+        {
+          "name": "Technetium",
+          "percent": 0.661797
+        }
+      ],
+      "surfaceSignals": [
+        {
+          "name": "$SAA_SignalType_Biological;",
+          "count": 5
+        }
+      ]
+    },
+    {
+      "bodyId": 50,
+      "name": "HIP 88323 BC 1 c",
+      "bodyType": "Planet",
+      "subType": "Rocky body",
+      "parentId": 46,
+      "parentType": "Planet",
+      "distanceToArrivalLs": 27713.936777,
+      "radiusM": 1210534.375,
+      "mass": 0.005163,
+      "massUnit": "earth",
+      "surfaceTempK": 175.965317,
+      "gravityG": 0.143197002141328,
+      "landable": true,
+      "atmosphereType": "Thin Carbon dioxide",
+      "volcanismType": null,
+      "semiMajorAxisM": 2101197242.7368183,
+      "eccentricity": 0.000042,
+      "inclinationRad": 0.023025221250350152,
+      "periapsisRad": 5.5744404860932795,
+      "ascendingNodeRad": -2.926819853488692,
+      "meanAnomalyRad": 1.3176713300979142,
+      "orbitalPeriodS": 1025365.7698630041,
+      "rotationPeriodS": 1013341.7014589981,
+      "axialTiltRad": 0.003083,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 2,
+      "surfaceSlots": 3,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 91.2203
+        },
+        {
+          "name": "Metal",
+          "percent": 8.7797
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [
+        {
+          "name": "Iron",
+          "percent": 18.9841
+        },
+        {
+          "name": "Sulphur",
+          "percent": 18.74069
+        },
+        {
+          "name": "Carbon",
+          "percent": 15.75898
+        },
+        {
+          "name": "Nickel",
+          "percent": 14.35878
+        },
+        {
+          "name": "Phosphorus",
+          "percent": 10.089168
+        },
+        {
+          "name": "Chromium",
+          "percent": 8.537781
+        },
+        {
+          "name": "Zinc",
+          "percent": 5.159168
+        },
+        {
+          "name": "Vanadium",
+          "percent": 4.661835
+        },
+        {
+          "name": "Niobium",
+          "percent": 1.297462
+        },
+        {
+          "name": "Molybdenum",
+          "percent": 1.239651
+        },
+        {
+          "name": "Ruthenium",
+          "percent": 1.172389
+        }
+      ],
+      "surfaceSignals": [
+        {
+          "name": "$SAA_SignalType_Biological;",
+          "count": 5
+        }
+      ]
+    },
+    {
+      "bodyId": 51,
+      "name": "HIP 88323 BC 1 d",
+      "bodyType": "Planet",
+      "subType": "Rocky body",
+      "parentId": 46,
+      "parentType": "Planet",
+      "distanceToArrivalLs": 27714.062324,
+      "radiusM": 1254396.75,
+      "mass": 0.005753,
+      "massUnit": "earth",
+      "surfaceTempK": 171.053162,
+      "gravityG": 0.148593759559498,
+      "landable": true,
+      "atmosphereType": "Thin Carbon dioxide",
+      "volcanismType": null,
+      "semiMajorAxisM": 3934040069.5800705,
+      "eccentricity": 0.003039,
+      "inclinationRad": -0.00027623326071314256,
+      "periapsisRad": 0.7105473796844738,
+      "ascendingNodeRad": 2.228678169407639,
+      "meanAnomalyRad": 3.6070240732620062,
+      "orbitalPeriodS": 2626858.472824002,
+      "rotationPeriodS": 2611013.5749899982,
+      "axialTiltRad": -0.020983,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 1,
+      "surfaceSlots": 3,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 91.2203
+        },
+        {
+          "name": "Metal",
+          "percent": 8.7797
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [
+        {
+          "name": "Iron",
+          "percent": 18.492258
+        },
+        {
+          "name": "Sulphur",
+          "percent": 18.255154
+        },
+        {
+          "name": "Carbon",
+          "percent": 15.350694
+        },
+        {
+          "name": "Nickel",
+          "percent": 13.986771
+        },
+        {
+          "name": "Phosphorus",
+          "percent": 9.827777
+        },
+        {
+          "name": "Chromium",
+          "percent": 8.316583
+        },
+        {
+          "name": "Manganese",
+          "percent": 7.637114
+        },
+        {
+          "name": "Vanadium",
+          "percent": 4.541055
+        },
+        {
+          "name": "Cadmium",
+          "percent": 1.436008
+        },
+        {
+          "name": "Antimony",
+          "percent": 1.141181
+        },
+        {
+          "name": "Tungsten",
+          "percent": 1.015411
+        }
+      ],
+      "surfaceSignals": [
+        {
+          "name": "$SAA_SignalType_Biological;",
+          "count": 4
+        }
+      ]
+    },
+    {
+      "bodyId": 52,
+      "name": "HIP 88323 BC 1 e",
+      "bodyType": "Planet",
+      "subType": "Rocky body",
+      "parentId": 46,
+      "parentType": "Planet",
+      "distanceToArrivalLs": 27730.86786,
+      "radiusM": 1520546.75,
+      "mass": 0.010358,
+      "massUnit": "earth",
+      "surfaceTempK": 174.329453,
+      "gravityG": 0.182067910676048,
+      "landable": true,
+      "atmosphereType": "Thin Carbon dioxide",
+      "volcanismType": null,
+      "semiMajorAxisM": 5144066810.607903,
+      "eccentricity": 0.012168,
+      "inclinationRad": -0.00011901400169349334,
+      "periapsisRad": 2.9336988942025024,
+      "ascendingNodeRad": -2.4059933937808458,
+      "meanAnomalyRad": 2.3835636439646914,
+      "orbitalPeriodS": 3927701.4732359974,
+      "rotationPeriodS": -3909905.098925996,
+      "axialTiltRad": -2.55965,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 2,
+      "surfaceSlots": 4,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 90.9551
+        },
+        {
+          "name": "Metal",
+          "percent": 9.0449
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [
+        {
+          "name": "Iron",
+          "percent": 18.881495
+        },
+        {
+          "name": "Sulphur",
+          "percent": 18.540665
+        },
+        {
+          "name": "Carbon",
+          "percent": 15.590779
+        },
+        {
+          "name": "Nickel",
+          "percent": 14.281173
+        },
+        {
+          "name": "Phosphorus",
+          "percent": 9.981484
+        },
+        {
+          "name": "Chromium",
+          "percent": 8.491635
+        },
+        {
+          "name": "Manganese",
+          "percent": 7.797865
+        },
+        {
+          "name": "Selenium",
+          "percent": 2.901771
+        },
+        {
+          "name": "Molybdenum",
+          "percent": 1.232951
+        },
+        {
+          "name": "Ruthenium",
+          "percent": 1.166053
+        },
+        {
+          "name": "Tin",
+          "percent": 1.134122
+        }
+      ],
+      "surfaceSignals": [
+        {
+          "name": "$SAA_SignalType_Biological;",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "bodyId": 53,
+      "name": "HIP 88323 BC 1 f",
+      "bodyType": "Planet",
+      "subType": "Rocky body",
+      "parentId": 46,
+      "parentType": "Planet",
+      "distanceToArrivalLs": 27725.225619,
+      "radiusM": 1323593.5,
+      "mass": 0.006774,
+      "massUnit": "earth",
+      "surfaceTempK": 168.794357,
+      "gravityG": 0.157141123687162,
+      "landable": true,
+      "atmosphereType": "Thin Carbon dioxide",
+      "volcanismType": null,
+      "semiMajorAxisM": 6639906764.030451,
+      "eccentricity": 0.003163,
+      "inclinationRad": 0.002310676303300333,
+      "periapsisRad": 0.15353530530100218,
+      "ascendingNodeRad": -1.113646267530594,
+      "meanAnomalyRad": 2.895712064832234,
+      "orbitalPeriodS": 5759987.533092,
+      "rotationPeriodS": 5740686.001679996,
+      "axialTiltRad": 0.06627,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 1,
+      "surfaceSlots": 3,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 91.2203
+        },
+        {
+          "name": "Metal",
+          "percent": 8.7797
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [
+        {
+          "name": "Iron",
+          "percent": 18.506907
+        },
+        {
+          "name": "Sulphur",
+          "percent": 18.269615
+        },
+        {
+          "name": "Carbon",
+          "percent": 15.362854
+        },
+        {
+          "name": "Nickel",
+          "percent": 13.997851
+        },
+        {
+          "name": "Phosphorus",
+          "percent": 9.835563
+        },
+        {
+          "name": "Chromium",
+          "percent": 8.323172
+        },
+        {
+          "name": "Manganese",
+          "percent": 7.643165
+        },
+        {
+          "name": "Vanadium",
+          "percent": 4.544652
+        },
+        {
+          "name": "Niobium",
+          "percent": 1.264848
+        },
+        {
+          "name": "Ruthenium",
+          "percent": 1.14292
+        },
+        {
+          "name": "Tin",
+          "percent": 1.108451
+        }
+      ],
+      "surfaceSignals": [
+        {
+          "name": "$SAA_SignalType_Biological;",
+          "count": 4
+        }
+      ]
+    },
+    {
+      "bodyId": 54,
+      "name": "HIP 88323 BC 2",
+      "bodyType": "Planet",
+      "subType": "Class III gas giant",
+      "parentId": 2,
+      "parentType": "Null",
+      "distanceToArrivalLs": 28671.826201,
+      "radiusM": 74938008,
+      "mass": 1188.986816,
+      "massUnit": "earth",
+      "surfaceTempK": 313.406067,
+      "gravityG": 8.60490292648108,
+      "landable": false,
+      "atmosphereType": null,
+      "volcanismType": null,
+      "semiMajorAxisM": 899552655220.0315,
+      "eccentricity": 0.005359,
+      "inclinationRad": 0.017616550618174846,
+      "periapsisRad": 5.465377688569543,
+      "ascendingNodeRad": -0.06871396171686715,
+      "meanAnomalyRad": 5.000683042187767,
+      "orbitalPeriodS": 530942940.7119752,
+      "rotationPeriodS": 56968.51149399997,
+      "axialTiltRad": -1.515999,
+      "epochUtc": 1759120298,
+      "rings": [
+        {
+          "name": "HIP 88323 BC 2 A Ring",
+          "ringType": "Rocky",
+          "innerRadiusM": 116070000,
+          "outerRadiusM": 155820000,
+          "massMt": 300470000000
+        },
+        {
+          "name": "HIP 88323 BC 2 B Ring",
+          "ringType": "Metal Rich",
+          "innerRadiusM": 155920000,
+          "outerRadiusM": 368810000,
+          "massMt": 3106900000000
+        }
+      ],
+      "orbitalSlots": 1,
+      "surfaceSlots": 0,
+      "composition": [],
+      "materials": [],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 57,
+      "name": "HIP 88323 BC 2 a",
+      "bodyType": "Planet",
+      "subType": "Rocky body",
+      "parentId": 54,
+      "parentType": "Planet",
+      "distanceToArrivalLs": 28678.3161,
+      "radiusM": 1265188.875,
+      "mass": 0.005905,
+      "massUnit": "earth",
+      "surfaceTempK": 123.763702,
+      "gravityG": 0.149925869277047,
+      "landable": true,
+      "atmosphereType": null,
+      "volcanismType": null,
+      "semiMajorAxisM": 4202790141.1056485,
+      "eccentricity": 0.000166,
+      "inclinationRad": 0.002627296482904624,
+      "periapsisRad": 4.4841895019743365,
+      "ascendingNodeRad": 2.9870088068340706,
+      "meanAnomalyRad": 5.259666288878945,
+      "orbitalPeriodS": 2486657.679080999,
+      "rotationPeriodS": 2486786.958860999,
+      "axialTiltRad": -0.173962,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 2,
+      "surfaceSlots": 1,
+      "composition": [
+        {
+          "name": "Rock",
+          "percent": 91.2188
+        },
+        {
+          "name": "Metal",
+          "percent": 8.7812
+        },
+        {
+          "name": "Ice",
+          "percent": 0
+        }
+      ],
+      "materials": [
+        {
+          "name": "Iron",
+          "percent": 18.979008
+        },
+        {
+          "name": "Sulphur",
+          "percent": 18.73509
+        },
+        {
+          "name": "Carbon",
+          "percent": 15.754271
+        },
+        {
+          "name": "Nickel",
+          "percent": 14.354926
+        },
+        {
+          "name": "Phosphorus",
+          "percent": 10.086154
+        },
+        {
+          "name": "Chromium",
+          "percent": 8.535489
+        },
+        {
+          "name": "Manganese",
+          "percent": 7.838137
+        },
+        {
+          "name": "Arsenic",
+          "percent": 2.476751
+        },
+        {
+          "name": "Molybdenum",
+          "percent": 1.239318
+        },
+        {
+          "name": "Ruthenium",
+          "percent": 1.172075
+        },
+        {
+          "name": "Mercury",
+          "percent": 0.828782
+        }
+      ],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 58,
+      "name": "HIP 88323 barycentre 58",
+      "bodyType": "Barycentre",
+      "subType": null,
+      "parentId": 54,
+      "parentType": "Planet",
+      "distanceToArrivalLs": null,
+      "radiusM": null,
+      "mass": null,
+      "massUnit": null,
+      "surfaceTempK": null,
+      "gravityG": null,
+      "landable": false,
+      "atmosphereType": null,
+      "volcanismType": null,
+      "semiMajorAxisM": 5704394161.701208,
+      "eccentricity": 0.000139,
+      "inclinationRad": -0.028466145567102315,
+      "periapsisRad": 1.0484839112151951,
+      "ascendingNodeRad": -2.807455180241888,
+      "meanAnomalyRad": 6.089574781338548,
+      "orbitalPeriodS": 3932092.964649004,
+      "rotationPeriodS": null,
+      "axialTiltRad": null,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 0,
+      "surfaceSlots": 0,
+      "composition": [],
+      "materials": [],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 59,
+      "name": "HIP 88323 BC 2 b",
+      "bodyType": "Planet",
+      "subType": "Icy body",
+      "parentId": 58,
+      "parentType": "Null",
+      "distanceToArrivalLs": 28662.760784,
+      "radiusM": 2234519,
+      "mass": 0.01664,
+      "massUnit": "earth",
+      "surfaceTempK": 107.389114,
+      "gravityG": 0.135445804017538,
+      "landable": true,
+      "atmosphereType": null,
+      "volcanismType": "Carbon Dioxide Geysers",
+      "semiMajorAxisM": 10797781.348227998,
+      "eccentricity": 0.178041,
+      "inclinationRad": 0.09546092306417002,
+      "periapsisRad": 1.1603511561409148,
+      "ascendingNodeRad": 2.395329658943963,
+      "meanAnomalyRad": 2.3904193496264026,
+      "orbitalPeriodS": 174614.71557600002,
+      "rotationPeriodS": 247470.98572899966,
+      "axialTiltRad": 0.241307,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 1,
+      "surfaceSlots": 3,
+      "composition": [
+        {
+          "name": "Ice",
+          "percent": 83.5271
+        },
+        {
+          "name": "Rock",
+          "percent": 15.0264
+        },
+        {
+          "name": "Metal",
+          "percent": 1.4465
+        }
+      ],
+      "materials": [
+        {
+          "name": "Sulphur",
+          "percent": 26.735392
+        },
+        {
+          "name": "Carbon",
+          "percent": 22.481697
+        },
+        {
+          "name": "Phosphorus",
+          "percent": 14.393167
+        },
+        {
+          "name": "Iron",
+          "percent": 11.691783
+        },
+        {
+          "name": "Nickel",
+          "percent": 8.843174
+        },
+        {
+          "name": "Chromium",
+          "percent": 5.258183
+        },
+        {
+          "name": "Manganese",
+          "percent": 4.828587
+        },
+        {
+          "name": "Zinc",
+          "percent": 3.177389
+        },
+        {
+          "name": "Cadmium",
+          "percent": 0.90792
+        },
+        {
+          "name": "Tellurium",
+          "percent": 0.883645
+        },
+        {
+          "name": "Niobium",
+          "percent": 0.799071
+        }
+      ],
+      "surfaceSignals": [
+        {
+          "name": "$SAA_SignalType_Geological;",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "bodyId": 60,
+      "name": "HIP 88323 BC 2 c",
+      "bodyType": "Planet",
+      "subType": "Icy body",
+      "parentId": 58,
+      "parentType": "Null",
+      "distanceToArrivalLs": 28662.805817,
+      "radiusM": 2228295,
+      "mass": 0.016499,
+      "massUnit": "earth",
+      "surfaceTempK": 107.389114,
+      "gravityG": 0.135046497399816,
+      "landable": true,
+      "atmosphereType": null,
+      "volcanismType": "Carbon Dioxide Geysers",
+      "semiMajorAxisM": 10890291.929244999,
+      "eccentricity": 0.178041,
+      "inclinationRad": 0.09546092306417002,
+      "periapsisRad": 4.301943722464245,
+      "ascendingNodeRad": 2.395329658943963,
+      "meanAnomalyRad": 2.3904193496264026,
+      "orbitalPeriodS": 174614.71557600002,
+      "rotationPeriodS": 246417.61228600005,
+      "axialTiltRad": 0.19745,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 0,
+      "surfaceSlots": 3,
+      "composition": [
+        {
+          "name": "Ice",
+          "percent": 83.5271
+        },
+        {
+          "name": "Rock",
+          "percent": 15.0264
+        },
+        {
+          "name": "Metal",
+          "percent": 1.4465
+        }
+      ],
+      "materials": [
+        {
+          "name": "Sulphur",
+          "percent": 27.288637
+        },
+        {
+          "name": "Carbon",
+          "percent": 22.946918
+        },
+        {
+          "name": "Phosphorus",
+          "percent": 14.69101
+        },
+        {
+          "name": "Iron",
+          "percent": 11.933724
+        },
+        {
+          "name": "Nickel",
+          "percent": 9.026168
+        },
+        {
+          "name": "Chromium",
+          "percent": 5.366992
+        },
+        {
+          "name": "Manganese",
+          "percent": 4.928506
+        },
+        {
+          "name": "Zirconium",
+          "percent": 1.385751
+        },
+        {
+          "name": "Tellurium",
+          "percent": 0.90193
+        },
+        {
+          "name": "Niobium",
+          "percent": 0.815606
+        },
+        {
+          "name": "Tin",
+          "percent": 0.714769
+        }
+      ],
+      "surfaceSignals": [
+        {
+          "name": "$SAA_SignalType_Geological;",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "bodyId": 61,
+      "name": "HIP 88323 BC 2 d",
+      "bodyType": "Planet",
+      "subType": "Icy body",
+      "parentId": 54,
+      "parentType": "Planet",
+      "distanceToArrivalLs": 28678.764413,
+      "radiusM": 2279783,
+      "mass": 0.017693,
+      "massUnit": "earth",
+      "surfaceTempK": 105.952385,
+      "gravityG": 0.1383545426736,
+      "landable": true,
+      "atmosphereType": null,
+      "volcanismType": null,
+      "semiMajorAxisM": 7143684267.997744,
+      "eccentricity": 0.000467,
+      "inclinationRad": -0.000516791991515521,
+      "periapsisRad": 4.843507346586247,
+      "ascendingNodeRad": -0.214402441233828,
+      "meanAnomalyRad": 1.769142855921098,
+      "orbitalPeriodS": 5510523.915290998,
+      "rotationPeriodS": 5510810.359193999,
+      "axialTiltRad": 0.233672,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 1,
+      "surfaceSlots": 2,
+      "composition": [
+        {
+          "name": "Ice",
+          "percent": 83.5271
+        },
+        {
+          "name": "Rock",
+          "percent": 15.0264
+        },
+        {
+          "name": "Metal",
+          "percent": 1.4465
+        }
+      ],
+      "materials": [
+        {
+          "name": "Sulphur",
+          "percent": 27.045813
+        },
+        {
+          "name": "Carbon",
+          "percent": 22.742727
+        },
+        {
+          "name": "Phosphorus",
+          "percent": 14.560284
+        },
+        {
+          "name": "Iron",
+          "percent": 11.827536
+        },
+        {
+          "name": "Nickel",
+          "percent": 8.945851
+        },
+        {
+          "name": "Chromium",
+          "percent": 5.319235
+        },
+        {
+          "name": "Selenium",
+          "percent": 4.232898
+        },
+        {
+          "name": "Germanium",
+          "percent": 3.451343
+        },
+        {
+          "name": "Cadmium",
+          "percent": 0.918462
+        },
+        {
+          "name": "Tungsten",
+          "percent": 0.64945
+        },
+        {
+          "name": "Polonium",
+          "percent": 0.306409
+        }
+      ],
+      "surfaceSignals": []
+    },
+    {
+      "bodyId": 62,
+      "name": "HIP 88323 BC 2 e",
+      "bodyType": "Planet",
+      "subType": "Icy body",
+      "parentId": 54,
+      "parentType": "Planet",
+      "distanceToArrivalLs": 28655.681075,
+      "radiusM": 2313683.25,
+      "mass": 0.018511,
+      "massUnit": "earth",
+      "surfaceTempK": 103.754318,
+      "gravityG": 0.140537881105333,
+      "landable": true,
+      "atmosphereType": null,
+      "volcanismType": null,
+      "semiMajorAxisM": 10680393576.622007,
+      "eccentricity": 0.007908,
+      "inclinationRad": -0.006383925711604699,
+      "periapsisRad": 5.557516045789983,
+      "ascendingNodeRad": -2.3082336801055816,
+      "meanAnomalyRad": 4.075687947428668,
+      "orbitalPeriodS": 10073731.541633971,
+      "rotationPeriodS": 10074255.217478985,
+      "axialTiltRad": -0.437894,
+      "epochUtc": 1759120298,
+      "rings": [],
+      "orbitalSlots": 1,
+      "surfaceSlots": 2,
+      "composition": [
+        {
+          "name": "Ice",
+          "percent": 83.5271
+        },
+        {
+          "name": "Rock",
+          "percent": 15.0264
+        },
+        {
+          "name": "Metal",
+          "percent": 1.4465
+        }
+      ],
+      "materials": [
+        {
+          "name": "Sulphur",
+          "percent": 28.156832
+        },
+        {
+          "name": "Carbon",
+          "percent": 23.676979
+        },
+        {
+          "name": "Phosphorus",
+          "percent": 15.158407
+        },
+        {
+          "name": "Iron",
+          "percent": 12.313399
+        },
+        {
+          "name": "Nickel",
+          "percent": 9.313339
+        },
+        {
+          "name": "Selenium",
+          "percent": 4.406782
+        },
+        {
+          "name": "Germanium",
+          "percent": 3.593121
+        },
+        {
+          "name": "Zirconium",
+          "percent": 1.429839
+        },
+        {
+          "name": "Cadmium",
+          "percent": 0.956191
+        },
+        {
+          "name": "Tungsten",
+          "percent": 0.676129
+        },
+        {
+          "name": "Polonium",
+          "percent": 0.318996
+        }
+      ],
+      "surfaceSignals": []
+    }
+  ],
+  "stations": [
+    {
+      "marketId": 4249678851,
+      "name": "Kuleshov Mines",
+      "stationType": "Outpost",
+      "controllingFaction": "YKE Technologies",
+      "primaryEconomy": "Extraction",
+      "distanceToArrivalLs": 26163.770743,
+      "landingPads": {
+        "large": 0,
+        "medium": 1,
+        "small": 3
+      },
+      "state": "Construction"
+    }
+  ]
+}

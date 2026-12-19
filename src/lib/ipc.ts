@@ -1,0 +1,753 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import baselineFallback from "../../data/hip_88323_baseline.json";
+import catalogFallback from "../../data/trailblazers_catalog.json";
+import type {
+  ConstructionPlanItem,
+  TrailblazersCatalog,
+} from "./trailblazers/planner";
+import {
+  UNDOCKED_MARKET,
+  type DockedStationMarket,
+} from "./construction/dockedMarket";
+import type {
+  AiCoreStatus,
+  AuthStatusBundle,
+  CommoditySourceResult,
+  CommsAttachment,
+  CommsMessageDto,
+  CommsRoomBundle,
+  DataLayer,
+  E2eeIdentityInfo,
+  HaulerClaimItem,
+  JournalStatus,
+  LiveTelemetrySnapshot,
+  PublicAssetsSyncSummary,
+  RelicQueryReply,
+  SyncSummary,
+  SystemBody,
+  SystemSnapshot,
+  TelemetryPrivacyMode,
+  UserProfile,
+  UserProfilePatch,
+  YtecAuthStatus,
+} from "./types";
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export async function getSystemSnapshot(
+  layer?: DataLayer
+): Promise<SystemSnapshot> {
+  if (isTauriRuntime()) {
+    return invoke<SystemSnapshot>("get_system_snapshot", {
+      layer: layer ?? null,
+    });
+  }
+
+  return {
+    systemName: baselineFallback.systemName,
+    systemAddress: baselineFallback.systemAddress,
+    starPosLy: baselineFallback.starPosLy as [number, number, number],
+    physicalBodyCount: baselineFallback.bodyCount,
+    activeLayer: layer ?? "local",
+    aiCoreEnabled: false,
+    localOnlyMode: false,
+    dbLocationLabel: "browser-preview (bundled baseline)",
+    bodies: baselineFallback.bodies.map((b) => ({
+      ...b,
+      source: "baseline",
+    })) as SystemBody[],
+    stations: baselineFallback.stations,
+    signals: [],
+    surfacePois: [],
+    depots: [],
+    carriers: [],
+    plans: [],
+    claims: [],
+    pilot: {
+      cmdrName: null,
+      shipType: null,
+      shipName: null,
+      shipIdent: null,
+      currentSystem: null,
+      currentSystemAddress: null,
+      currentBodyId: null,
+      currentBodyName: null,
+      docked: false,
+      dockedStation: null,
+      dockedMarketId: null,
+      cargoCount: 0,
+      cargo: [],
+      updatedAt: null,
+    },
+    activeProfile: {
+      userId: "local:default",
+      authProvider: "local",
+      cmdrName: "YTEC Pilot",
+      handle: "ytec_pilot",
+      squadronTitle: "YKE Technologies Pilot",
+      timezone: null,
+      bio: "",
+      avatarDataUrl: null,
+      encryptionPubkey: null,
+      discordHandle: null,
+      role: "architect",
+      approved: true,
+      shipCargoCapacity: 720,
+      defaultPadSize: "L",
+      defaultSourcingLy: 50,
+      homeCarrierMarketId: null,
+      pinnedCommodities: [],
+      totalDeliveredTons: 0,
+      updatedAt: new Date().toISOString(),
+    },
+    roster: [],
+    systemBgs: null,
+    bgsHistory: [],
+  };
+}
+
+export async function updateUserProfile(
+  patch: UserProfilePatch
+): Promise<UserProfile> {
+  if (isTauriRuntime()) {
+    return invoke<UserProfile>("update_user_profile", { patch });
+  }
+  return {
+    userId: "local:default",
+    authProvider: "local",
+    cmdrName: patch.cmdrName ?? "YTEC Pilot",
+    handle: patch.handle ?? null,
+    squadronTitle: patch.squadronTitle ?? null,
+    timezone: patch.timezone ?? null,
+    bio: patch.bio ?? "",
+    avatarDataUrl: patch.avatarDataUrl ?? null,
+    encryptionPubkey: null,
+    discordHandle: null,
+    role: "architect",
+    approved: true,
+    shipCargoCapacity: patch.shipCargoCapacity ?? 720,
+    defaultPadSize: patch.defaultPadSize ?? "L",
+    defaultSourcingLy: patch.defaultSourcingLy ?? 50,
+    homeCarrierMarketId: patch.homeCarrierMarketId ?? null,
+    pinnedCommodities: patch.pinnedCommodities ?? [],
+    totalDeliveredTons: 0,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export async function persistActiveLayer(layer: DataLayer): Promise<DataLayer> {
+  if (isTauriRuntime()) {
+    return invoke<DataLayer>("set_active_layer", { layer });
+  }
+  return layer;
+}
+
+export async function setLocalOnlyMode(enabled: boolean): Promise<boolean> {
+  if (isTauriRuntime()) {
+    return invoke<boolean>("set_local_only_mode", { enabled });
+  }
+  return enabled;
+}
+
+export async function getJournalStatus(): Promise<JournalStatus> {
+  if (isTauriRuntime()) {
+    return invoke<JournalStatus>("get_journal_status");
+  }
+  return {
+    watching: false,
+    directoryExists: false,
+    journalPathLabel: "browser-preview (no filesystem watcher)",
+    filesTracked: 0,
+    lastEventAt: null,
+    lastError: null,
+  };
+}
+
+export async function importLocalJournals(
+  fullReset = false
+): Promise<JournalStatus> {
+  if (isTauriRuntime()) {
+    return invoke<JournalStatus>("import_local_journals", { fullReset });
+  }
+  return getJournalStatus();
+}
+
+export async function setJournalPath(path: string): Promise<JournalStatus> {
+  if (isTauriRuntime()) {
+    return invoke<JournalStatus>("set_journal_path", { path });
+  }
+  return getJournalStatus();
+}
+
+export async function getTrailblazersCatalog(): Promise<TrailblazersCatalog> {
+  if (isTauriRuntime()) {
+    return invoke<TrailblazersCatalog>("get_trailblazers_catalog");
+  }
+  return catalogFallback as TrailblazersCatalog;
+}
+
+export async function upsertPlanItem(
+  item: ConstructionPlanItem
+): Promise<ConstructionPlanItem> {
+  if (isTauriRuntime()) {
+    return invoke<ConstructionPlanItem>("upsert_plan_item", { item });
+  }
+  return item;
+}
+
+export async function deletePlanItem(id: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("delete_plan_item", { id });
+  }
+}
+
+export async function updateBodySlots(
+  bodyId: number,
+  orbitalSlots: number | null,
+  surfaceSlots: number | null
+): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("update_body_slots", {
+      bodyId,
+      orbitalSlots,
+      surfaceSlots,
+    });
+  }
+}
+
+export async function setDepotBuildType(
+  marketId: number,
+  buildType: string | null
+): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("set_depot_build_type", {
+      marketId,
+      buildType,
+    });
+  }
+}
+
+export async function bindStationToBody(
+  marketId: number,
+  bodyId: number | null
+): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("bind_station_to_body", {
+      marketId,
+      bodyId,
+    });
+  }
+}
+
+export async function bindSignalToBody(
+  signalKey: string,
+  bodyId: number | null
+): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("bind_signal_to_body", {
+      signalKey,
+      bodyId,
+    });
+  }
+}
+
+export async function syncHip88323PublicAssets(): Promise<PublicAssetsSyncSummary> {
+  if (isTauriRuntime()) {
+    return invoke<PublicAssetsSyncSummary>("sync_hip_88323_public_assets");
+  }
+  return {
+    spanshStations: 0,
+    ardentStations: 0,
+    stationsUpserted: 0,
+    bodiesMatched: 0,
+    syncedAt: new Date().toISOString(),
+    warnings: ["Browser preview mode: live Spansh/Ardent sync requires desktop runtime."],
+  };
+}
+
+export async function claimHaulingTask(
+  depotMarketId: number,
+  commoditySymbol: string,
+  tons: number
+): Promise<HaulerClaimItem> {
+  if (isTauriRuntime()) {
+    return invoke<HaulerClaimItem>("claim_hauling_task", {
+      depotMarketId,
+      commoditySymbol,
+      tons,
+    });
+  }
+  const now = new Date().toISOString();
+  return {
+    claimId: `preview-${Date.now()}`,
+    depotMarketId,
+    commoditySymbol,
+    cmdrName: "YTEC Pilot",
+    claimedTons: tons,
+    expiresAt: now,
+    createdAt: now,
+  };
+}
+
+export async function releaseHaulingTask(claimId: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("release_hauling_task", { claimId });
+  }
+}
+
+export async function queryCommoditySources(
+  commodity: string,
+  minSupply: number,
+  padSize: string,
+  maxLy: number
+): Promise<CommoditySourceResult[]> {
+  if (isTauriRuntime()) {
+    return invoke<CommoditySourceResult[]>("query_commodity_sources", {
+      commodity,
+      minSupply,
+      padSize,
+      maxLy,
+    });
+  }
+  return [];
+}
+
+export async function getAuthStatus(): Promise<AuthStatusBundle> {
+  if (isTauriRuntime()) {
+    return invoke<AuthStatusBundle>("get_auth_status");
+  }
+  return {
+    frontier: {
+      linked: false,
+      clientIdConfigured: false,
+      lastRefreshAt: null,
+      nextAllowedManualSecs: 0,
+      nextAllowedAutoSecs: 0,
+    },
+    ytec: {
+      signedIn: false,
+      configured: false,
+      approved: false,
+      role: "guest",
+      cmdrName: null,
+      discordHandle: null,
+      supabaseUrl: null,
+    },
+    lastGlobalSyncAt: null,
+  };
+}
+
+export async function setFrontierClientId(clientId: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("set_frontier_client_id", { clientId });
+  }
+}
+
+export async function linkFrontierCapi(): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("link_frontier_capi");
+  }
+}
+
+export async function unlinkFrontierCapi(): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("unlink_frontier_capi");
+  }
+}
+
+export async function refreshFrontierCarrier(manual: boolean): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("refresh_frontier_carrier", { manual });
+  }
+}
+
+export async function setYtecSupabaseConfig(
+  supabaseUrl: string,
+  anonKey: string
+): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("set_ytec_supabase_config", { supabaseUrl, anonKey });
+  }
+}
+
+export async function signInDiscordYtec(): Promise<YtecAuthStatus> {
+  if (isTauriRuntime()) {
+    return invoke<YtecAuthStatus>("sign_in_discord_ytec");
+  }
+  throw new Error("Discord OAuth requires the desktop Tauri runtime.");
+}
+
+export async function signOutYtec(): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("sign_out_ytec");
+  }
+}
+
+export async function syncGlobalState(): Promise<SyncSummary> {
+  if (isTauriRuntime()) {
+    return invoke<SyncSummary>("sync_global_state");
+  }
+  throw new Error("Global sync requires the desktop Tauri runtime.");
+}
+
+export async function getAiCoreStatus(): Promise<AiCoreStatus> {
+  if (isTauriRuntime()) {
+    return invoke<AiCoreStatus>("get_ai_core_status");
+  }
+  return {
+    enabled: false,
+    running: false,
+    starting: false,
+    boundEndpoint: null,
+    computeMode: "cpu",
+    binaryPresent: false,
+    modelPresent: false,
+    vaultPresent: false,
+    binaryVerified: false,
+    modelVerified: false,
+    lastError: null,
+    accountUserId: "local:default",
+    pinnedBinarySha256:
+      "623d1f00c4531e2bf5f23a54131297eb614f3c832444cf978b983caaf69c5f40",
+    pinnedModelSha256:
+      "ce3fd0c011112768ceca9e118429a39bfed2c68f8694f40512d95a57270fc6cf",
+  };
+}
+
+export async function setAiCoreEnabled(
+  enabled: boolean,
+  computeMode?: "cpu" | "vulkan"
+): Promise<AiCoreStatus> {
+  if (isTauriRuntime()) {
+    return invoke<AiCoreStatus>("set_ai_core_enabled", {
+      enabled,
+      computeMode: computeMode ?? null,
+    });
+  }
+  return getAiCoreStatus();
+}
+
+export async function startAiCoreVerified(
+  binarySha256: string,
+  modelSha256: string
+): Promise<AiCoreStatus> {
+  if (isTauriRuntime()) {
+    return invoke<AiCoreStatus>("start_ai_core_verified", {
+      binarySha256,
+      modelSha256,
+    });
+  }
+  throw new Error("AI Core sidecar requires the desktop Tauri runtime.");
+}
+
+export async function stopAiCore(): Promise<AiCoreStatus> {
+  if (isTauriRuntime()) {
+    return invoke<AiCoreStatus>("stop_ai_core");
+  }
+  return getAiCoreStatus();
+}
+
+export async function downloadAiCoreAsset(
+  url: string,
+  expectedSha256: string,
+  kind: "binary" | "model"
+): Promise<AiCoreStatus> {
+  if (isTauriRuntime()) {
+    return invoke<AiCoreStatus>("download_ai_core_asset", {
+      url,
+      expectedSha256,
+      kind,
+    });
+  }
+  throw new Error("AI Core downloads require the desktop Tauri runtime.");
+}
+
+export async function queryAiCore(
+  prompt: string,
+  systemContext: string
+): Promise<RelicQueryReply> {
+  if (isTauriRuntime()) {
+    return invoke<RelicQueryReply>("query_ai_core", {
+      prompt,
+      systemContext,
+    });
+  }
+  throw new Error("Local LLM sidecar requires the desktop Tauri runtime.");
+}
+
+export async function rateRelicTurn(
+  turnId: string,
+  rating: "good" | "off_voice" | "hallucination" | "bad",
+  note?: string,
+  idealReply?: string
+): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("rate_relic_turn", {
+      turnId,
+      rating,
+      note: note?.trim() ? note.trim() : null,
+      idealReply: idealReply?.trim() ? idealReply.trim() : null,
+    });
+  }
+}
+
+export async function getRelicTranscriptsPath(): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>("get_relic_transcripts_path");
+  }
+  return "%APPDATA%\\YTEC\\AI-Relic\\relic_core\\transcripts";
+}
+
+// --- Phase 8: Social Comms & Native Rust E2EE IPC ---
+
+const PREVIEW_COMMS_KEY = "relic.preview.comms.v1";
+const PREVIEW_VOICE_KEY = "relic.preview.voiceWingUrl";
+
+function loadPreviewComms(): CommsMessageDto[] {
+  try {
+    const raw = window.localStorage.getItem(PREVIEW_COMMS_KEY);
+    if (!raw) return [];
+    return JSON.parse(raw) as CommsMessageDto[];
+  } catch {
+    return [];
+  }
+}
+
+function savePreviewComms(all: CommsMessageDto[]): void {
+  try {
+    window.localStorage.setItem(PREVIEW_COMMS_KEY, JSON.stringify(all.slice(-200)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function getE2eeIdentity(): Promise<E2eeIdentityInfo> {
+  if (isTauriRuntime()) {
+    return invoke<E2eeIdentityInfo>("get_e2ee_identity");
+  }
+  return {
+    publicKeyB64: "PREVIEW-BROWSER-X25519-KEY-NOT-DESKTOP-KEYRING",
+    fingerprint: "A4F2-9C18-7E01-44B9",
+    storedInKeyring: false,
+  };
+}
+
+export async function rotateE2eeIdentity(): Promise<E2eeIdentityInfo> {
+  if (isTauriRuntime()) {
+    return invoke<E2eeIdentityInfo>("rotate_e2ee_identity");
+  }
+  return getE2eeIdentity();
+}
+
+export async function listCommsMessages(
+  roomId: string,
+  peerPubkeyB64?: string | null
+): Promise<CommsRoomBundle> {
+  if (isTauriRuntime()) {
+    return invoke<CommsRoomBundle>("list_comms_messages", {
+      roomId,
+      peerPubkeyB64: peerPubkeyB64 ?? null,
+    });
+  }
+  const all = loadPreviewComms().filter((m) => m.roomId === roomId);
+  const voiceWingUrl = window.localStorage.getItem(PREVIEW_VOICE_KEY) || null;
+  return {
+    messages: all,
+    safetyNumber: roomId.startsWith("dm:") ? "A4F2-9C18-7E01-44B9-D21A" : null,
+    voiceWingUrl,
+  };
+}
+
+export async function sendChannelMessage(
+  roomId: string,
+  roomKind: "channel" | "depot",
+  text: string,
+  attachment?: CommsAttachment | null
+): Promise<CommsMessageDto> {
+  if (isTauriRuntime()) {
+    return invoke<CommsMessageDto>("send_channel_message", {
+      roomId,
+      roomKind,
+      text,
+      attachment: attachment ?? null,
+    });
+  }
+  const msg: CommsMessageDto = {
+    id: `preview-${Date.now()}`,
+    roomId,
+    roomKind,
+    senderId: "local:default",
+    senderCmdr: "YTEC Pilot",
+    senderHandle: "ytec_pilot",
+    recipientId: null,
+    text,
+    encrypted: false,
+    decryptionFailed: false,
+    attachment: attachment ?? null,
+    createdAt: new Date().toISOString(),
+  };
+  savePreviewComms([...loadPreviewComms(), msg]);
+  return msg;
+}
+
+export async function sendEncryptedDm(
+  recipientUserId: string,
+  recipientPubkeyB64: string,
+  text: string,
+  attachment?: CommsAttachment | null
+): Promise<CommsMessageDto> {
+  if (isTauriRuntime()) {
+    return invoke<CommsMessageDto>("send_encrypted_dm", {
+      recipientUserId,
+      recipientPubkeyB64,
+      text,
+      attachment: attachment ?? null,
+    });
+  }
+  const ids = ["local:default", recipientUserId].sort();
+  const roomId = `dm:${ids[0]}__${ids[1]}`;
+  const msg: CommsMessageDto = {
+    id: `preview-dm-${Date.now()}`,
+    roomId,
+    roomKind: "dm",
+    senderId: "local:default",
+    senderCmdr: "YTEC Pilot",
+    senderHandle: "ytec_pilot",
+    recipientId: recipientUserId,
+    text,
+    encrypted: true,
+    decryptionFailed: false,
+    attachment: attachment ?? null,
+    createdAt: new Date().toISOString(),
+  };
+  savePreviewComms([...loadPreviewComms(), msg]);
+  return msg;
+}
+
+export async function deleteCommsMessage(id: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("delete_comms_message", { id });
+    return;
+  }
+  savePreviewComms(loadPreviewComms().filter((m) => m.id !== id));
+}
+
+export async function setVoiceWingUrl(
+  url: string | null
+): Promise<string | null> {
+  if (isTauriRuntime()) {
+    return invoke<string | null>("set_voice_wing_url", { url });
+  }
+  const clean = url?.trim() || null;
+  if (clean) window.localStorage.setItem(PREVIEW_VOICE_KEY, clean);
+  else window.localStorage.removeItem(PREVIEW_VOICE_KEY);
+  return clean;
+}
+
+// --- Phase 10A: Live Ship & Multi-Commander System Map Tracking ---
+
+export async function getLiveTelemetry(): Promise<LiveTelemetrySnapshot> {
+  if (isTauriRuntime()) {
+    return invoke<LiveTelemetrySnapshot>("get_live_telemetry");
+  }
+  const nowS = Date.now() / 1000;
+  return {
+    selfAnchor: {
+      userId: "local:default",
+      cmdrName: "YTEC Pilot",
+      handle: "ytec_pilot",
+      shipType: "Mandalay",
+      isSelf: true,
+      inHip88323: true,
+      mode: "supercruise_transit",
+      confidence: "estimated",
+      originBodyId: 1,
+      originStationName: null,
+      destBodyId: 23,
+      destName: "HIP 88323 B 3",
+      departedAtUtc: nowS - 42,
+      scoActive: false,
+      fuelBurnRateTps: 0.0008,
+      latLonAlt: null,
+      paceFactor: 1.0,
+      privacyMode: "live_telemetry",
+      updatedAt: new Date().toISOString(),
+    },
+    remoteAnchors: [],
+    privacyMode: "live_telemetry",
+    paceFactor: 1.0,
+  };
+}
+
+export async function setTelemetryPrivacy(
+  mode: TelemetryPrivacyMode
+): Promise<LiveTelemetrySnapshot> {
+  if (isTauriRuntime()) {
+    return invoke<LiveTelemetrySnapshot>("set_telemetry_privacy", { mode });
+  }
+  const snap = await getLiveTelemetry();
+  return { ...snap, privacyMode: mode };
+}
+
+export async function updateScPaceFactor(paceFactor: number): Promise<number> {
+  if (isTauriRuntime()) {
+    return invoke<number>("update_sc_pace_factor", { paceFactor });
+  }
+  return paceFactor;
+}
+
+export async function syncLivePresence(): Promise<LiveTelemetrySnapshot> {
+  if (isTauriRuntime()) {
+    return invoke<LiveTelemetrySnapshot>("sync_live_presence");
+  }
+  return getLiveTelemetry();
+}
+
+export async function subscribeTelemetryPushEvents(
+  onTelemetry: (snap: LiveTelemetrySnapshot) => void
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  const unlisten = await listen<LiveTelemetrySnapshot>(
+    "telemetry://updated",
+    (ev) => {
+      if (ev.payload) onTelemetry(ev.payload);
+    }
+  );
+  return () => unlisten();
+}
+
+export async function subscribeAiCoreStatusEvents(
+  onStatus: (status: AiCoreStatus) => void
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  const unlisten = await listen<AiCoreStatus>("ai-core://status", (ev) => {
+    if (ev.payload) onStatus(ev.payload);
+  });
+  return () => unlisten();
+}
+
+export async function subscribeJournalPushEvents(
+  onUpdate: () => void
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  const unlisteners: UnlistenFn[] = await Promise.all([
+    listen("journal://updated", () => onUpdate()),
+    listen("depot://updated", () => onUpdate()),
+    listen("carrier://updated", () => onUpdate()),
+    listen("sync://status", () => onUpdate()),
+  ]);
+  return () => {
+    for (const unlisten of unlisteners) unlisten();
+  };
+}
+
+/** Docked station + buyable commodities there (live Market.json matched by MarketID, or local cache). */
+export async function getDockedStationMarket(): Promise<DockedStationMarket> {
+  if (isTauriRuntime()) {
+    return invoke<DockedStationMarket>("get_docked_station_market");
+  }
+  return UNDOCKED_MARKET;
+}

@@ -1,0 +1,2216 @@
+import { useEffect, useMemo, useRef } from "react";
+import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import {
+  Box,
+  Flame,
+  GitCommitVertical,
+  Grid3x3,
+  Layers,
+  Maximize2,
+  Minimize2,
+  Navigation,
+  Tag,
+} from "lucide-react";
+import {
+  kelvinToRgb,
+  thermalRampRgb,
+} from "../../lib/orbital/blackbody";
+import {
+  orbitalSpeedMps,
+  propagateSystemAtEpoch,
+  sampleLocalOrbitMeters,
+  type Vec3,
+} from "../../lib/orbital/kepler";
+import {
+  evaluatePilotTrack,
+  projectPilotToCompressedScene,
+} from "../../lib/orbital/kinematics";
+import {
+  buildCompressedLayout,
+  floatingOriginFloat32,
+  propagateCompressedPositions,
+  sampleCompressedOrbit,
+} from "../../lib/orbital/projection";
+import type { SystemBody } from "../../lib/types";
+import {
+  useAppStore,
+  type CameraFocusPreset,
+} from "../../store/appStore";
+import { BodyInspector } from "./BodyInspector";
+import {
+  createAdaptiveGridMesh,
+  createStarGlowTexture,
+  disposeObjectTree,
+  getPlanetColorHex,
+  OrientationCubeIcon,
+  type CameraAnglePreset,
+} from "./sceneHelpers";
+import { TimeController } from "./TimeController";
+
+const TRUE_SCALE_METERS_PER_UNIT = 1e6; // 1 scene unit = 1,000 km (so C 4 a = 0.638 units, Star A = 1,589 units, 30k LS = 9,000,000 units)
+
+interface BodySceneHandle {
+  body: SystemBody;
+  group: THREE.Group;
+  carrierGroup: THREE.Group;
+  depotGroup: THREE.Group;
+  meshRadius: number;
+  hostExtent: number;
+  pickMesh: THREE.Mesh;
+  orbitLine: THREE.Line | null;
+  orbitMaterial: THREE.LineBasicMaterial | null;
+  stemLine: THREE.Line | null;
+  stemPositions: Float32Array | null;
+}
+
+export function Cartographic3DView() {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const labelsLayerRef = useRef<HTMLDivElement | null>(null);
+
+  const snapshot = useAppStore((s) => s.snapshot);
+  const selectedBodyId = useAppStore((s) => s.selectedBodyId);
+  const projectionMode = useAppStore((s) => s.projectionMode);
+  const cameraMode = useAppStore((s) => s.cameraMode);
+  const showDropStems = useAppStore((s) => s.showDropStems);
+  const showThermalVelocity = useAppStore((s) => s.showThermalVelocity);
+  const showLabels = useAppStore((s) => s.showLabels);
+  const showGrid = useAppStore((s) => s.showGrid);
+  const showPilots = useAppStore((s) => s.showPilots);
+  const followingOwnShip = useAppStore((s) => s.followingOwnShip);
+  const liveTelemetry = useAppStore((s) => s.liveTelemetry);
+  const gridOpacity = useAppStore((s) => s.gridOpacity);
+  const focusRequest = useAppStore((s) => s.focusRequest);
+  const activeLayer = useAppStore((s) => s.activeLayer);
+
+  const setSelectedBodyId = useAppStore((s) => s.setSelectedBodyId);
+  const setProjectionMode = useAppStore((s) => s.setProjectionMode);
+  const setCameraMode = useAppStore((s) => s.setCameraMode);
+  const setShowDropStems = useAppStore((s) => s.setShowDropStems);
+  const setShowThermalVelocity = useAppStore((s) => s.setShowThermalVelocity);
+  const setShowLabels = useAppStore((s) => s.setShowLabels);
+  const setShowGrid = useAppStore((s) => s.setShowGrid);
+  const setShowPilots = useAppStore((s) => s.setShowPilots);
+  const setFollowingOwnShip = useAppStore((s) => s.setFollowingOwnShip);
+  const setGridOpacity = useAppStore((s) => s.setGridOpacity);
+  const requestCameraFocus = useAppStore((s) => s.requestCameraFocus);
+
+  const bodies = snapshot?.bodies ?? [];
+  const bodiesTopologyKey = useMemo(
+    () => bodies.map((b) => b.bodyId).join(","),
+    [bodies]
+  );
+
+  const hipCarriers = useMemo(
+    () =>
+      (snapshot?.carriers ?? []).filter(
+        (c) =>
+          c.currentSystem?.toUpperCase() === "HIP 88323" &&
+          c.parkedBodyId !== null
+      ),
+    [snapshot?.carriers]
+  );
+  const carriersKey = useMemo(
+    () =>
+      hipCarriers
+        .map((c) => `${c.marketId}:${c.parkedBodyId}`)
+        .sort()
+        .join(","),
+    [hipCarriers]
+  );
+
+  const activeDepots = useMemo(
+    () =>
+      (snapshot?.depots ?? []).filter(
+        (d) => !d.complete && !d.failed && d.bodyId !== null
+      ),
+    [snapshot?.depots]
+  );
+  const depotsKey = useMemo(
+    () =>
+      activeDepots
+        .map((d) => `${d.marketId}:${d.bodyId}:${d.stationName}:${Math.round(d.progress * 100)}`)
+        .sort()
+        .join(","),
+    [activeDepots]
+  );
+
+  const compressedLayout = useMemo(
+    () => buildCompressedLayout(bodies),
+    // Only recompute orbital layout when structural body list changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [bodiesTopologyKey]
+  );
+
+  const bodiesRef = useRef(bodies);
+  bodiesRef.current = bodies;
+  const hipCarriersRef = useRef(hipCarriers);
+  hipCarriersRef.current = hipCarriers;
+  const activeDepotsRef = useRef(activeDepots);
+  activeDepotsRef.current = activeDepots;
+
+  // Precompute normalized log orbital velocity [0..1] per body for thermal overlay
+  const velocityNormMap = useMemo(() => {
+    const speeds = new Map<number, number>();
+    let minLog = Infinity;
+    let maxLog = -Infinity;
+    for (const b of bodies) {
+      const s = orbitalSpeedMps(b, b.epochUtc);
+      if (s && s > 0) {
+        const lv = Math.log10(s);
+        speeds.set(b.bodyId, lv);
+        if (lv < minLog) minLog = lv;
+        if (lv > maxLog) maxLog = lv;
+      }
+    }
+    const norm = new Map<number, number>();
+    const span = Math.max(0.001, maxLog - minLog);
+    for (const [id, lv] of speeds.entries()) {
+      norm.set(id, (lv - minLog) / span);
+    }
+    return norm;
+  }, [bodies]);
+
+  // Ref holding live camera/scene handles for focus jumps, camera mode swap, & carrier beacon sync without rebuilding WebGL
+  const runtimeRef = useRef<{
+    perspCam: THREE.PerspectiveCamera;
+    orthoCam: THREE.OrthographicCamera;
+    getActiveCamera: () => THREE.PerspectiveCamera | THREE.OrthographicCamera;
+    setCameraModeLive: (mode: "perspective" | "isometric") => void;
+    orientCamera: (angle: CameraAnglePreset) => void;
+    frameCameraAt: (
+      target: THREE.Vector3,
+      offsetDir: THREE.Vector3,
+      distance: number
+    ) => void;
+    controls: OrbitControls;
+    handles: Map<number, BodySceneHandle>;
+    isTrue: boolean;
+    trackedBodyId: number | null;
+    lastTrackedPos: THREE.Vector3 | null;
+    lastOwnShipPos: THREE.Vector3 | null;
+    resolveOwnShipFrame: (
+      posMap: Map<number, Vec3>
+    ) => { target: THREE.Vector3; distance: number; hostBodyId: number | null } | null;
+    computeDisplayPositions: (epoch: number) => Map<number, Vec3>;
+  } | null>(null);
+
+  // Update parked carrier beacons in-place whenever carrier locations change (zero camera reset!)
+  useEffect(() => {
+    const rt = runtimeRef.current;
+    if (!rt) return;
+    const activeCarriers = hipCarriersRef.current;
+
+    for (const handle of rt.handles.values()) {
+      disposeObjectTree(handle.carrierGroup);
+      handle.carrierGroup.clear();
+
+      const bodyCarriers = activeCarriers.filter(
+        (c) => c.parkedBodyId === handle.body.bodyId
+      );
+      if (bodyCarriers.length === 0) continue;
+
+      const orbitR = handle.hostExtent * (rt.isTrue ? 1.65 : 1.48);
+      const beaconSize = rt.isTrue
+        ? Math.max(0.18, handle.meshRadius * 0.14)
+        : Math.min(0.014, Math.max(0.008, handle.meshRadius * 0.2));
+
+      const parkPts: THREE.Vector3[] = [];
+      for (let seg = 0; seg <= 40; seg++) {
+        const ang = (seg / 40) * Math.PI * 2;
+        parkPts.push(
+          new THREE.Vector3(Math.cos(ang) * orbitR, 0, Math.sin(ang) * orbitR)
+        );
+      }
+      const parkRing = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(parkPts),
+        new THREE.LineBasicMaterial({
+          color: 0x3b9eff,
+          transparent: true,
+          opacity: 0.65,
+        })
+      );
+      handle.carrierGroup.add(parkRing);
+
+      bodyCarriers.forEach((_, idx) => {
+        const ang = (idx / bodyCarriers.length) * Math.PI * 2 + 0.65;
+        const carrierBeacon = new THREE.Mesh(
+          new THREE.OctahedronGeometry(beaconSize, 0),
+          new THREE.MeshBasicMaterial({ color: 0x6cc6ff })
+        );
+        carrierBeacon.position.set(
+          Math.cos(ang) * orbitR,
+          beaconSize * 0.5,
+          Math.sin(ang) * orbitR
+        );
+        handle.carrierGroup.add(carrierBeacon);
+      });
+    }
+  }, [carriersKey, bodiesTopologyKey, projectionMode]);
+
+  // Update active construction depot beacons in-place whenever depot telemetry changes (zero camera reset!)
+  useEffect(() => {
+    const rt = runtimeRef.current;
+    if (!rt) return;
+    const liveDepots = activeDepotsRef.current;
+
+    for (const handle of rt.handles.values()) {
+      disposeObjectTree(handle.depotGroup);
+      handle.depotGroup.clear();
+
+      const bodyDepots = liveDepots.filter(
+        (d) => d.bodyId === handle.body.bodyId
+      );
+      if (bodyDepots.length === 0) continue;
+
+      const orbitR = handle.hostExtent * (rt.isTrue ? 1.42 : 1.3);
+      const beaconSize = rt.isTrue
+        ? Math.max(0.16, handle.meshRadius * 0.13)
+        : Math.min(0.015, Math.max(0.0085, handle.meshRadius * 0.22));
+
+      const depotRingPts: THREE.Vector3[] = [];
+      for (let seg = 0; seg <= 40; seg++) {
+        const ang = (seg / 40) * Math.PI * 2;
+        depotRingPts.push(
+          new THREE.Vector3(Math.cos(ang) * orbitR, 0, Math.sin(ang) * orbitR)
+        );
+      }
+      handle.depotGroup.add(
+        new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints(depotRingPts),
+          new THREE.LineBasicMaterial({
+            color: 0xd99b38,
+            transparent: true,
+            opacity: 0.72,
+          })
+        )
+      );
+
+      bodyDepots.forEach((_, idx) => {
+        const ang = (idx / bodyDepots.length) * Math.PI * 2 + 2.3;
+        const depotBeacon = new THREE.Mesh(
+          new THREE.BoxGeometry(beaconSize, beaconSize, beaconSize),
+          new THREE.MeshBasicMaterial({ color: 0xf5b841 })
+        );
+        depotBeacon.rotation.set(Math.PI / 4, Math.PI / 4, 0);
+        depotBeacon.position.set(
+          Math.cos(ang) * orbitR,
+          beaconSize * 0.45,
+          Math.sin(ang) * orbitR
+        );
+        handle.depotGroup.add(depotBeacon);
+      });
+    }
+  }, [depotsKey, bodiesTopologyKey, projectionMode]);
+
+  // Seamless Perspective <-> Isometric (Orthographic) camera toggle without resetting view
+  useEffect(() => {
+    runtimeRef.current?.setCameraModeLive(cameraMode);
+  }, [cameraMode]);
+
+  // Handle focus preset requests cleanly
+  useEffect(() => {
+    const rt = runtimeRef.current;
+    if (!rt || bodies.length === 0) return;
+
+    const epoch = useAppStore.getState().epochUtcS;
+    const posMap = rt.computeDisplayPositions(epoch);
+
+    const focusOn = (
+      targetBodyId: number | null,
+      offsetDir: THREE.Vector3,
+      distance: number
+    ) => {
+      const raw =
+        targetBodyId !== null
+          ? posMap.get(targetBodyId) ?? { x: 0, y: 0, z: 0 }
+          : { x: 0, y: 0, z: 0 };
+      const target = new THREE.Vector3(raw.x, raw.y, raw.z);
+      rt.frameCameraAt(target, offsetDir, distance);
+      rt.trackedBodyId = targetBodyId;
+      rt.lastTrackedPos = target.clone();
+      rt.lastOwnShipPos = null;
+    };
+
+    const preset = focusRequest.preset;
+    const isTrue = projectionMode === "true_scale";
+
+    if (preset === "my_ship") {
+      const shipFrame = rt.resolveOwnShipFrame(posMap);
+      if (shipFrame) {
+        if (shipFrame.hostBodyId !== null) {
+          useAppStore.getState().setSelectedBodyId(shipFrame.hostBodyId);
+        }
+        // Re-evaluate after potential Floating Origin anchor update in 1:1 mode
+        const refreshedMap = rt.computeDisplayPositions(epoch);
+        const refreshedShip = rt.resolveOwnShipFrame(refreshedMap) ?? shipFrame;
+        rt.frameCameraAt(
+          refreshedShip.target,
+          new THREE.Vector3(0.58, 0.52, 0.78),
+          refreshedShip.distance
+        );
+        rt.trackedBodyId = null;
+        rt.lastTrackedPos = null;
+        rt.lastOwnShipPos = refreshedShip.target.clone();
+        if (!useAppStore.getState().showPilots) {
+          useAppStore.getState().setShowPilots(true);
+        }
+      }
+      return;
+    }
+
+    if (preset === "whole_system") {
+      const dist = isTrue
+        ? 9_500_000
+        : Math.max(26, compressedLayout.rootExtentVis * 1.65);
+      focusOn(null, new THREE.Vector3(0.55, 0.58, 0.8), dist);
+    } else if (preset === "star_a") {
+      const node = compressedLayout.nodes.get(1);
+      const dist = isTrue
+        ? 1_600_000
+        : Math.max(9, (node?.subtreeExtentVis ?? 10) * 1.9);
+      focusOn(1, new THREE.Vector3(0.5, 0.62, 0.78), dist);
+    } else if (preset === "cluster_bc") {
+      const node = compressedLayout.nodes.get(2);
+      const dist = isTrue
+        ? 1_800_000
+        : Math.max(12, (node?.subtreeExtentVis ?? 14) * 1.8);
+      focusOn(2, new THREE.Vector3(0.55, 0.58, 0.75), dist);
+    } else if (preset === "gas_giants") {
+      const node = compressedLayout.nodes.get(54);
+      const dist = isTrue
+        ? 18_000
+        : Math.max(3.5, (node?.subtreeExtentVis ?? 2.8) * 2.6);
+      focusOn(54, new THREE.Vector3(0.65, 0.42, 0.75), dist);
+    } else if (preset === "selected_body") {
+      const targetId = focusRequest.bodyId ?? useAppStore.getState().selectedBodyId ?? 1;
+      const targetBody = bodies.find((b) => b.bodyId === targetId);
+      const node = compressedLayout.nodes.get(targetId);
+      const trueRadiusUnits =
+        (targetBody?.radiusM ?? 2_000_000) / TRUE_SCALE_METERS_PER_UNIT;
+      const dist = isTrue
+        ? Math.max(4.5, trueRadiusUnits * 14)
+        : Math.max(1.2, (node?.subtreeExtentVis ?? 0.8) * 3.0);
+      focusOn(targetId, new THREE.Vector3(0.6, 0.45, 0.75), dist);
+    }
+  }, [focusRequest, bodies.length, compressedLayout, projectionMode]);
+
+  // Main Three.js Scene lifecycle (rebuilt ONLY when body topology or projectionMode changes — never on journal updates!)
+  useEffect(() => {
+    const container = containerRef.current;
+    const labelsLayer = labelsLayerRef.current;
+    const activeBodies = bodiesRef.current;
+    if (!container || !labelsLayer || activeBodies.length === 0) return;
+
+    const width = container.clientWidth || 800;
+    const height = container.clientHeight || 600;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x090a0d);
+
+    const isTrue = projectionMode === "true_scale";
+    const fovDeg = 46;
+    const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5));
+    const aspect = width / height;
+
+    const perspCam = new THREE.PerspectiveCamera(
+      fovDeg,
+      aspect,
+      isTrue ? 0.1 : 0.02,
+      isTrue ? 80_000_000 : 2_000_000
+    );
+
+    const initDist = isTrue
+      ? 9_500_000
+      : Math.max(32, compressedLayout.rootExtentVis * 1.48);
+    const orthoBaseHalfH = initDist * tanHalfFov;
+    const initOrthoStandOff = Math.max(initDist * 3.5, isTrue ? 120 : 20);
+    const orthoCam = new THREE.OrthographicCamera(
+      -orthoBaseHalfH * aspect,
+      orthoBaseHalfH * aspect,
+      orthoBaseHalfH,
+      -orthoBaseHalfH,
+      Math.max(0.05, initOrthoStandOff * 0.02),
+      initOrthoStandOff * 4.5
+    );
+
+    let activeCameraMode: "perspective" | "isometric" =
+      useAppStore.getState().cameraMode;
+    let activeCam: THREE.PerspectiveCamera | THREE.OrthographicCamera =
+      activeCameraMode === "isometric" ? orthoCam : perspCam;
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      logarithmicDepthBuffer: true,
+      powerPreference: "high-performance",
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(width, height);
+    container.innerHTML = "";
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(activeCam, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.minDistance = isTrue ? 1.2 : 0.18;
+    controls.maxDistance = isTrue ? 28_000_000 : 320;
+    controls.minZoom = 0.02;
+    controls.maxZoom = isTrue ? 800_000 : 500;
+
+    const getEffectiveViewDist = (): number => {
+      if (activeCameraMode === "isometric") {
+        const halfH = orthoCam.top / Math.max(1e-5, orthoCam.zoom);
+        return Math.max(0.2, halfH / tanHalfFov);
+      }
+      return Math.max(0.2, perspCam.position.distanceTo(controls.target));
+    };
+
+    const frameCameraAt = (
+      target: THREE.Vector3,
+      offsetDir: THREE.Vector3,
+      distance: number
+    ) => {
+      const dir = offsetDir.clone().normalize();
+      controls.target.copy(target);
+      perspCam.position.copy(target).addScaledVector(dir, distance);
+      const orthoStandOff = Math.max(distance * 3.5, isTrue ? 120 : 20);
+      orthoCam.position.copy(target).addScaledVector(dir, orthoStandOff);
+      orthoCam.near = Math.max(0.05, orthoStandOff * 0.02);
+      orthoCam.far = orthoStandOff * 4.5;
+      const desiredHalfH = Math.max(0.12, distance * tanHalfFov);
+      orthoCam.zoom = Math.max(
+        controls.minZoom,
+        Math.min(controls.maxZoom, orthoBaseHalfH / desiredHalfH)
+      );
+      orthoCam.updateProjectionMatrix();
+      controls.update();
+    };
+
+    const setCameraModeLive = (nextMode: "perspective" | "isometric") => {
+      if (nextMode === activeCameraMode) return;
+      const curTarget = controls.target.clone();
+      const curPos = activeCam.position.clone();
+      const lookDir = curPos.sub(curTarget);
+      if (lookDir.lengthSq() < 1e-6) {
+        lookDir.set(0.55, 0.58, 0.8);
+      }
+      const effDist = getEffectiveViewDist();
+      activeCameraMode = nextMode;
+      activeCam = nextMode === "isometric" ? orthoCam : perspCam;
+      controls.object = activeCam;
+      frameCameraAt(curTarget, lookDir, effDist);
+    };
+
+    const orientCamera = (angle: CameraAnglePreset) => {
+      const curTarget = controls.target.clone();
+      const effDist = getEffectiveViewDist();
+      // Keep tiny non-zero horizontal component on poles so OrbitControls lookAt never hits gimbal lock
+      let dir: THREE.Vector3;
+      switch (angle) {
+        case "top":
+          dir = new THREE.Vector3(0, 1, 0.002);
+          break;
+        case "bottom":
+          dir = new THREE.Vector3(0, -1, 0.002);
+          break;
+        case "front":
+          dir = new THREE.Vector3(0, 0.015, 1);
+          break;
+        case "side":
+          dir = new THREE.Vector3(1, 0.015, 0);
+          break;
+        case "angle":
+        default:
+          dir = new THREE.Vector3(0.48, 0.72, 0.56);
+          break;
+      }
+      frameCameraAt(curTarget, dir, effDist);
+    };
+
+    // Subtle ambient + directional containment lighting
+    scene.add(new THREE.AmbientLight(0x9fb0cc, 0.65));
+    const starALight = new THREE.PointLight(0xedf2fa, 2.2, 0, 0);
+    scene.add(starALight);
+    const starBLight = new THREE.PointLight(0xff7855, 1.3, 0, 0);
+    scene.add(starBLight);
+
+    // Zoom-adaptive circular-fade polar + cartesian cartographic grid
+    const adaptiveGrid = createAdaptiveGridMesh();
+    scene.add(adaptiveGrid.mesh);
+
+    // Subtle starfield dust backdrop (unit-shell scaled dynamically around camera target;
+    // sizeAttenuation: false guarantees crisp 2px stars in both Isometric and Perspective at 1:1 scale)
+    const starGeo = new THREE.BufferGeometry();
+    const starCount = 900;
+    const starPos = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const u = Math.random();
+      const v = Math.random();
+      const theta = u * 2 * Math.PI;
+      const phi = Math.acos(2 * v - 1);
+      const r = 0.78 + Math.random() * 0.42;
+      starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+      starPos[i * 3 + 1] = r * Math.cos(phi);
+      starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+    }
+    starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
+    const starField = new THREE.Points(
+      starGeo,
+      new THREE.PointsMaterial({
+        color: 0x7b879e,
+        size: 1.8,
+        sizeAttenuation: false,
+        transparent: true,
+        opacity: 0.48,
+        depthWrite: false,
+      })
+    );
+    starField.frustumCulled = false;
+    starField.renderOrder = -2;
+    scene.add(starField);
+
+    // Shared selection reticle (flat orbital diamond/ring)
+    const reticleGeo = new THREE.RingGeometry(1.38, 1.56, 32);
+    reticleGeo.rotateX(-Math.PI / 2);
+    const reticleMat = new THREE.MeshBasicMaterial({
+      color: 0x3b9eff,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+    });
+    const reticleMesh = new THREE.Mesh(reticleGeo, reticleMat);
+    scene.add(reticleMesh);
+
+    // Elite-style camera focus / pan cursor tied directly to OrbitControls target
+    const cameraCursorGroup = new THREE.Group();
+    const cursorRingGeo = new THREE.RingGeometry(0.88, 1.0, 48);
+    cursorRingGeo.rotateX(-Math.PI / 2);
+    const cursorRingMat = new THREE.MeshBasicMaterial({
+      color: 0x38d9f5,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.68,
+      depthWrite: false,
+    });
+    cameraCursorGroup.add(new THREE.Mesh(cursorRingGeo, cursorRingMat));
+    const cursorCrossPts = [
+      new THREE.Vector3(-0.24, 0, 0),
+      new THREE.Vector3(0.24, 0, 0),
+      new THREE.Vector3(0, 0, -0.24),
+      new THREE.Vector3(0, 0, 0.24),
+    ];
+    cameraCursorGroup.add(
+      new THREE.LineSegments(
+        new THREE.BufferGeometry().setFromPoints(cursorCrossPts),
+        new THREE.LineBasicMaterial({
+          color: 0x38d9f5,
+          transparent: true,
+          opacity: 0.4,
+        })
+      )
+    );
+    scene.add(cameraCursorGroup);
+
+    const sphereGeo = new THREE.SphereGeometry(1, 24, 18);
+    const baryGeo = new THREE.OctahedronGeometry(0.055, 0);
+    const pilotConeGeo = new THREE.ConeGeometry(0.42, 1.32, 4);
+    pilotConeGeo.rotateX(Math.PI / 2); // Point forward along +Z so lookAt aims nose along velocity
+    const pilotHaloGeo = new THREE.RingGeometry(0.95, 1.18, 32);
+    pilotHaloGeo.rotateX(-Math.PI / 2);
+
+    interface PilotSceneHandle {
+      chevron: THREE.Mesh;
+      halo: THREE.Mesh;
+      haloMat: THREE.MeshBasicMaterial;
+      corridorLine: THREE.Line;
+      corridorPositions: Float32Array;
+      labelEl: HTMLButtonElement;
+    }
+
+    const pilotGroup = new THREE.Group();
+    scene.add(pilotGroup);
+    const pilotHandles = new Map<string, PilotSceneHandle>();
+    const selfShipPickables: THREE.Object3D[] = [];
+    const pilotLookTarget = new THREE.Vector3();
+
+    const getOrCreatePilotHandle = (
+      userId: string,
+      isSelf: boolean
+    ): PilotSceneHandle => {
+      const existing = pilotHandles.get(userId);
+      if (existing) return existing;
+
+      const colorHex = isSelf ? 0x38d9f5 : 0x6cc6ff;
+      const chevron = new THREE.Mesh(
+        pilotConeGeo,
+        new THREE.MeshBasicMaterial({ color: colorHex })
+      );
+      chevron.userData.pilotIsSelf = isSelf;
+      const haloMat = new THREE.MeshBasicMaterial({
+        color: colorHex,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false,
+      });
+      const halo = new THREE.Mesh(pilotHaloGeo, haloMat);
+      halo.userData.pilotIsSelf = isSelf;
+      if (isSelf) {
+        selfShipPickables.push(chevron, halo);
+      }
+      const corridorPositions = new Float32Array(6);
+      const corridorGeo = new THREE.BufferGeometry();
+      corridorGeo.setAttribute(
+        "position",
+        new THREE.BufferAttribute(corridorPositions, 3)
+      );
+      const corridorLine = new THREE.Line(
+        corridorGeo,
+        new THREE.LineBasicMaterial({
+          color: colorHex,
+          transparent: true,
+          opacity: 0.65,
+        })
+      );
+      corridorLine.visible = false;
+      pilotGroup.add(chevron, halo, corridorLine);
+
+      const labelEl = document.createElement("button");
+      labelEl.type = "button";
+      labelEl.className =
+        "absolute top-0 left-0 px-1.5 py-0.5 text-[9px] font-mono-tabular tracking-wider pointer-events-auto cursor-pointer border whitespace-nowrap";
+      labelEl.style.transform = "translate3d(-9999px, -9999px, 0)";
+      labelEl.style.zIndex = "26";
+      labelsLayer.appendChild(labelEl);
+
+      const h: PilotSceneHandle = {
+        chevron,
+        halo,
+        haloMat,
+        corridorLine,
+        corridorPositions,
+        labelEl,
+      };
+      pilotHandles.set(userId, h);
+      return h;
+    };
+    const handles = new Map<number, BodySceneHandle>();
+    const pickables: THREE.Object3D[] = [];
+    const labelEls = new Map<number, HTMLButtonElement>();
+    labelsLayer.innerHTML = "";
+
+    for (const body of activeBodies) {
+      const layoutNode = compressedLayout.nodes.get(body.bodyId);
+      const group = new THREE.Group();
+      scene.add(group);
+
+      const meshRadius = isTrue
+        ? Math.max(0.5, (body.radiusM ?? 1_000_000) / TRUE_SCALE_METERS_PER_UNIT)
+        : layoutNode?.bodyRadiusVis ?? 0.06;
+
+      let pickMesh: THREE.Mesh;
+
+      if (body.bodyType === "Barycentre") {
+        const mat = new THREE.MeshBasicMaterial({
+          color: 0x62708a,
+          wireframe: true,
+          transparent: true,
+          opacity: 0.75,
+        });
+        pickMesh = new THREE.Mesh(baryGeo, mat);
+        if (isTrue) pickMesh.scale.setScalar(120);
+        group.add(pickMesh);
+      } else if (body.bodyType === "Star") {
+        const rgb = kelvinToRgb(body.surfaceTempK ?? 5800);
+        const col = new THREE.Color(rgb.r, rgb.g, rgb.b);
+        const mat = new THREE.MeshBasicMaterial({ color: col });
+        pickMesh = new THREE.Mesh(sphereGeo, mat);
+        pickMesh.scale.setScalar(meshRadius);
+        group.add(pickMesh);
+
+        // Volumetric blackbody halo sprite
+        const glowTex = createStarGlowTexture(rgb.r, rgb.g, rgb.b);
+        const sprite = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: glowTex,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            transparent: true,
+            opacity: 0.9,
+          })
+        );
+        sprite.scale.setScalar(meshRadius * 4.4);
+        group.add(sprite);
+      } else {
+        const mat = new THREE.MeshStandardMaterial({
+          color: getPlanetColorHex(body),
+          roughness: 0.78,
+          metalness: 0.14,
+          emissive: body.landable ? 0x102824 : 0x0b0e14,
+          emissiveIntensity: 0.45,
+        });
+        pickMesh = new THREE.Mesh(sphereGeo, mat);
+        pickMesh.scale.setScalar(meshRadius);
+        group.add(pickMesh);
+
+        // Landable equator accent ring
+        if (body.landable) {
+          const landRingGeo = new THREE.RingGeometry(
+            meshRadius * 1.18,
+            meshRadius * 1.26,
+            24
+          );
+          landRingGeo.rotateX(-Math.PI / 2);
+          const landRing = new THREE.Mesh(
+            landRingGeo,
+            new THREE.MeshBasicMaterial({
+              color: 0x4fb39a,
+              side: THREE.DoubleSide,
+              transparent: true,
+              opacity: 0.45,
+              depthWrite: false,
+            })
+          );
+          group.add(landRing);
+        }
+
+        // Planetary Rings (tilted by real axialTiltRad!)
+        if (body.rings.length > 0 && layoutNode) {
+          const ringGroup = new THREE.Group();
+          if (body.axialTiltRad !== null) {
+            ringGroup.rotation.z = body.axialTiltRad;
+          }
+          for (let rIdx = 0; rIdx < body.rings.length; rIdx++) {
+            const visRing = layoutNode.ringsVis[rIdx];
+            const innerR = isTrue
+              ? body.rings[rIdx].innerRadiusM / TRUE_SCALE_METERS_PER_UNIT
+              : visRing?.innerVis ?? meshRadius * 1.4;
+            const outerR = isTrue
+              ? body.rings[rIdx].outerRadiusM / TRUE_SCALE_METERS_PER_UNIT
+              : visRing?.outerVis ?? meshRadius * 2.2;
+            const rGeo = new THREE.RingGeometry(innerR, outerR, 48);
+            rGeo.rotateX(-Math.PI / 2);
+            const rMat = new THREE.MeshBasicMaterial({
+              color: rIdx === 1 ? 0x8cc8f0 : 0x9aa6bd,
+              side: THREE.DoubleSide,
+              transparent: true,
+              opacity: rIdx === 1 ? 0.34 : 0.28,
+              depthWrite: false,
+            });
+            ringGroup.add(new THREE.Mesh(rGeo, rMat));
+          }
+          group.add(ringGroup);
+        }
+      }
+
+      pickMesh.userData.bodyId = body.bodyId;
+      pickables.push(pickMesh);
+
+      // Dedicated carrier & construction depot groups populated dynamically without resetting the camera
+      const carrierGroup = new THREE.Group();
+      group.add(carrierGroup);
+      const depotGroup = new THREE.Group();
+      group.add(depotGroup);
+      const hostExtent = isTrue
+        ? meshRadius
+        : Math.max(meshRadius, layoutNode?.selfExtentVis ?? meshRadius);
+
+      // Orbital path ribbon (attached to scene, shifted to parent's live position each frame)
+      let orbitLine: THREE.Line | null = null;
+      let orbitMaterial: THREE.LineBasicMaterial | null = null;
+      const orbitPts = isTrue
+        ? sampleLocalOrbitMeters(body, 256).map((p) => ({
+            x: p.x / TRUE_SCALE_METERS_PER_UNIT,
+            y: p.y / TRUE_SCALE_METERS_PER_UNIT,
+            z: p.z / TRUE_SCALE_METERS_PER_UNIT,
+          }))
+        : sampleCompressedOrbit(body, compressedLayout, 96);
+
+      if (orbitPts.length > 1) {
+        const arr = new Float32Array(orbitPts.length * 3);
+        for (let i = 0; i < orbitPts.length; i++) {
+          arr[i * 3] = orbitPts[i].x;
+          arr[i * 3 + 1] = orbitPts[i].y;
+          arr[i * 3 + 2] = orbitPts[i].z;
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute("position", new THREE.BufferAttribute(arr, 3));
+        orbitMaterial = new THREE.LineBasicMaterial({
+          color:
+            body.bodyType === "Star" || body.bodyId === 2 ? 0x52607d : 0x333c52,
+          transparent: true,
+          opacity:
+            body.bodyId === 2
+              ? 0.58
+              : body.bodyType === "Barycentre"
+                ? 0.32
+                : 0.62,
+        });
+        orbitLine = new THREE.Line(geo, orbitMaterial);
+        scene.add(orbitLine);
+      }
+
+      // Vertical depth drop-stem from body down to parent's horizontal plane (Y = parent.y)
+      let stemLine: THREE.Line | null = null;
+      let stemPositions: Float32Array | null = null;
+      if (body.bodyType !== "Barycentre") {
+        stemPositions = new Float32Array(6);
+        const sGeo = new THREE.BufferGeometry();
+        sGeo.setAttribute(
+          "position",
+          new THREE.BufferAttribute(stemPositions, 3)
+        );
+        const sMat = new THREE.LineBasicMaterial({
+          color:
+            Math.abs((body.inclinationRad * 180) / Math.PI) > 10
+              ? 0xd93848
+              : 0x3a435a,
+          transparent: true,
+          opacity: 0.55,
+        });
+        stemLine = new THREE.Line(sGeo, sMat);
+        scene.add(stemLine);
+      }
+
+      handles.set(body.bodyId, {
+        body,
+        group,
+        carrierGroup,
+        depotGroup,
+        meshRadius,
+        hostExtent,
+        pickMesh,
+        orbitLine,
+        orbitMaterial,
+        stemLine,
+        stemPositions,
+      });
+
+      // Lightweight screen-projected HTML label (for stars, planets, and selected/notable moons)
+      if (body.bodyType !== "Barycentre") {
+        const el = document.createElement("button");
+        el.type = "button";
+        el.textContent = body.name.replace("HIP 88323 ", "");
+        el.className =
+          "absolute top-0 left-0 px-1.5 py-0.5 text-[9px] font-mono-tabular tracking-wider pointer-events-auto cursor-pointer border transition-colors whitespace-nowrap";
+        el.style.transform = "translate3d(-9999px, -9999px, 0)";
+        el.onclick = (ev) => {
+          ev.stopPropagation();
+          useAppStore.getState().setSelectedBodyId(body.bodyId);
+        };
+        el.ondblclick = (ev) => {
+          ev.stopPropagation();
+          useAppStore
+            .getState()
+            .requestCameraFocus("selected_body", body.bodyId);
+        };
+        labelsLayer.appendChild(el);
+        labelEls.set(body.bodyId, el);
+      }
+    }
+
+    // Floating Origin anchor for True 1:1 Scale with seamless camera rebasing on anchor switch
+    let currentAnchorId = useAppStore.getState().selectedBodyId ?? 1;
+    let lastAnchorWorldM: Vec3 | null = null;
+
+    const computeDisplayPositions = (epoch: number): Map<number, Vec3> => {
+      const liveBodies = bodiesRef.current;
+      if (!isTrue) {
+        return propagateCompressedPositions(liveBodies, compressedLayout, epoch);
+      }
+      const worldM = propagateSystemAtEpoch(liveBodies, epoch);
+      const nextAnchorId = useAppStore.getState().selectedBodyId ?? 1;
+      const anchorM =
+        worldM.get(nextAnchorId) ?? worldM.get(1) ?? { x: 0, y: 0, z: 0 };
+
+      // Rebase camera & target smoothly whenever the Floating Origin anchor switches bodies
+      if (lastAnchorWorldM && nextAnchorId !== currentAnchorId) {
+        const dx = (anchorM.x - lastAnchorWorldM.x) / TRUE_SCALE_METERS_PER_UNIT;
+        const dy = (anchorM.y - lastAnchorWorldM.y) / TRUE_SCALE_METERS_PER_UNIT;
+        const dz = (anchorM.z - lastAnchorWorldM.z) / TRUE_SCALE_METERS_PER_UNIT;
+        perspCam.position.set(
+          perspCam.position.x - dx,
+          perspCam.position.y - dy,
+          perspCam.position.z - dz
+        );
+        orthoCam.position.set(
+          orthoCam.position.x - dx,
+          orthoCam.position.y - dy,
+          orthoCam.position.z - dz
+        );
+        controls.target.set(
+          controls.target.x - dx,
+          controls.target.y - dy,
+          controls.target.z - dz
+        );
+      }
+      currentAnchorId = nextAnchorId;
+      lastAnchorWorldM = anchorM;
+
+      const out = new Map<number, Vec3>();
+      out.set(0, {
+        x: -anchorM.x / TRUE_SCALE_METERS_PER_UNIT,
+        y: -anchorM.y / TRUE_SCALE_METERS_PER_UNIT,
+        z: -anchorM.z / TRUE_SCALE_METERS_PER_UNIT,
+      });
+      for (const [id, posM] of worldM.entries()) {
+        const f32 = floatingOriginFloat32(
+          posM,
+          anchorM,
+          TRUE_SCALE_METERS_PER_UNIT
+        );
+        out.set(id, { x: f32[0], y: f32[1], z: f32[2] });
+      }
+      return out;
+    };
+
+    const resolveOwnShipFrame = (
+      posMap: Map<number, Vec3>
+    ): { target: THREE.Vector3; distance: number; hostBodyId: number | null } | null => {
+      const selfAnchor = useAppStore.getState().liveTelemetry?.selfAnchor;
+      if (!selfAnchor || !selfAnchor.inHip88323 || selfAnchor.mode === "offline") {
+        return null;
+      }
+      const realNowS = Date.now() / 1000;
+      const liveWorldM = propagateSystemAtEpoch(bodiesRef.current, realNowS);
+      const track = evaluatePilotTrack(
+        selfAnchor,
+        bodiesRef.current,
+        realNowS,
+        liveWorldM
+      );
+      if (!track) return null;
+
+      const hostBodyId =
+        selfAnchor.latLonAlt?.bodyId ?? selfAnchor.originBodyId ?? 1;
+
+      if (!isTrue) {
+        const proj = projectPilotToCompressedScene(
+          track,
+          posMap,
+          compressedLayout
+        );
+        const hostNode = compressedLayout.nodes.get(hostBodyId);
+        const corridorVisLen =
+          proj.corridorStartVis && proj.corridorEndVis
+            ? Math.hypot(
+                proj.corridorEndVis.x - proj.corridorStartVis.x,
+                proj.corridorEndVis.y - proj.corridorStartVis.y,
+                proj.corridorEndVis.z - proj.corridorStartVis.z
+              )
+            : 6.0;
+        const dist =
+          track.corridorProgress !== null
+            ? Math.max(4.5, Math.min(12.0, corridorVisLen * 0.55))
+            : Math.max(1.8, (hostNode?.selfExtentVis ?? 0.22) * 6.5);
+        return {
+          target: new THREE.Vector3(proj.posVis.x, proj.posVis.y, proj.posVis.z),
+          distance: dist,
+          hostBodyId,
+        };
+      }
+
+      const anchorId = useAppStore.getState().selectedBodyId ?? hostBodyId;
+      const trueAnchorM =
+        liveWorldM.get(anchorId) ??
+        liveWorldM.get(1) ?? { x: 0, y: 0, z: 0 };
+      const f32 = floatingOriginFloat32(
+        track.worldPosM,
+        trueAnchorM,
+        TRUE_SCALE_METERS_PER_UNIT
+      );
+      const hostBody = bodiesRef.current.find((b) => b.bodyId === hostBodyId);
+      const trueRadiusUnits =
+        (hostBody?.radiusM ?? 2_000_000) / TRUE_SCALE_METERS_PER_UNIT;
+      const dist =
+        track.corridorProgress !== null
+          ? Math.max(200, Math.min(2_500_000, Math.max(track.remainingLs ?? 500, 150) * 140))
+          : Math.max(8.0, trueRadiusUnits * 5.5);
+      return {
+        target: new THREE.Vector3(f32[0], f32[1], f32[2]),
+        distance: dist,
+        hostBodyId,
+      };
+    };
+
+    // Initial camera framing — honor pending focusRequest if mounted via cross-tab jump (e.g. Comms / Carriers / Relic)
+    const initFocus = useAppStore.getState().focusRequest;
+    const initEpoch = useAppStore.getState().epochUtcS;
+    let initTrackedId: number | null = null;
+    let initTrackedPos: THREE.Vector3 | null = null;
+    let initOwnShipPos: THREE.Vector3 | null = null;
+    if (initFocus.nonce > 0 && initFocus.preset === "my_ship") {
+      const initPositions = computeDisplayPositions(initEpoch);
+      const shipFrame = resolveOwnShipFrame(initPositions);
+      if (shipFrame) {
+        frameCameraAt(
+          shipFrame.target,
+          new THREE.Vector3(0.58, 0.52, 0.78),
+          shipFrame.distance
+        );
+        initOwnShipPos = shipFrame.target.clone();
+      } else {
+        frameCameraAt(
+          new THREE.Vector3(0, 0, 0),
+          new THREE.Vector3(0.48, 0.72, 0.56),
+          initDist
+        );
+      }
+    } else if (initFocus.nonce > 0 && initFocus.preset === "selected_body") {
+      const targetId =
+        initFocus.bodyId ?? useAppStore.getState().selectedBodyId ?? 1;
+      const initPositions = computeDisplayPositions(initEpoch);
+      const raw = initPositions.get(targetId) ?? { x: 0, y: 0, z: 0 };
+      const target = new THREE.Vector3(raw.x, raw.y, raw.z);
+      const targetBody = activeBodies.find((b) => b.bodyId === targetId);
+      const node = compressedLayout.nodes.get(targetId);
+      const trueRadiusUnits =
+        (targetBody?.radiusM ?? 2_000_000) / TRUE_SCALE_METERS_PER_UNIT;
+      const focusDist = isTrue
+        ? Math.max(4.5, trueRadiusUnits * 14)
+        : Math.max(1.2, (node?.subtreeExtentVis ?? 0.8) * 3.0);
+      frameCameraAt(target, new THREE.Vector3(0.6, 0.45, 0.75), focusDist);
+      initTrackedId = targetId;
+      initTrackedPos = target.clone();
+    } else {
+      frameCameraAt(
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(0.48, 0.72, 0.56),
+        initDist
+      );
+    }
+
+    runtimeRef.current = {
+      perspCam,
+      orthoCam,
+      getActiveCamera: () => activeCam,
+      setCameraModeLive,
+      orientCamera,
+      frameCameraAt,
+      controls,
+      handles,
+      isTrue,
+      trackedBodyId: initTrackedId,
+      lastTrackedPos: initTrackedPos,
+      lastOwnShipPos: initOwnShipPos,
+      resolveOwnShipFrame,
+      computeDisplayPositions,
+    };
+
+    // Populate initial parked carrier beacons immediately on scene mount
+    for (const handle of handles.values()) {
+      const bodyCarriers = hipCarriersRef.current.filter(
+        (c) => c.parkedBodyId === handle.body.bodyId
+      );
+      if (bodyCarriers.length === 0) continue;
+      const orbitR = handle.hostExtent * (isTrue ? 1.65 : 1.48);
+      const beaconSize = isTrue
+        ? Math.max(0.18, handle.meshRadius * 0.14)
+        : Math.min(0.014, Math.max(0.008, handle.meshRadius * 0.2));
+      const parkPts: THREE.Vector3[] = [];
+      for (let seg = 0; seg <= 40; seg++) {
+        const ang = (seg / 40) * Math.PI * 2;
+        parkPts.push(new THREE.Vector3(Math.cos(ang) * orbitR, 0, Math.sin(ang) * orbitR));
+      }
+      handle.carrierGroup.add(
+        new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints(parkPts),
+          new THREE.LineBasicMaterial({ color: 0x3b9eff, transparent: true, opacity: 0.65 })
+        )
+      );
+      bodyCarriers.forEach((_, idx) => {
+        const ang = (idx / bodyCarriers.length) * Math.PI * 2 + 0.65;
+        const carrierBeacon = new THREE.Mesh(
+          new THREE.OctahedronGeometry(beaconSize, 0),
+          new THREE.MeshBasicMaterial({ color: 0x6cc6ff })
+        );
+        carrierBeacon.position.set(
+          Math.cos(ang) * orbitR,
+          beaconSize * 0.5,
+          Math.sin(ang) * orbitR
+        );
+        handle.carrierGroup.add(carrierBeacon);
+      });
+    }
+
+    // Populate initial active construction depot beacons immediately on scene mount
+    for (const handle of handles.values()) {
+      const bodyDepots = activeDepotsRef.current.filter(
+        (d) => d.bodyId === handle.body.bodyId
+      );
+      if (bodyDepots.length === 0) continue;
+      const orbitR = handle.hostExtent * (isTrue ? 1.42 : 1.3);
+      const beaconSize = isTrue
+        ? Math.max(0.16, handle.meshRadius * 0.13)
+        : Math.min(0.015, Math.max(0.0085, handle.meshRadius * 0.22));
+      const depotRingPts: THREE.Vector3[] = [];
+      for (let seg = 0; seg <= 40; seg++) {
+        const ang = (seg / 40) * Math.PI * 2;
+        depotRingPts.push(
+          new THREE.Vector3(Math.cos(ang) * orbitR, 0, Math.sin(ang) * orbitR)
+        );
+      }
+      handle.depotGroup.add(
+        new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints(depotRingPts),
+          new THREE.LineBasicMaterial({
+            color: 0xd99b38,
+            transparent: true,
+            opacity: 0.72,
+          })
+        )
+      );
+      bodyDepots.forEach((_, idx) => {
+        const ang = (idx / bodyDepots.length) * Math.PI * 2 + 2.3;
+        const depotBeacon = new THREE.Mesh(
+          new THREE.BoxGeometry(beaconSize, beaconSize, beaconSize),
+          new THREE.MeshBasicMaterial({ color: 0xf5b841 })
+        );
+        depotBeacon.rotation.set(Math.PI / 4, Math.PI / 4, 0);
+        depotBeacon.position.set(
+          Math.cos(ang) * orbitR,
+          beaconSize * 0.45,
+          Math.sin(ang) * orbitR
+        );
+        handle.depotGroup.add(depotBeacon);
+      });
+    }
+
+    // Raycasting for 3D click selection & double-click focus
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let pointerDownPos = { x: 0, y: 0 };
+
+    const pickBodyAtEvent = (ev: MouseEvent): number | null => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, activeCam);
+      const hits = raycaster.intersectObjects(pickables, false);
+      if (hits.length > 0 && typeof hits[0].object.userData.bodyId === "number") {
+        return hits[0].object.userData.bodyId;
+      }
+      return null;
+    };
+
+    const pickSelfShipAtEvent = (ev: MouseEvent): boolean => {
+      if (selfShipPickables.length === 0 || !useAppStore.getState().showPilots) {
+        return false;
+      }
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, activeCam);
+      const hits = raycaster.intersectObjects(selfShipPickables, false);
+      return hits.some((h) => h.object.visible && h.object.userData.pilotIsSelf);
+    };
+
+    const onPointerDown = (ev: PointerEvent) => {
+      pointerDownPos = { x: ev.clientX, y: ev.clientY };
+    };
+    const onClick = (ev: MouseEvent) => {
+      const moved = Math.hypot(
+        ev.clientX - pointerDownPos.x,
+        ev.clientY - pointerDownPos.y
+      );
+      if (moved > 5) return;
+      if (pickSelfShipAtEvent(ev)) {
+        useAppStore.getState().requestCameraFocus("my_ship");
+        return;
+      }
+      const hitId = pickBodyAtEvent(ev);
+      if (hitId !== null) {
+        useAppStore.getState().setSelectedBodyId(hitId);
+      }
+    };
+    const onDblClick = (ev: MouseEvent) => {
+      if (pickSelfShipAtEvent(ev)) {
+        useAppStore.getState().requestCameraFocus("my_ship");
+        return;
+      }
+      const hitId = pickBodyAtEvent(ev);
+      if (hitId !== null) {
+        useAppStore.getState().requestCameraFocus("selected_body", hitId);
+      }
+    };
+
+    renderer.domElement.addEventListener("pointerdown", onPointerDown);
+    renderer.domElement.addEventListener("click", onClick);
+    renderer.domElement.addEventListener("dblclick", onDblClick);
+
+    // Keyboard camera flight controls (WASD horizontal, Q/E vertical, Shift boost)
+    const keysDown = new Set<string>();
+    const isTypingTarget = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target.isContentEditable
+      );
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (isTypingTarget(ev.target)) return;
+      const code = ev.code;
+      if (
+        code === "KeyW" ||
+        code === "KeyA" ||
+        code === "KeyS" ||
+        code === "KeyD" ||
+        code === "KeyQ" ||
+        code === "KeyE" ||
+        code === "ShiftLeft" ||
+        code === "ShiftRight"
+      ) {
+        keysDown.add(code);
+      }
+    };
+    const onKeyUp = (ev: KeyboardEvent) => {
+      keysDown.delete(ev.code);
+    };
+    const onWindowBlur = () => keysDown.clear();
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onWindowBlur);
+
+    const resizeObserver = new ResizeObserver(() => {
+      if (!container) return;
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      if (w <= 0 || h <= 0) return;
+      const nextAspect = w / h;
+      perspCam.aspect = nextAspect;
+      perspCam.updateProjectionMatrix();
+      orthoCam.left = -orthoBaseHalfH * nextAspect;
+      orthoCam.right = orthoBaseHalfH * nextAspect;
+      orthoCam.top = orthoBaseHalfH;
+      orthoCam.bottom = -orthoBaseHalfH;
+      orthoCam.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    });
+    resizeObserver.observe(container);
+
+    // 60 FPS Animation & 4D Epoch Propagation Loop
+    let rafId = 0;
+    let lastTimeMs = performance.now();
+    const projVec = new THREE.Vector3();
+    const camForward = new THREE.Vector3();
+    const camRight = new THREE.Vector3();
+    const moveVec = new THREE.Vector3();
+    const upAxis = new THREE.Vector3(0, 1, 0);
+
+    const animate = (nowMs: number) => {
+      rafId = requestAnimationFrame(animate);
+      const dtSec = Math.min(0.1, (nowMs - lastTimeMs) / 1000);
+      lastTimeMs = nowMs;
+
+      const state = useAppStore.getState();
+      state.advanceEpoch(dtSec);
+      const epoch = useAppStore.getState().epochUtcS;
+
+      const posMap = computeDisplayPositions(epoch);
+      const accentHex = state.activeLayer === "global" ? 0x3b9eff : 0xd93848;
+      reticleMat.color.setHex(accentHex);
+
+      // Update star light sources
+      const pStarA = posMap.get(1);
+      if (pStarA) starALight.position.set(pStarA.x, pStarA.y, pStarA.z);
+      const pStarB = posMap.get(3);
+      if (pStarB) starBLight.position.set(pStarB.x, pStarB.y, pStarB.z);
+
+      // Update all body positions, parent-attached orbit paths, and depth drop-stems
+      for (const handle of handles.values()) {
+        const b = handle.body;
+        const pos = posMap.get(b.bodyId);
+        const parentPos = posMap.get(b.parentId) ?? { x: 0, y: 0, z: 0 };
+        if (!pos) continue;
+
+        handle.group.position.set(pos.x, pos.y, pos.z);
+
+        if (handle.orbitLine && handle.orbitMaterial) {
+          handle.orbitLine.position.set(parentPos.x, parentPos.y, parentPos.z);
+          if (state.showThermalVelocity) {
+            const vNorm = velocityNormMap.get(b.bodyId) ?? 0.3;
+            const c = thermalRampRgb(vNorm);
+            handle.orbitMaterial.color.setRGB(c.r, c.g, c.b);
+            handle.orbitMaterial.opacity = 0.78;
+          } else if (state.selectedBodyId === b.bodyId) {
+            handle.orbitMaterial.color.setHex(accentHex);
+            handle.orbitMaterial.opacity = 0.92;
+          } else {
+            handle.orbitMaterial.color.setHex(
+              b.bodyType === "Star" || b.bodyId === 2 ? 0x52607d : 0x30384c
+            );
+            handle.orbitMaterial.opacity =
+              b.bodyId === 2
+                ? 0.56
+                : b.bodyType === "Barycentre"
+                  ? 0.3
+                  : 0.55;
+          }
+        }
+
+        if (handle.stemLine && handle.stemPositions) {
+          const dy = Math.abs(pos.y - parentPos.y);
+          handle.stemLine.visible = state.showDropStems && dy > 0.04;
+          if (handle.stemLine.visible) {
+            handle.stemPositions[0] = pos.x;
+            handle.stemPositions[1] = pos.y;
+            handle.stemPositions[2] = pos.z;
+            handle.stemPositions[3] = pos.x;
+            handle.stemPositions[4] = parentPos.y;
+            handle.stemPositions[5] = pos.z;
+            handle.stemLine.geometry.attributes.position.needsUpdate = true;
+          }
+        }
+      }
+
+      // WASD + Q/E camera flight (distance-adaptive speed, Shift boost)
+      const rt = runtimeRef.current;
+      if (keysDown.size > 0) {
+        const fwd = (keysDown.has("KeyW") ? 1 : 0) - (keysDown.has("KeyS") ? 1 : 0);
+        const strafe = (keysDown.has("KeyD") ? 1 : 0) - (keysDown.has("KeyA") ? 1 : 0);
+        const vert = (keysDown.has("KeyE") ? 1 : 0) - (keysDown.has("KeyQ") ? 1 : 0);
+
+        if (fwd !== 0 || strafe !== 0 || vert !== 0) {
+          activeCam.getWorldDirection(camForward);
+          camForward.y = 0;
+          if (camForward.lengthSq() < 1e-6) {
+            camForward.set(0, 0, -1);
+          } else {
+            camForward.normalize();
+          }
+          camRight.crossVectors(camForward, upAxis).normalize();
+
+          moveVec
+            .set(0, 0, 0)
+            .addScaledVector(camForward, fwd)
+            .addScaledVector(camRight, strafe)
+            .addScaledVector(upAxis, vert);
+          if (moveVec.lengthSq() > 0) {
+            moveVec.normalize();
+            const distNow = Math.max(0.5, getEffectiveViewDist());
+            const boost =
+              keysDown.has("ShiftLeft") || keysDown.has("ShiftRight") ? 2.6 : 1.0;
+            const step = distNow * 0.78 * boost * dtSec;
+            perspCam.position.addScaledVector(moveVec, step);
+            orthoCam.position.addScaledVector(moveVec, step);
+            controls.target.addScaledVector(moveVec, step);
+            if (rt) {
+              rt.trackedBodyId = null;
+              rt.lastTrackedPos = null;
+              rt.lastOwnShipPos = null;
+            }
+            if (useAppStore.getState().followingOwnShip) {
+              useAppStore.getState().setFollowingOwnShip(false);
+            }
+          }
+        }
+      }
+
+      // Smoothly follow tracked body if active
+      if (rt && rt.trackedBodyId !== null) {
+        const pTrack = posMap.get(rt.trackedBodyId);
+        if (pTrack) {
+          const cur = new THREE.Vector3(pTrack.x, pTrack.y, pTrack.z);
+          if (rt.lastTrackedPos) {
+            const delta = cur.clone().sub(rt.lastTrackedPos);
+            perspCam.position.add(delta);
+            orthoCam.position.add(delta);
+            controls.target.add(delta);
+          }
+          rt.lastTrackedPos = cur;
+        }
+      }
+
+      // Update zoom-adaptive cartographic coordinate grid, ortho depth frustum, & starfield shell
+      const camDist = getEffectiveViewDist();
+
+      // Keep OrthographicCamera standoff and near/far tightly scaled to camDist so 24-bit linear
+      // depth precision stays sharp from 1 km moon closeups up to 30,000 LS system overviews.
+      if (activeCameraMode === "isometric") {
+        const desiredStandOff = Math.max(camDist * 3.5, isTrue ? 120 : 20);
+        const curOffset = camForward.copy(orthoCam.position).sub(controls.target);
+        const curLen = curOffset.length();
+        if (curLen > 1e-6 && Math.abs(curLen - desiredStandOff) / desiredStandOff > 0.05) {
+          curOffset.multiplyScalar(desiredStandOff / curLen);
+          orthoCam.position.copy(controls.target).add(curOffset);
+        }
+        const desiredNear = Math.max(0.05, desiredStandOff * 0.02);
+        const desiredFar = desiredStandOff * 4.5;
+        if (
+          Math.abs(orthoCam.near - desiredNear) / Math.max(desiredNear, 1e-5) > 0.05 ||
+          Math.abs(orthoCam.far - desiredFar) / Math.max(desiredFar, 1e-5) > 0.05
+        ) {
+          orthoCam.near = desiredNear;
+          orthoCam.far = desiredFar;
+          orthoCam.updateProjectionMatrix();
+        }
+      }
+
+      // Keep backdrop starfield shell safely inside camera far plane at all zoom scales
+      starField.position.copy(controls.target);
+      starField.scale.setScalar(Math.max(12, camDist * 2.1));
+
+      cameraCursorGroup.position.copy(controls.target);
+      cameraCursorGroup.scale.setScalar(Math.max(0.06, camDist * 0.02));
+      adaptiveGrid.mesh.visible = state.showGrid && state.gridOpacity > 0.005;
+      if (adaptiveGrid.mesh.visible) {
+        const anchorPos =
+          state.followingOwnShip && rt?.lastOwnShipPos
+            ? rt.lastOwnShipPos
+            : rt && rt.trackedBodyId !== null
+              ? posMap.get(rt.trackedBodyId) ?? { x: 0, y: 0, z: 0 }
+              : { x: 0, y: 0, z: 0 };
+        const fadeRadius = Math.max(2.0, camDist * 2.1);
+        const logScale = Math.log10(Math.max(1e-3, camDist * 0.14));
+        const floorLog = Math.floor(logScale);
+        const minorStep = Math.pow(10, floorLog);
+        const majorStep = minorStep * 10;
+
+        // Compute grid phase mod majorStep in f64 so shader coordinates stay O(fadeRadius)
+        const dx = controls.target.x - anchorPos.x;
+        const dz = controls.target.z - anchorPos.z;
+        const phaseX = ((dx % majorStep) + majorStep) % majorStep;
+        const phaseZ = ((dz % majorStep) + majorStep) % majorStep;
+
+        adaptiveGrid.mesh.position.set(controls.target.x, anchorPos.y, controls.target.z);
+        adaptiveGrid.mesh.scale.set(fadeRadius, 1, fadeRadius);
+        adaptiveGrid.uniforms.uMinorStep.value = minorStep;
+        adaptiveGrid.uniforms.uMajorStep.value = majorStep;
+        adaptiveGrid.uniforms.uBlend.value = logScale - floorLog;
+        adaptiveGrid.uniforms.uFadeRadius.value = fadeRadius;
+        adaptiveGrid.uniforms.uOpacity.value = state.gridOpacity;
+        adaptiveGrid.uniforms.uPhaseXZ.value.set(phaseX, phaseZ);
+        adaptiveGrid.uniforms.uOriginOffsetXZ.value.set(
+          anchorPos.x - controls.target.x,
+          anchorPos.z - controls.target.z
+        );
+      }
+
+      // Update selection reticle
+      const selId = state.selectedBodyId;
+      const selPos = selId !== null ? posMap.get(selId) : undefined;
+      if (selId !== null && selPos) {
+        reticleMesh.visible = true;
+        reticleMesh.position.set(selPos.x, selPos.y, selPos.z);
+        const layoutNode = compressedLayout.nodes.get(selId);
+        const selBody = bodies.find((b) => b.bodyId === selId);
+        const trueR = (selBody?.radiusM ?? 2_000_000) / TRUE_SCALE_METERS_PER_UNIT;
+        const rBase = isTrue
+          ? Math.max(trueR * 1.35, camDist * 0.012)
+          : Math.max(0.08, layoutNode?.selfExtentVis ?? 0.1);
+        reticleMesh.scale.setScalar(rBase);
+        reticleMesh.rotation.y += dtSec * 0.6;
+      } else {
+        reticleMesh.visible = false;
+      }
+
+      // Update live ship & multi-commander kinematic tracks (Phase 10A)
+      const viewW = container.clientWidth;
+      const viewH = container.clientHeight;
+      const liveTel = state.liveTelemetry;
+      const activeAnchors =
+        state.showPilots && liveTel
+          ? [
+              ...(liveTel.selfAnchor ? [liveTel.selfAnchor] : []),
+              ...liveTel.remoteAnchors,
+            ].filter((a) => a.inHip88323 && a.mode !== "offline")
+          : [];
+
+      const seenPilotIds = new Set<string>();
+      if (activeAnchors.length > 0) {
+        const realNowS = Date.now() / 1000;
+        const liveWorldM = propagateSystemAtEpoch(bodiesRef.current, realNowS);
+        const trueAnchorM = isTrue
+          ? liveWorldM.get(state.selectedBodyId ?? 1) ??
+            liveWorldM.get(1) ?? { x: 0, y: 0, z: 0 }
+          : null;
+        const pulse = 0.72 + 0.28 * Math.sin(nowMs * 0.006);
+
+        for (const anchor of activeAnchors) {
+          const track = evaluatePilotTrack(
+            anchor,
+            bodiesRef.current,
+            realNowS,
+            liveWorldM
+          );
+          if (!track) continue;
+          seenPilotIds.add(anchor.userId);
+          const ph = getOrCreatePilotHandle(anchor.userId, anchor.isSelf);
+
+          let px = 0;
+          let py = 0;
+          let pz = 0;
+          let fx = track.forwardDir.x;
+          let fy = track.forwardDir.y;
+          let fz = track.forwardDir.z;
+          let cStart: Vec3 | null = null;
+          let cEnd: Vec3 | null = null;
+
+          if (!isTrue) {
+            const proj = projectPilotToCompressedScene(
+              track,
+              posMap,
+              compressedLayout
+            );
+            px = proj.posVis.x;
+            py = proj.posVis.y;
+            pz = proj.posVis.z;
+            fx = proj.forwardVis.x;
+            fy = proj.forwardVis.y;
+            fz = proj.forwardVis.z;
+            cStart = proj.corridorStartVis;
+            cEnd = proj.corridorEndVis;
+          } else if (trueAnchorM) {
+            const f32 = floatingOriginFloat32(
+              track.worldPosM,
+              trueAnchorM,
+              TRUE_SCALE_METERS_PER_UNIT
+            );
+            px = f32[0];
+            py = f32[1];
+            pz = f32[2];
+            if (track.corridorOriginM && track.corridorDestM) {
+              const s32 = floatingOriginFloat32(
+                track.corridorOriginM,
+                trueAnchorM,
+                TRUE_SCALE_METERS_PER_UNIT
+              );
+              const e32 = floatingOriginFloat32(
+                track.corridorDestM,
+                trueAnchorM,
+                TRUE_SCALE_METERS_PER_UNIT
+              );
+              cStart = { x: s32[0], y: s32[1], z: s32[2] };
+              cEnd = { x: e32[0], y: e32[1], z: e32[2] };
+            }
+          }
+
+          // Sleek view-mode-aware ship chevron scaling (stays ~0.9% of viewport height across 4D & 1:1)
+          const shipScale = isTrue
+            ? Math.max(0.18, camDist * 0.0095)
+            : Math.min(0.42, Math.max(0.032, camDist * 0.0085));
+          ph.chevron.visible = true;
+          ph.chevron.position.set(px, py, pz);
+          ph.chevron.scale.setScalar(shipScale);
+          pilotLookTarget.set(px + fx, py + fy, pz + fz);
+          ph.chevron.lookAt(pilotLookTarget);
+
+          // Smoothly ride along with own ship when Follow mode is active (while still permitting free orbit/zoom)
+          if (anchor.isSelf && rt) {
+            if (state.followingOwnShip) {
+              const curShipVec = new THREE.Vector3(px, py, pz);
+              if (rt.lastOwnShipPos) {
+                const delta = curShipVec.clone().sub(rt.lastOwnShipPos);
+                perspCam.position.add(delta);
+                orthoCam.position.add(delta);
+                controls.target.add(delta);
+              }
+              rt.lastOwnShipPos = curShipVec;
+            } else if (rt.lastOwnShipPos) {
+              rt.lastOwnShipPos = null;
+            }
+          }
+
+          ph.halo.visible = true;
+          ph.halo.position.set(px, py, pz);
+          const haloMult =
+            anchor.confidence === "exact"
+              ? 1.15
+              : anchor.confidence === "estimated"
+                ? 1.45 + 0.35 * pulse
+                : 2.2 + 0.65 * pulse;
+          ph.halo.scale.setScalar(shipScale * haloMult);
+          ph.haloMat.opacity =
+            anchor.confidence === "exact" ? 0.72 : 0.28 + 0.32 * pulse;
+
+          if (cStart && cEnd) {
+            ph.corridorLine.visible = true;
+            ph.corridorPositions[0] = cStart.x;
+            ph.corridorPositions[1] = cStart.y;
+            ph.corridorPositions[2] = cStart.z;
+            ph.corridorPositions[3] = cEnd.x;
+            ph.corridorPositions[4] = cEnd.y;
+            ph.corridorPositions[5] = cEnd.z;
+            ph.corridorLine.geometry.attributes.position.needsUpdate = true;
+          } else {
+            ph.corridorLine.visible = false;
+          }
+
+          // Project pilot ship tag into HUD layer
+          projVec.set(px, py, pz).project(activeCam);
+          if (projVec.z >= -1 && projVec.z <= 1) {
+            const sx = (projVec.x * 0.5 + 0.5) * viewW;
+            const sy = (-projVec.y * 0.5 + 0.5) * viewH;
+            if (sx >= -80 && sx <= viewW + 80 && sy >= -24 && sy <= viewH + 24) {
+              const who = anchor.isSelf
+                ? "▲ YOU"
+                : `▲ ${anchor.handle ? `@${anchor.handle}` : anchor.cmdrName}`;
+              const labelTxt = `${who} · ${track.statusLabel}`;
+              if (ph.labelEl.textContent !== labelTxt) {
+                ph.labelEl.textContent = labelTxt;
+              }
+              ph.labelEl.style.display = "block";
+              ph.labelEl.style.transform = `translate3d(${Math.round(sx + 10)}px, ${Math.round(sy - 22)}px, 0)`;
+              ph.labelEl.style.backgroundColor = anchor.isSelf
+                ? "rgba(10, 26, 34, 0.9)"
+                : "rgba(14, 20, 34, 0.88)";
+              ph.labelEl.style.borderColor =
+                anchor.confidence === "exact"
+                  ? "#4FB39A"
+                  : anchor.scoActive
+                    ? "#F04E5E"
+                    : "#38D9F5";
+              ph.labelEl.style.color = anchor.isSelf ? "#EDF2FA" : "#6CC6FF";
+              const focusBody =
+                anchor.latLonAlt?.bodyId ??
+                anchor.destBodyId ??
+                anchor.originBodyId ??
+                1;
+              ph.labelEl.onclick = (ev) => {
+                ev.stopPropagation();
+                if (anchor.isSelf) {
+                  useAppStore.getState().requestCameraFocus("my_ship");
+                } else {
+                  useAppStore
+                    .getState()
+                    .requestCameraFocus("selected_body", focusBody);
+                }
+              };
+            } else {
+              ph.labelEl.style.display = "none";
+            }
+          } else {
+            ph.labelEl.style.display = "none";
+          }
+        }
+      }
+
+      for (const [uid, ph] of pilotHandles.entries()) {
+        if (!seenPilotIds.has(uid)) {
+          ph.chevron.visible = false;
+          ph.halo.visible = false;
+          ph.corridorLine.visible = false;
+          ph.labelEl.style.display = "none";
+        }
+      }
+
+      controls.update();
+      renderer.render(scene, activeCam);
+
+      // Project screen-space HUD labels cleanly with priority-based collision culling
+
+      if (!state.showLabels) {
+        for (const el of labelEls.values()) {
+          el.style.display = "none";
+        }
+      } else {
+        type LabelCandidate = {
+          el: HTMLButtonElement;
+          sx: number;
+          sy: number;
+          estW: number;
+          priority: number;
+          isSel: boolean;
+          isStar: boolean;
+          depotsCount: number;
+          carriersCount: number;
+        };
+
+        const candidates: LabelCandidate[] = [];
+
+        for (const [id, el] of labelEls.entries()) {
+          const handle = handles.get(id);
+          const pos = posMap.get(id);
+          if (!handle || !pos) {
+            el.style.display = "none";
+            continue;
+          }
+
+          const isSel = id === state.selectedBodyId;
+          const isStar = handle.body.bodyType === "Star";
+          const bodyDepots = activeDepotsRef.current.filter(
+            (d) => d.bodyId === id
+          );
+          const bodyCarriers = hipCarriersRef.current.filter(
+            (c) => c.parkedBodyId === id
+          );
+          const hasActivity = bodyDepots.length > 0 || bodyCarriers.length > 0;
+          const parentHandle = handles.get(handle.body.parentId);
+          const isStarBarycentreChild =
+            handle.body.bodyType === "Planet" &&
+            parentHandle?.body.bodyType === "Barycentre" &&
+            (parentHandle.body.parentType === "Star" ||
+              parentHandle.body.parentId === 2);
+          const isMajor =
+            isStar ||
+            isSel ||
+            hasActivity ||
+            handle.body.parentType === "Star" ||
+            isStarBarycentreChild ||
+            handle.body.bodyId === 46 ||
+            handle.body.bodyId === 54;
+
+          const showThis = isMajor || camDist < (isTrue ? 200_000 : 18);
+          if (!showThis) {
+            el.style.display = "none";
+            continue;
+          }
+
+          projVec.set(pos.x, pos.y, pos.z).project(activeCam);
+          if (projVec.z > 1 || projVec.z < -1) {
+            el.style.display = "none";
+            continue;
+          }
+          const sx = (projVec.x * 0.5 + 0.5) * viewW;
+          const sy = (-projVec.y * 0.5 + 0.5) * viewH;
+          if (sx < -40 || sx > viewW + 40 || sy < -20 || sy > viewH + 20) {
+            el.style.display = "none";
+            continue;
+          }
+
+          const shortName = handle.body.name.replace("HIP 88323 ", "");
+          const depotSuffix =
+            bodyDepots.length > 0 ? ` · ⚒${bodyDepots.length}` : "";
+          const carrierSuffix =
+            bodyCarriers.length > 0 ? ` · ⬦${bodyCarriers.length}` : "";
+          const nextLabel = `${shortName}${depotSuffix}${carrierSuffix}`;
+          if (el.textContent !== nextLabel) {
+            el.textContent = nextLabel;
+          }
+
+          const priority = isSel
+            ? 100
+            : isStar
+              ? 80
+              : bodyDepots.length > 0
+                ? 70
+                : bodyCarriers.length > 0
+                  ? 60
+                  : isMajor
+                    ? 40
+                    : 10;
+
+          candidates.push({
+            el,
+            sx,
+            sy,
+            estW: Math.max(32, nextLabel.length * 6.5 + 16),
+            priority,
+            isSel,
+            isStar,
+            depotsCount: bodyDepots.length,
+            carriersCount: bodyCarriers.length,
+          });
+        }
+
+        candidates.sort((a, b) => b.priority - a.priority);
+        const placed: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+        const labelH = 19;
+        const pad = 4;
+
+        for (const c of candidates) {
+          const x1 = c.sx + 8 - pad;
+          const y1 = c.sy - 10 - pad;
+          const x2 = x1 + c.estW + pad * 2;
+          const y2 = y1 + labelH + pad * 2;
+
+          let overlaps = false;
+          if (!c.isSel) {
+            for (const box of placed) {
+              if (x1 < box.x2 && x2 > box.x1 && y1 < box.y2 && y2 > box.y1) {
+                overlaps = true;
+                break;
+              }
+            }
+          }
+
+          if (overlaps) {
+            c.el.style.display = "none";
+            continue;
+          }
+
+          placed.push({ x1, y1, x2, y2 });
+          c.el.style.display = "block";
+          c.el.style.transform = `translate3d(${Math.round(c.sx + 8)}px, ${Math.round(c.sy - 10)}px, 0)`;
+
+          if (c.isSel) {
+            c.el.style.backgroundColor =
+              state.activeLayer === "global"
+                ? "rgba(59, 158, 255, 0.22)"
+                : "rgba(217, 56, 72, 0.22)";
+            c.el.style.borderColor =
+              state.activeLayer === "global" ? "#3B9EFF" : "#D93848";
+            c.el.style.color = "#EDF2FA";
+            c.el.style.zIndex = "20";
+          } else {
+            c.el.style.backgroundColor = "rgba(16, 18, 24, 0.78)";
+            c.el.style.borderColor =
+              c.depotsCount > 0
+                ? "rgba(217, 155, 56, 0.65)"
+                : c.carriersCount > 0
+                  ? "rgba(59, 158, 255, 0.55)"
+                  : c.isStar
+                    ? "#32394B"
+                    : "rgba(36, 41, 54, 0.7)";
+            c.el.style.color =
+              c.depotsCount > 0
+                ? "#F5C97B"
+                : c.isStar
+                  ? "#E6E8EE"
+                  : "#8B93A7";
+            c.el.style.zIndex = c.isStar || c.depotsCount > 0 ? "12" : "5";
+          }
+        }
+      }
+    };
+
+    rafId = requestAnimationFrame(animate);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      resizeObserver.disconnect();
+      renderer.domElement.removeEventListener("pointerdown", onPointerDown);
+      renderer.domElement.removeEventListener("click", onClick);
+      renderer.domElement.removeEventListener("dblclick", onDblClick);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onWindowBlur);
+      disposeObjectTree(scene);
+      sphereGeo.dispose();
+      baryGeo.dispose();
+      pilotConeGeo.dispose();
+      pilotHaloGeo.dispose();
+      reticleGeo.dispose();
+      controls.dispose();
+      renderer.dispose();
+      runtimeRef.current = null;
+    };
+    // Key strictly on structural body topology & projectionMode so live journal updates never reset the camera
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bodiesTopologyKey, compressedLayout, projectionMode, velocityNormMap]);
+
+  const focusPresets: Array<{ id: CameraFocusPreset; label: string }> = [
+    { id: "whole_system", label: "Whole System" },
+    { id: "star_a", label: "Star A" },
+    { id: "cluster_bc", label: "Cluster BC" },
+    { id: "gas_giants", label: "BC 1 / BC 2" },
+  ];
+
+  const activePresetAccent =
+    activeLayer === "global"
+      ? "border-[#3B9EFF]/60 text-[#6CC6FF] bg-[#3B9EFF]/15"
+      : "border-[#D93848]/60 text-[#F04E5E] bg-[#D93848]/15";
+
+  return (
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+        {/* 3D WebGL2 Viewport + Overlay HUD */}
+        <div className="relative flex-1 min-w-0 min-h-0 bg-[#090A0D] overflow-hidden">
+          <div ref={containerRef} className="w-full h-full" />
+          <div
+            ref={labelsLayerRef}
+            className="pointer-events-none absolute inset-0 overflow-hidden"
+          />
+
+          {/* Unified Collision-Free Top Overlay Bar */}
+          <div className="pointer-events-none absolute top-3 inset-x-3 flex flex-wrap items-center justify-between gap-2 z-30">
+            {/* Left: Camera Focus & Quick Body Jump */}
+            <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 min-w-0">
+              <div className="flex items-center border border-[#242936] bg-[#101218]/90 backdrop-blur-xs">
+                {focusPresets.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => requestCameraFocus(p.id)}
+                    className={`px-2 py-1.5 text-[10px] font-mono-tabular uppercase tracking-wider whitespace-nowrap transition-colors cursor-pointer ${
+                      focusRequest.preset === p.id
+                        ? activePresetAccent
+                        : "text-[#8B93A7] hover:text-[#E6E8EE]"
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+
+              <select
+                aria-label="Jump to body"
+                value={selectedBodyId ?? ""}
+                onChange={(e) => {
+                  const id = Number(e.target.value);
+                  setSelectedBodyId(id);
+                  requestCameraFocus("selected_body", id);
+                }}
+                className="max-w-[148px] truncate bg-[#101218]/90 border border-[#242936] text-[10px] font-mono-tabular text-[#E6E8EE] px-2 py-1.5 focus:outline-none focus:border-[#3B9EFF]"
+              >
+                {bodies.map((b) => (
+                  <option key={b.bodyId} value={b.bodyId}>
+                    {b.name.replace("HIP 88323 ", "")} ({b.bodyType})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Right: Compact Icon Toolbar (Scale, Camera Mode, & Visual Layers) */}
+            <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+            {/* Scale Mode: Compressed 4D vs 1:1 Floating Origin */}
+            <div className="flex items-center border border-[#242936] bg-[#101218]/90 backdrop-blur-xs">
+              <button
+                type="button"
+                onClick={() => setProjectionMode("compressed")}
+                title="Compressed 4D Orrery (zero-clipping hierarchical scale)"
+                className={`px-2 py-1.5 text-[10px] font-mono-tabular uppercase cursor-pointer flex items-center gap-1 ${
+                  projectionMode === "compressed"
+                    ? "bg-[#3B9EFF]/20 text-[#6CC6FF]"
+                    : "text-[#8B93A7] hover:text-[#E6E8EE]"
+                }`}
+              >
+                <Minimize2 className="w-3.5 h-3.5" />
+                <span>4D</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setProjectionMode("true_scale")}
+                title="True 1:1 Physical Distance Scale (f64 Floating Origin)"
+                className={`px-2 py-1.5 border-l border-[#242936] text-[10px] font-mono-tabular uppercase cursor-pointer flex items-center gap-1 ${
+                  projectionMode === "true_scale"
+                    ? "bg-[#D93848]/20 text-[#F04E5E]"
+                    : "text-[#8B93A7] hover:text-[#E6E8EE]"
+                }`}
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span>1:1</span>
+              </button>
+            </div>
+
+            {/* Camera Projection: Isometric (Orthographic) vs Perspective */}
+            <div className="flex items-center border border-[#242936] bg-[#101218]/90 backdrop-blur-xs">
+              <button
+                type="button"
+                aria-label="Isometric camera"
+                onClick={() => setCameraMode("isometric")}
+                title="Isometric (Orthographic) Orrery Camera — parallel grid lines"
+                className={`p-1.5 cursor-pointer ${
+                  cameraMode === "isometric"
+                    ? "bg-[#3B9EFF]/20 text-[#6CC6FF]"
+                    : "text-[#8B93A7] hover:text-[#E6E8EE]"
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Perspective camera"
+                onClick={() => setCameraMode("perspective")}
+                title="Perspective 3D Camera — depth foreshortening"
+                className={`p-1.5 border-l border-[#242936] cursor-pointer ${
+                  cameraMode === "perspective"
+                    ? "bg-[#3B9EFF]/20 text-[#6CC6FF]"
+                    : "text-[#8B93A7] hover:text-[#E6E8EE]"
+                }`}
+              >
+                <Box className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* Camera Orientation Presets: Top, Bottom, Front (+Z), Side (+X), 3/4 Angle */}
+            <div className="flex items-center border border-[#242936] bg-[#101218]/90 backdrop-blur-xs">
+              {(
+                [
+                  { id: "top", label: "Top-Down View (+Y above ecliptic)" },
+                  { id: "bottom", label: "Bottom-Up View (-Y below ecliptic)" },
+                  { id: "front", label: "Front Ecliptic Profile (+Z edge-on)" },
+                  { id: "side", label: "Side Ecliptic Profile (+X edge-on)" },
+                  { id: "angle", label: "Default 3/4 Angled View" },
+                ] as Array<{ id: CameraAnglePreset; label: string }>
+              ).map((preset, idx) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  aria-label={preset.label}
+                  title={preset.label}
+                  onClick={() => runtimeRef.current?.orientCamera(preset.id)}
+                  className={`p-1.5 cursor-pointer text-[#8B93A7] hover:text-[#6CC6FF] hover:bg-[#3B9EFF]/15 transition-colors ${
+                    idx > 0 ? "border-l border-[#242936]" : ""
+                  }`}
+                >
+                  <OrientationCubeIcon face={preset.id} />
+                </button>
+              ))}
+            </div>
+
+            {/* Visual Layer Icon Strip */}
+            <div className="flex items-center border border-[#242936] bg-[#101218]/90 backdrop-blur-xs">
+              <button
+                type="button"
+                aria-label="Toggle depth stems"
+                onClick={() => setShowDropStems(!showDropStems)}
+                title="Inclination Depth Stems"
+                className={`p-1.5 cursor-pointer ${
+                  showDropStems
+                    ? "bg-[#D93848]/15 text-[#F04E5E]"
+                    : "text-[#5A6275] hover:text-[#E6E8EE]"
+                }`}
+              >
+                <GitCommitVertical className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Toggle thermal velocity overlay"
+                onClick={() => setShowThermalVelocity(!showThermalVelocity)}
+                title="Orbital Velocity Thermal Spectrum"
+                className={`p-1.5 border-l border-[#242936] cursor-pointer ${
+                  showThermalVelocity
+                    ? "bg-[#3B9EFF]/15 text-[#6CC6FF]"
+                    : "text-[#5A6275] hover:text-[#E6E8EE]"
+                }`}
+              >
+                <Flame className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Toggle body labels"
+                onClick={() => setShowLabels(!showLabels)}
+                title="Body HUD Labels"
+                className={`p-1.5 border-l border-[#242936] cursor-pointer ${
+                  showLabels
+                    ? "bg-[#161922] text-[#E6E8EE]"
+                    : "text-[#5A6275] hover:text-[#E6E8EE]"
+                }`}
+              >
+                <Tag className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Toggle live ships"
+                onClick={() => setShowPilots(!showPilots)}
+                title="Live Commander Ship Tracking"
+                className={`p-1.5 border-l border-[#242936] cursor-pointer ${
+                  showPilots
+                    ? "bg-[#38D9F5]/15 text-[#38D9F5]"
+                    : "text-[#5A6275] hover:text-[#E6E8EE]"
+                }`}
+              >
+                <Navigation className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Toggle coordinate grid"
+                onClick={() => setShowGrid(!showGrid)}
+                title="Coordinate Grid"
+                className={`p-1.5 border-l border-[#242936] cursor-pointer ${
+                  showGrid
+                    ? "bg-[#161922] text-[#E6E8EE]"
+                    : "text-[#5A6275] hover:text-[#E6E8EE]"
+                }`}
+              >
+                <Grid3x3 className="w-3.5 h-3.5" />
+              </button>
+              {showGrid && (
+                <div
+                  className="flex items-center gap-1 px-2 border-l border-[#242936]"
+                  title="Grid opacity"
+                >
+                  <input
+                    type="range"
+                    aria-label="Grid opacity"
+                    min={0.05}
+                    max={1}
+                    step={0.05}
+                    value={gridOpacity}
+                    onChange={(e) => setGridOpacity(Number(e.target.value))}
+                    className="w-12 h-1 accent-[#3B9EFF] cursor-pointer"
+                  />
+                  <span className="text-[9px] font-mono-tabular text-[#8B93A7] w-6 text-right">
+                    {Math.round(gridOpacity * 100)}%
+                  </span>
+                </div>
+              )}
+            </div>
+            </div>
+          </div>
+
+          {/* Bottom-Left Controls Hint & Scale Mode Telemetry */}
+          <div className="pointer-events-none hidden xl:block absolute bottom-3 left-3 px-2.5 py-1.5 bg-[#101218]/85 border border-[#242936] text-[10px] font-mono-tabular text-[#8B93A7] z-20">
+            {projectionMode === "compressed"
+              ? `COMPRESSED 4D · ${cameraMode.toUpperCase()} · WASD / Q-E FLY · DRAG ORBIT · SCROLL ZOOM · DBL-CLICK FOCUS`
+              : `1:1 FLOATING ORIGIN · ${cameraMode.toUpperCase()} · WASD / Q-E FLY · CLICK BODY TO RE-ANCHOR`}
+          </div>
+
+          {/* Bottom-Right Live Commander Flight Telemetry Pill */}
+          {liveTelemetry?.selfAnchor?.inHip88323 && (
+            <div className="absolute bottom-3 right-3 px-2.5 py-1.5 bg-[#101218]/92 border border-[#38D9F5]/45 text-[10px] font-mono-tabular flex items-center gap-2 z-20">
+              <Navigation className="w-3.5 h-3.5 text-[#38D9F5] shrink-0" />
+              <span
+                className={`px-1 text-[9px] uppercase border ${
+                  liveTelemetry.selfAnchor.confidence === "exact"
+                    ? "border-[#4FB39A]/50 bg-[#4FB39A]/15 text-[#4FB39A]"
+                    : liveTelemetry.selfAnchor.confidence === "estimated"
+                      ? "border-[#38D9F5]/50 bg-[#38D9F5]/15 text-[#38D9F5]"
+                      : "border-[#8B93A7]/40 text-[#8B93A7]"
+                }`}
+              >
+                {liveTelemetry.selfAnchor.confidence === "exact"
+                  ? "EXACT"
+                  : liveTelemetry.selfAnchor.confidence === "estimated"
+                    ? "EST"
+                    : "SECTOR"}
+              </span>
+              {liveTelemetry.selfAnchor.scoActive && (
+                <span className="px-1 text-[9px] uppercase border border-[#F04E5E]/60 bg-[#D93848]/20 text-[#FF8A95]">
+                  SCO
+                </span>
+              )}
+              <span className="text-[#EDF2FA] max-w-[220px] truncate">
+                {liveTelemetry.selfAnchor.mode === "supercruise_transit" &&
+                liveTelemetry.selfAnchor.destName
+                  ? `SC → ${liveTelemetry.selfAnchor.destName.replace(/^HIP 88323\s*/i, "")}`
+                  : liveTelemetry.selfAnchor.latLonAlt
+                    ? `${liveTelemetry.selfAnchor.mode === "glide" ? "GLIDE" : "ORBITAL"} · ${liveTelemetry.selfAnchor.latLonAlt.bodyName.replace(/^HIP 88323\s*/i, "")}`
+                    : liveTelemetry.selfAnchor.mode === "docked"
+                      ? `DOCKED · ${liveTelemetry.selfAnchor.originStationName ?? "Station"}`
+                      : liveTelemetry.selfAnchor.mode.toUpperCase()}
+              </span>
+              {liveTelemetry.remoteAnchors.length > 0 && (
+                <span className="text-[#6CC6FF]">
+                  +{liveTelemetry.remoteAnchors.length} YTEC
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  if (followingOwnShip) {
+                    setFollowingOwnShip(false);
+                  } else {
+                    requestCameraFocus("my_ship");
+                  }
+                }}
+                title={
+                  followingOwnShip
+                    ? "Camera locked to your ship (click to unlock, or fly away with WASD)"
+                    : "Focus and smoothly follow your ship as it moves"
+                }
+                className={`px-1.5 py-0.5 border text-[9px] uppercase cursor-pointer transition-colors ${
+                  followingOwnShip
+                    ? "border-[#4FB39A] bg-[#4FB39A]/20 text-[#4FB39A]"
+                    : "border-[#38D9F5]/50 bg-[#38D9F5]/10 text-[#38D9F5] hover:bg-[#38D9F5]/20"
+                }`}
+              >
+                {followingOwnShip ? "Following" : "Follow"}
+              </button>
+            </div>
+          )}
+        </div>
+
+        <BodyInspector />
+      </div>
+
+      {/* 4D Time Scrubber */}
+      <TimeController />
+    </div>
+  );
+}

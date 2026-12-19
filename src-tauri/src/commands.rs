@@ -1,0 +1,1355 @@
+use crate::ai_core::{self, AiCoreStatus, RelicQueryReply};
+use crate::auth::{
+    discord_ytec::{self, YtecAuthStatus},
+    frontier_capi::{self, FrontierAuthStatus},
+};
+use crate::crypto::e2ee::{self, E2eeIdentityInfo};
+use crate::db::{
+    self, CommsMessageRecord, ConstructionPlanItem, HaulerClaimItem, SystemSnapshot, UserProfile,
+    UserProfilePatch,
+};
+use crate::journal::{
+    self,
+    models::JournalStatus,
+    status::{read_status_json_file, LiveTelemetrySnapshot},
+};
+use crate::sourcing::{
+    market_query::{self, CommoditySourceResult},
+    system_assets::{self, PublicAssetsSyncSummary},
+};
+use crate::sync::ytec_client::{self, SyncSummary};
+use crate::AppState;
+use chrono::Utc;
+use serde::Serialize;
+use serde_json::Value;
+use tauri::{AppHandle, Emitter, State};
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthStatusBundle {
+    pub frontier: FrontierAuthStatus,
+    pub ytec: YtecAuthStatus,
+    pub last_global_sync_at: Option<String>,
+}
+
+#[tauri::command]
+pub fn get_system_snapshot(
+    state: State<'_, AppState>,
+    layer: Option<String>,
+) -> Result<SystemSnapshot, String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    db::load_system_snapshot(&conn, layer)
+}
+
+#[tauri::command]
+pub fn get_active_profile(state: State<'_, AppState>) -> Result<UserProfile, String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    let pilot = db::load_pilot_state(&conn)?;
+    let session = discord_ytec::load_session();
+    db::resolve_active_profile(&conn, session.as_ref(), &pilot)
+}
+
+#[tauri::command]
+pub async fn update_user_profile(
+    state: State<'_, AppState>,
+    patch: UserProfilePatch,
+) -> Result<UserProfile, String> {
+    let session = discord_ytec::load_session();
+    let updated = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        db::update_user_profile(&conn, session.as_ref(), patch)?
+    };
+    if let Some(ref s) = session {
+        let _ = discord_ytec::push_user_profile_to_supabase(s, &updated).await;
+    }
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn set_active_layer(state: State<'_, AppState>, layer: String) -> Result<String, String> {
+    if layer != "local" && layer != "global" {
+        return Err("Invalid layer: expected 'local' or 'global'".to_string());
+    }
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    db::set_setting_str(&conn, "active_layer", &layer)?;
+    Ok(layer)
+}
+
+#[tauri::command]
+pub fn set_local_only_mode(state: State<'_, AppState>, enabled: bool) -> Result<bool, String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    db::set_setting_bool(&conn, "local_only_mode", enabled)?;
+    Ok(enabled)
+}
+
+#[tauri::command]
+pub fn get_journal_status(state: State<'_, AppState>) -> Result<JournalStatus, String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    let rt = state
+        .journal
+        .lock()
+        .map_err(|_| "Journal state lock poisoned".to_string())?;
+    Ok(journal::build_status(&conn, &rt))
+}
+
+#[tauri::command]
+pub fn import_local_journals(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    full_reset: Option<bool>,
+) -> Result<JournalStatus, String> {
+    let report = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        if full_reset.unwrap_or(false) {
+            db::reset_journal_replay_state(&conn)?;
+        }
+        let dir = journal::resolve_journal_dir(&conn);
+        journal::parser::ingest_directory(&conn, &dir)?
+    };
+
+    if report.journal_changed || report.lines_processed > 0 {
+        if let Ok(mut rt) = state.journal.lock() {
+            rt.last_event_at = Some(Utc::now().to_rfc3339());
+            rt.last_error = None;
+        }
+        journal::emit_ingest_events(&app, &report);
+    }
+
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    let rt = state
+        .journal
+        .lock()
+        .map_err(|_| "Journal state lock poisoned".to_string())?;
+    Ok(journal::build_status(&conn, &rt))
+}
+
+#[tauri::command]
+pub fn set_journal_path(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<JournalStatus, String> {
+    {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        db::set_setting_str(&conn, "ed_journal_path", path.trim())?;
+        db::reset_journal_replay_state(&conn)?;
+    }
+
+    journal::start_watcher(app);
+
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    let rt = state
+        .journal
+        .lock()
+        .map_err(|_| "Journal state lock poisoned".to_string())?;
+    Ok(journal::build_status(&conn, &rt))
+}
+
+/// Live docked-station state plus buyable commodities at that station (Market.json matched
+/// by MarketID, falling back to the locally cached snapshot for that station).
+#[tauri::command]
+pub fn get_docked_station_market(
+    state: State<'_, AppState>,
+) -> Result<crate::journal::docked_market::DockedStationMarket, String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    let dir = journal::resolve_journal_dir(&conn);
+    crate::journal::docked_market::resolve_docked_station_market(&conn, &dir)
+}
+
+// --- Phase 4: Construction Planner & Read-Only Sourcing ---
+
+#[tauri::command]
+pub fn get_trailblazers_catalog() -> Result<Value, String> {
+    let raw = db::load_trailblazers_catalog_json();
+    serde_json::from_str(&raw).map_err(|e| format!("parse trailblazers catalog: {e}"))
+}
+
+#[tauri::command]
+pub async fn upsert_plan_item(
+    state: State<'_, AppState>,
+    mut item: ConstructionPlanItem,
+) -> Result<ConstructionPlanItem, String> {
+    item.updated_at = Utc::now().to_rfc3339();
+    let session = discord_ytec::load_session();
+    let profile = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        let pilot = db::load_pilot_state(&conn)?;
+        db::resolve_active_profile(&conn, session.as_ref(), &pilot)?
+    };
+    if item.owner_user_id.is_none() {
+        item.owner_user_id = Some(profile.user_id.clone());
+    }
+    if item.updated_by.is_none() {
+        item.updated_by = Some(profile.cmdr_name.clone());
+    }
+    if item.layer == "global" {
+        if let Some(ref s) = session {
+            let payload = serde_json::json!({
+                "id": item.id,
+                "body_id": item.body_id,
+                "slot_kind": item.slot_kind,
+                "slot_index": item.slot_index,
+                "facility_key": item.facility_key,
+                "custom_name": item.custom_name,
+                "status": item.status,
+                "priority": item.priority,
+                "notes": item.notes,
+                "owner_user_id": s.user_id,
+                "updated_by": s.cmdr_name.clone().or(item.updated_by.clone()),
+                "updated_at": item.updated_at,
+            });
+            ytec_client::push_architect_plan_item(s, &payload).await?;
+        }
+    }
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    db::upsert_construction_plan(&conn, &item)?;
+    Ok(item)
+}
+
+#[tauri::command]
+pub async fn delete_plan_item(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let layer: Option<String> = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        conn.query_row(
+            "SELECT layer FROM construction_plans WHERE id = ?1",
+            rusqlite::params![id],
+            |r| r.get(0),
+        )
+        .ok()
+    };
+    if layer.as_deref() == Some("global") {
+        if let Some(session) = discord_ytec::load_session() {
+            ytec_client::delete_architect_plan_item(&session, &id).await?;
+        }
+    }
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    db::delete_construction_plan(&conn, &id)
+}
+
+#[tauri::command]
+pub fn update_body_slots(
+    state: State<'_, AppState>,
+    body_id: i64,
+    orbital_slots: Option<i64>,
+    surface_slots: Option<i64>,
+) -> Result<(), String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    db::update_body_slot_counts(&conn, body_id, orbital_slots, surface_slots)
+}
+
+#[tauri::command]
+pub fn set_depot_build_type(
+    state: State<'_, AppState>,
+    market_id: i64,
+    build_type: Option<String>,
+) -> Result<(), String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    db::set_depot_build_type(&conn, market_id, build_type.as_deref())
+}
+
+#[tauri::command]
+pub fn bind_station_to_body(
+    state: State<'_, AppState>,
+    market_id: i64,
+    body_id: Option<i64>,
+) -> Result<(), String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    db::bind_station_to_body(&conn, market_id, body_id)
+}
+
+#[tauri::command]
+pub fn bind_signal_to_body(
+    state: State<'_, AppState>,
+    signal_key: String,
+    body_id: Option<i64>,
+) -> Result<(), String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    db::bind_signal_to_body(&conn, &signal_key, body_id)
+}
+
+#[tauri::command]
+pub async fn sync_hip_88323_public_assets(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<PublicAssetsSyncSummary, String> {
+    let local_only = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        db::get_setting_bool(&conn, "local_only_mode").unwrap_or(false)
+    };
+
+    let (records, spansh_stations, ardent_stations, warnings) =
+        system_assets::fetch_hip_88323_public_assets(local_only).await?;
+    let synced_at = Utc::now().to_rfc3339();
+
+    let (stations_upserted, bodies_matched) = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        system_assets::persist_public_station_records(&conn, &records, &synced_at)?
+    };
+
+    let _ = app.emit("journal:updated", &synced_at);
+
+    Ok(PublicAssetsSyncSummary {
+        spansh_stations,
+        ardent_stations,
+        stations_upserted,
+        bodies_matched,
+        synced_at,
+        warnings,
+    })
+}
+
+#[tauri::command]
+pub async fn claim_hauling_task(
+    state: State<'_, AppState>,
+    depot_market_id: i64,
+    commodity_symbol: String,
+    tons: i64,
+) -> Result<HaulerClaimItem, String> {
+    let session = discord_ytec::load_session();
+    let claim = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        let pilot = db::load_pilot_state(&conn)?;
+        let profile = db::resolve_active_profile(&conn, session.as_ref(), &pilot)?;
+        let effective_tons = if tons > 0 {
+            tons
+        } else {
+            profile.ship_cargo_capacity
+        };
+        let now = Utc::now();
+        let claim = HaulerClaimItem {
+            claim_id: format!("claim-{}-{}", now.timestamp_millis(), depot_market_id),
+            depot_market_id,
+            commodity_symbol: crate::journal::models::normalize_commodity_symbol(&commodity_symbol),
+            cmdr_name: profile.cmdr_name,
+            owner_user_id: Some(profile.user_id),
+            claimed_tons: effective_tons,
+            expires_at: (now + chrono::Duration::hours(4)).to_rfc3339(),
+            created_at: now.to_rfc3339(),
+        };
+        db::insert_hauler_claim(&conn, &claim)?;
+        claim
+    };
+    if let Some(ref s) = session {
+        let _ = ytec_client::push_hauler_claim(s, &claim).await;
+    }
+    Ok(claim)
+}
+
+#[tauri::command]
+pub async fn release_hauling_task(
+    state: State<'_, AppState>,
+    claim_id: String,
+) -> Result<(), String> {
+    if let Some(session) = discord_ytec::load_session() {
+        let _ = ytec_client::delete_hauler_claim_remote(&session, &claim_id).await;
+    }
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    db::delete_hauler_claim(&conn, &claim_id)
+}
+
+#[tauri::command]
+pub async fn query_commodity_sources(
+    state: State<'_, AppState>,
+    commodity: String,
+    min_supply: i64,
+    pad_size: String,
+    max_ly: f64,
+) -> Result<Vec<CommoditySourceResult>, String> {
+    let local_only = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        db::get_setting_bool(&conn, "local_only_mode").unwrap_or(false)
+    };
+    market_query::query_spansh_commodity_sources(
+        &commodity,
+        min_supply,
+        &pad_size,
+        max_ly,
+        local_only,
+    )
+    .await
+}
+
+// --- Phase 5 & 6: Frontier cAPI PKCE & Private YTEC Discord Sync ---
+
+#[tauri::command]
+pub fn get_auth_status(state: State<'_, AppState>) -> Result<AuthStatusBundle, String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+
+    let capi_client_id = db::get_setting_str(&conn, "frontier_capi_client_id")
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false);
+    let last_capi_str = db::get_setting_str(&conn, "last_capi_refresh_at");
+    let last_capi_ts = frontier_capi::parse_rfc3339_ts(last_capi_str.as_deref());
+    let now = Utc::now().timestamp();
+
+    let next_manual = match frontier_capi::check_cooldown(last_capi_ts, now, true) {
+        Ok(()) => 0,
+        Err(wait) => wait,
+    };
+    let next_auto = match frontier_capi::check_cooldown(last_capi_ts, now, false) {
+        Ok(()) => 0,
+        Err(wait) => wait,
+    };
+
+    let frontier = FrontierAuthStatus {
+        linked: frontier_capi::load_tokens().is_some(),
+        client_id_configured: capi_client_id,
+        last_refresh_at: last_capi_str,
+        next_allowed_manual_secs: next_manual,
+        next_allowed_auto_secs: next_auto,
+    };
+
+    let sb_url = db::get_setting_str(&conn, "ytec_supabase_url");
+    let sb_anon = db::get_setting_str(&conn, "ytec_supabase_anon_key");
+    let configured = sb_url.as_deref().map(|s| !s.trim().is_empty()).unwrap_or(false)
+        && sb_anon.as_deref().map(|s| !s.trim().is_empty()).unwrap_or(false);
+    let session = discord_ytec::load_session();
+
+    let ytec = YtecAuthStatus {
+        signed_in: session.is_some(),
+        configured,
+        approved: session.as_ref().map(|s| s.approved).unwrap_or(false),
+        role: session
+            .as_ref()
+            .map(|s| s.role.clone())
+            .unwrap_or_else(|| "guest".to_string()),
+        cmdr_name: session.as_ref().and_then(|s| s.cmdr_name.clone()),
+        discord_handle: session.as_ref().and_then(|s| s.discord_handle.clone()),
+        supabase_url: sb_url,
+    };
+
+    let last_global_sync_at = db::get_setting_str(&conn, "last_global_sync_at");
+    Ok(AuthStatusBundle {
+        frontier,
+        ytec,
+        last_global_sync_at,
+    })
+}
+
+#[tauri::command]
+pub fn set_frontier_client_id(state: State<'_, AppState>, client_id: String) -> Result<(), String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    db::set_setting_str(&conn, "frontier_capi_client_id", client_id.trim())
+}
+
+#[tauri::command]
+pub async fn link_frontier_capi(state: State<'_, AppState>) -> Result<(), String> {
+    let client_id = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        db::get_setting_str(&conn, "frontier_capi_client_id").unwrap_or_default()
+    };
+    frontier_capi::run_pkce_login(&client_id).await?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn unlink_frontier_capi() -> Result<(), String> {
+    frontier_capi::unlink_frontier()
+}
+
+#[tauri::command]
+pub async fn refresh_frontier_carrier(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    manual: bool,
+) -> Result<(), String> {
+    let (last_ts, owner_cmdr) = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        let last_str = db::get_setting_str(&conn, "last_capi_refresh_at");
+        let pilot = db::load_pilot_state(&conn)?;
+        (
+            frontier_capi::parse_rfc3339_ts(last_str.as_deref()),
+            pilot.cmdr_name,
+        )
+    };
+
+    let payload = frontier_capi::fetch_fleetcarrier_capi(last_ts, manual).await?;
+    let now = Utc::now().to_rfc3339();
+    {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        frontier_capi::persist_capi_carrier(&conn, &payload, owner_cmdr.as_deref())?;
+        db::set_setting_str(&conn, "last_capi_refresh_at", &now)?;
+    }
+    let _ = app.emit("carrier://updated", &now);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_ytec_supabase_config(
+    state: State<'_, AppState>,
+    supabase_url: String,
+    anon_key: String,
+) -> Result<(), String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    db::set_setting_str(&conn, "ytec_supabase_url", supabase_url.trim())?;
+    db::set_setting_str(&conn, "ytec_supabase_anon_key", anon_key.trim())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn sign_in_discord_ytec(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<YtecAuthStatus, String> {
+    let (url, anon) = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        (
+            db::get_setting_str(&conn, "ytec_supabase_url").unwrap_or_default(),
+            db::get_setting_str(&conn, "ytec_supabase_anon_key").unwrap_or_default(),
+        )
+    };
+    let session = discord_ytec::run_discord_oauth_login(&url, &anon).await?;
+    sync_ai_core_to_active_account(&app, &state);
+    Ok(YtecAuthStatus {
+        signed_in: true,
+        configured: true,
+        approved: session.approved,
+        role: session.role,
+        cmdr_name: session.cmdr_name,
+        discord_handle: session.discord_handle,
+        supabase_url: Some(session.supabase_url),
+    })
+}
+
+#[tauri::command]
+pub fn sign_out_ytec(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    discord_ytec::sign_out()?;
+    sync_ai_core_to_active_account(&app, &state);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn sync_global_state(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<SyncSummary, String> {
+    let session = discord_ytec::ensure_fresh_session()
+        .await
+        .ok_or_else(|| "Sign in with Discord (YTEC) before syncing Global HIP 88323 state.".to_string())?;
+
+    let (depots, carriers) = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        (db::load_active_depots(&conn)?, db::load_fleet_carriers(&conn)?)
+    };
+
+    let (plans, g_depots, g_carriers, g_claims) =
+        ytec_client::sync_global_ytec(&session, &depots, &carriers).await?;
+    let g_profiles = ytec_client::fetch_ytec_roster_profiles(&session).await;
+    let g_comms = ytec_client::fetch_comms_messages(&session).await;
+
+    let summary = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        let s = ytec_client::apply_global_sync_to_sqlite(
+            &conn, &plans, &g_depots, &g_carriers, &g_claims,
+        )?;
+        let _ = ytec_client::merge_roster_profiles_into_sqlite(&conn, &g_profiles);
+        let _ = ytec_client::merge_comms_messages_into_sqlite(&conn, &g_comms);
+        s
+    };
+
+    let _ = app.emit("sync://status", &summary);
+    Ok(summary)
+}
+
+// --- Phase 7: Opt-In Local AI Relic Core (Strictly OFF by default, per-account persistent) ---
+
+fn resolve_active_account_and_prefs(
+    state: &State<'_, AppState>,
+) -> Result<(String, db::AccountAiCorePrefs), String> {
+    let session = discord_ytec::load_session();
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    let pilot = db::load_pilot_state(&conn)?;
+    let profile = db::resolve_active_profile(&conn, session.as_ref(), &pilot)?;
+    let prefs = db::load_account_ai_core_prefs(&conn, &profile.user_id);
+    Ok((profile.user_id, prefs))
+}
+
+fn sync_ai_core_to_active_account(app: &AppHandle, state: &State<'_, AppState>) {
+    let Ok((user_id, prefs)) = resolve_active_account_and_prefs(state) else {
+        return;
+    };
+    let (status, should_autostart) = {
+        let Ok(mut ai) = state.ai_core.lock() else {
+            return;
+        };
+        ai.apply_account_prefs(&user_id, &prefs);
+        let need_start = ai.should_autostart();
+        (ai.status(), need_start)
+    };
+    let _ = app.emit("ai-core://status", &status);
+    if should_autostart {
+        crate::spawn_ai_core_autostart(app.clone());
+    }
+}
+
+#[tauri::command]
+pub fn get_ai_core_status(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<AiCoreStatus, String> {
+    let (user_id, prefs) = resolve_active_account_and_prefs(&state)?;
+    let (status, should_autostart) = {
+        let mut ai = state
+            .ai_core
+            .lock()
+            .map_err(|_| "AI core lock poisoned".to_string())?;
+        if ai.account_user_id != user_id
+            || ai.enabled != prefs.enabled
+            || ai.compute_mode != prefs.compute_mode
+        {
+            ai.apply_account_prefs(&user_id, &prefs);
+        }
+        let need_start = ai.should_autostart();
+        (ai.status(), need_start)
+    };
+    if should_autostart {
+        crate::spawn_ai_core_autostart(app);
+    }
+    Ok(status)
+}
+
+#[tauri::command]
+pub fn set_ai_core_enabled(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+    compute_mode: Option<String>,
+) -> Result<AiCoreStatus, String> {
+    let (user_id, prefs) = {
+        let session = discord_ytec::load_session();
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        let pilot = db::load_pilot_state(&conn)?;
+        let profile = db::resolve_active_profile(&conn, session.as_ref(), &pilot)?;
+        let saved = db::save_account_ai_core_enabled(
+            &conn,
+            &profile.user_id,
+            enabled,
+            compute_mode.as_deref(),
+        )?;
+        (profile.user_id, saved)
+    };
+    let (status, should_autostart) = {
+        let mut ai = state
+            .ai_core
+            .lock()
+            .map_err(|_| "AI core lock poisoned".to_string())?;
+        ai.last_error = None;
+        ai.manually_stopped = false;
+        ai.apply_account_prefs(&user_id, &prefs);
+        let need_start = ai.should_autostart();
+        (ai.status(), need_start)
+    };
+    let _ = app.emit("ai-core://status", &status);
+    if should_autostart {
+        crate::spawn_ai_core_autostart(app);
+    }
+    Ok(status)
+}
+
+#[tauri::command]
+pub fn start_ai_core_verified(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    binary_sha256: String,
+    model_sha256: String,
+) -> Result<AiCoreStatus, String> {
+    let status = {
+        let mut ai = state
+            .ai_core
+            .lock()
+            .map_err(|_| "AI core lock poisoned".to_string())?;
+        ai.manually_stopped = false;
+        ai.start_verified_sidecar(&binary_sha256, &model_sha256)?
+    };
+    if let Ok((user_id, _)) = resolve_active_account_and_prefs(&state) {
+        if let Ok(conn) = state.db.lock() {
+            let _ = db::save_account_ai_core_shas(&conn, &user_id, &binary_sha256, &model_sha256);
+        }
+    }
+    let _ = app.emit("ai-core://status", &status);
+    Ok(status)
+}
+
+#[tauri::command]
+pub fn stop_ai_core(app: AppHandle, state: State<'_, AppState>) -> Result<AiCoreStatus, String> {
+    let status = {
+        let mut ai = state
+            .ai_core
+            .lock()
+            .map_err(|_| "AI core lock poisoned".to_string())?;
+        ai.stop_sidecar();
+        ai.starting = false;
+        ai.manually_stopped = true;
+        ai.status()
+    };
+    let _ = app.emit("ai-core://status", &status);
+    Ok(status)
+}
+
+#[tauri::command]
+pub fn execute_relic_tool_check(tool_name: String) -> Result<bool, String> {
+    ai_core::validate_relic_tool_call(&tool_name)?;
+    Ok(true)
+}
+
+#[tauri::command]
+pub async fn download_ai_core_asset(
+    state: State<'_, AppState>,
+    url: String,
+    expected_sha256: String,
+    kind: String,
+) -> Result<AiCoreStatus, String> {
+    let enabled = {
+        let ai = state
+            .ai_core
+            .lock()
+            .map_err(|_| "AI core lock poisoned".to_string())?;
+        ai.enabled
+    };
+    ai_core::download_verified_asset(enabled, &url, &expected_sha256, &kind).await?;
+    let ai = state
+        .ai_core
+        .lock()
+        .map_err(|_| "AI core lock poisoned".to_string())?;
+    Ok(ai.status())
+}
+
+#[tauri::command]
+pub async fn query_ai_core(
+    state: State<'_, AppState>,
+    prompt: String,
+    system_context: String,
+) -> Result<RelicQueryReply, String> {
+    let (port, token) = {
+        let ai = state
+            .ai_core
+            .lock()
+            .map_err(|_| "AI core lock poisoned".to_string())?;
+        if !ai.enabled {
+            return Err("AI Relic Core is OFF by default.".to_string());
+        }
+        let port = ai
+            .port
+            .ok_or_else(|| "Local llama-server sidecar is not running.".to_string())?;
+        let token = ai
+            .bearer_token
+            .clone()
+            .ok_or_else(|| "Missing local sidecar session token.".to_string())?;
+        (port, token)
+    };
+    ai_core::query_running_sidecar(port, &token, &prompt, &system_context).await
+}
+
+#[tauri::command]
+pub fn rate_relic_turn(
+    turn_id: String,
+    rating: String,
+    note: Option<String>,
+    ideal_reply: Option<String>,
+) -> Result<(), String> {
+    ai_core::record_turn_feedback(
+        &ai_core::default_transcripts_dir(),
+        &turn_id,
+        &rating,
+        note.as_deref(),
+        ideal_reply.as_deref(),
+    )
+}
+
+#[tauri::command]
+pub fn get_relic_transcripts_path() -> String {
+    ai_core::default_transcripts_dir()
+        .to_string_lossy()
+        .to_string()
+}
+
+// --- Phase 8: Social Hub, Squadron Comms & Native Rust E2EE DMs ---
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommsMessageDto {
+    pub id: String,
+    pub room_id: String,
+    pub room_kind: String,
+    pub sender_id: String,
+    pub sender_cmdr: String,
+    pub sender_handle: Option<String>,
+    pub recipient_id: Option<String>,
+    pub text: String,
+    pub encrypted: bool,
+    pub decryption_failed: bool,
+    pub attachment: Option<Value>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommsRoomBundle {
+    pub messages: Vec<CommsMessageDto>,
+    pub safety_number: Option<String>,
+    pub voice_wing_url: Option<String>,
+}
+
+fn ensure_profile_pubkey(
+    conn: &rusqlite::Connection,
+    session: Option<&discord_ytec::YtecSession>,
+) -> Result<(UserProfile, x25519_dalek::StaticSecret, E2eeIdentityInfo), String> {
+    let pilot = db::load_pilot_state(conn)?;
+    let mut profile = db::resolve_active_profile(conn, session, &pilot)?;
+    let (secret, info) = e2ee::load_or_create_identity()?;
+    if profile.encryption_pubkey.as_deref() != Some(info.public_key_b64.as_str()) {
+        db::set_user_encryption_pubkey(conn, &profile.user_id, &info.public_key_b64)?;
+        profile.encryption_pubkey = Some(info.public_key_b64.clone());
+    }
+    Ok((profile, secret, info))
+}
+
+#[tauri::command]
+pub async fn get_e2ee_identity(state: State<'_, AppState>) -> Result<E2eeIdentityInfo, String> {
+    let session = discord_ytec::load_session();
+    let (profile, info) = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        let (p, _sec, info) = ensure_profile_pubkey(&conn, session.as_ref())?;
+        (p, info)
+    };
+    if let Some(sess) = session.as_ref() {
+        let _ = discord_ytec::push_user_profile_to_supabase(sess, &profile).await;
+    }
+    Ok(info)
+}
+
+#[tauri::command]
+pub async fn rotate_e2ee_identity(state: State<'_, AppState>) -> Result<E2eeIdentityInfo, String> {
+    let session = discord_ytec::load_session();
+    let (_sec, info) = e2ee::rotate_identity()?;
+    let profile = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        let pilot = db::load_pilot_state(&conn)?;
+        let mut p = db::resolve_active_profile(&conn, session.as_ref(), &pilot)?;
+        db::set_user_encryption_pubkey(&conn, &p.user_id, &info.public_key_b64)?;
+        p.encryption_pubkey = Some(info.public_key_b64.clone());
+        p
+    };
+    if let Some(sess) = session.as_ref() {
+        let _ = discord_ytec::push_user_profile_to_supabase(sess, &profile).await;
+    }
+    Ok(info)
+}
+
+#[tauri::command]
+pub fn list_comms_messages(
+    state: State<'_, AppState>,
+    room_id: String,
+    peer_pubkey_b64: Option<String>,
+) -> Result<CommsRoomBundle, String> {
+    let session = discord_ytec::load_session();
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    let (profile, secret, info) = ensure_profile_pubkey(&conn, session.as_ref())?;
+    let records = db::list_comms_messages_for_room(&conn, &room_id, 200)?;
+    let voice_wing_url = db::get_setting_str(&conn, "ytec_voice_wing_url");
+
+    let safety_number = if room_id.starts_with("dm:") {
+        peer_pubkey_b64
+            .as_deref()
+            .and_then(|peer| e2ee::compute_pair_safety_number_b64(&info.public_key_b64, peer).ok())
+    } else {
+        None
+    };
+
+    let mut messages = Vec::with_capacity(records.len());
+    for rec in records {
+        let attachment = rec
+            .attachment_json
+            .as_deref()
+            .and_then(|raw| serde_json::from_str::<Value>(raw).ok());
+        if rec.room_kind == "dm" {
+            let dec = match (
+                rec.recipient_id.as_deref(),
+                rec.sender_pubkey_b64.as_deref(),
+                rec.recipient_pubkey_b64.as_deref(),
+                rec.ciphertext_b64.as_deref(),
+                rec.nonce_b64.as_deref(),
+            ) {
+                (Some(rid), Some(spub), Some(rpub), Some(ct), Some(nonce)) => e2ee::decrypt_dm(
+                    &secret,
+                    &profile.user_id,
+                    &rec.sender_id,
+                    rid,
+                    spub,
+                    rpub,
+                    ct,
+                    nonce,
+                ),
+                _ => Err("Malformed encrypted envelope".to_string()),
+            };
+            let (text, failed) = match dec {
+                Ok(plain) => (plain, false),
+                Err(_) => (
+                    "[Encrypted with a previous or mismatched key — unable to decrypt on this device]"
+                        .to_string(),
+                    true,
+                ),
+            };
+            messages.push(CommsMessageDto {
+                id: rec.id,
+                room_id: rec.room_id,
+                room_kind: rec.room_kind,
+                sender_id: rec.sender_id,
+                sender_cmdr: rec.sender_cmdr,
+                sender_handle: rec.sender_handle,
+                recipient_id: rec.recipient_id,
+                text,
+                encrypted: true,
+                decryption_failed: failed,
+                attachment,
+                created_at: rec.created_at,
+            });
+        } else {
+            messages.push(CommsMessageDto {
+                id: rec.id,
+                room_id: rec.room_id,
+                room_kind: rec.room_kind,
+                sender_id: rec.sender_id,
+                sender_cmdr: rec.sender_cmdr,
+                sender_handle: rec.sender_handle,
+                recipient_id: rec.recipient_id,
+                text: rec.body_text.unwrap_or_default(),
+                encrypted: false,
+                decryption_failed: false,
+                attachment,
+                created_at: rec.created_at,
+            });
+        }
+    }
+
+    Ok(CommsRoomBundle {
+        messages,
+        safety_number,
+        voice_wing_url,
+    })
+}
+
+#[tauri::command]
+pub async fn send_channel_message(
+    state: State<'_, AppState>,
+    room_id: String,
+    room_kind: String,
+    text: String,
+    attachment: Option<Value>,
+) -> Result<CommsMessageDto, String> {
+    let clean = text.trim();
+    if clean.is_empty() && attachment.is_none() {
+        return Err("Message cannot be empty.".to_string());
+    }
+    if room_kind != "channel" && room_kind != "depot" {
+        return Err("room_kind must be 'channel' or 'depot'.".to_string());
+    }
+
+    let session = discord_ytec::load_session();
+    let now = Utc::now().to_rfc3339();
+    let id = format!(
+        "msg-{}-{}",
+        Utc::now().timestamp_millis(),
+        rand::random::<u32>()
+    );
+    let attachment_json = attachment
+        .as_ref()
+        .and_then(|v| serde_json::to_string(v).ok());
+
+    let rec = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        let pilot = db::load_pilot_state(&conn)?;
+        let profile = db::resolve_active_profile(&conn, session.as_ref(), &pilot)?;
+        let r = CommsMessageRecord {
+            id: id.clone(),
+            room_id: room_id.clone(),
+            room_kind: room_kind.clone(),
+            sender_id: profile.user_id,
+            sender_cmdr: profile.cmdr_name,
+            sender_handle: profile.handle,
+            recipient_id: None,
+            body_text: Some(clean.to_string()),
+            ciphertext_b64: None,
+            nonce_b64: None,
+            sender_pubkey_b64: None,
+            recipient_pubkey_b64: None,
+            attachment_json,
+            created_at: now.clone(),
+        };
+        db::insert_comms_message(&conn, &r)?;
+        r
+    };
+
+    if let Some(sess) = session.as_ref() {
+        let _ = ytec_client::push_comms_message(sess, &rec).await;
+    }
+
+    Ok(CommsMessageDto {
+        id: rec.id,
+        room_id: rec.room_id,
+        room_kind: rec.room_kind,
+        sender_id: rec.sender_id,
+        sender_cmdr: rec.sender_cmdr,
+        sender_handle: rec.sender_handle,
+        recipient_id: None,
+        text: clean.to_string(),
+        encrypted: false,
+        decryption_failed: false,
+        attachment,
+        created_at: rec.created_at,
+    })
+}
+
+#[tauri::command]
+pub async fn send_encrypted_dm(
+    state: State<'_, AppState>,
+    recipient_user_id: String,
+    recipient_pubkey_b64: String,
+    text: String,
+    attachment: Option<Value>,
+) -> Result<CommsMessageDto, String> {
+    let clean = text.trim();
+    if clean.is_empty() && attachment.is_none() {
+        return Err("Encrypted DM cannot be empty.".to_string());
+    }
+
+    let session = discord_ytec::ensure_fresh_session().await;
+    let now = Utc::now().to_rfc3339();
+    let id = format!(
+        "dm-{}-{}",
+        Utc::now().timestamp_millis(),
+        rand::random::<u32>()
+    );
+    let attachment_json = attachment
+        .as_ref()
+        .and_then(|v| serde_json::to_string(v).ok());
+
+    let rec = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        let (profile, secret, _info) = ensure_profile_pubkey(&conn, session.as_ref())?;
+        let room_id = e2ee::canonical_dm_room(&profile.user_id, &recipient_user_id);
+        let env = e2ee::encrypt_dm(
+            &secret,
+            &recipient_pubkey_b64,
+            &profile.user_id,
+            &recipient_user_id,
+            clean,
+        )?;
+        let r = CommsMessageRecord {
+            id: id.clone(),
+            room_id,
+            room_kind: "dm".to_string(),
+            sender_id: profile.user_id,
+            sender_cmdr: profile.cmdr_name,
+            sender_handle: profile.handle,
+            recipient_id: Some(recipient_user_id.clone()),
+            body_text: None, // STRICT E2EE: Never persist plaintext for DMs
+            ciphertext_b64: Some(env.ciphertext_b64),
+            nonce_b64: Some(env.nonce_b64),
+            sender_pubkey_b64: Some(env.sender_pubkey_b64),
+            recipient_pubkey_b64: Some(env.recipient_pubkey_b64),
+            attachment_json,
+            created_at: now.clone(),
+        };
+        db::insert_comms_message(&conn, &r)?;
+        r
+    };
+
+    if let Some(sess) = session.as_ref() {
+        let _ = ytec_client::push_comms_message(sess, &rec).await;
+    }
+
+    Ok(CommsMessageDto {
+        id: rec.id,
+        room_id: rec.room_id,
+        room_kind: rec.room_kind,
+        sender_id: rec.sender_id,
+        sender_cmdr: rec.sender_cmdr,
+        sender_handle: rec.sender_handle,
+        recipient_id: rec.recipient_id,
+        text: clean.to_string(),
+        encrypted: true,
+        decryption_failed: false,
+        attachment,
+        created_at: rec.created_at,
+    })
+}
+
+#[tauri::command]
+pub fn delete_comms_message(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    db::delete_comms_message(&conn, &id)
+}
+
+#[tauri::command]
+pub fn set_voice_wing_url(
+    state: State<'_, AppState>,
+    url: Option<String>,
+) -> Result<Option<String>, String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    let clean = url.map(|u| u.trim().to_string()).filter(|u| !u.is_empty());
+    if let Some(ref u) = clean {
+        if !u.starts_with("https://discord.gg/")
+            && !u.starts_with("https://discord.com/channels/")
+            && !u.starts_with("discord://")
+        {
+            return Err(
+                "Voice Wing URL must be a discord://, https://discord.gg/, or https://discord.com/channels/ link."
+                    .to_string(),
+            );
+        }
+        db::set_setting_str(&conn, "ytec_voice_wing_url", u)?;
+    } else {
+        db::set_setting_str(&conn, "ytec_voice_wing_url", "")?;
+    }
+    Ok(clean)
+}
+
+// --- Phase 10A: Live Ship & Multi-Commander System Map Tracking ---
+
+#[tauri::command]
+pub fn get_live_telemetry(state: State<'_, AppState>) -> Result<LiveTelemetrySnapshot, String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    let dir = journal::resolve_journal_dir(&conn);
+    let pilot = db::load_pilot_state(&conn)?;
+    let session = discord_ytec::load_session();
+    let profile = db::resolve_active_profile(&conn, session.as_ref(), &pilot)?;
+    let mut rt = state
+        .live_telemetry
+        .lock()
+        .map_err(|_| "Telemetry lock poisoned".to_string())?;
+
+    if let Some(raw_status) = read_status_json_file(&dir) {
+        rt.ingest_status_json(&conn, &raw_status, &pilot, &profile);
+    } else {
+        rt.seed_from_pilot_state(&pilot, &profile);
+    }
+    Ok(rt.snapshot())
+}
+
+#[tauri::command]
+pub async fn set_telemetry_privacy(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mode: String,
+) -> Result<LiveTelemetrySnapshot, String> {
+    if mode != "off" && mode != "docked_only" && mode != "live_telemetry" {
+        return Err("Privacy mode must be 'off', 'docked_only', or 'live_telemetry'.".to_string());
+    }
+    {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        db::set_setting_str(&conn, "telemetry_privacy_mode", &mode)?;
+    }
+    let (snap, anchor_opt) = {
+        let mut rt = state
+            .live_telemetry
+            .lock()
+            .map_err(|_| "Telemetry lock poisoned".to_string())?;
+        rt.privacy_mode = mode.clone();
+        if let Some(ref mut a) = rt.self_anchor {
+            a.privacy_mode = mode;
+        }
+        (rt.snapshot(), rt.self_anchor.clone())
+    };
+    if let (Some(sess), Some(anchor)) = (discord_ytec::ensure_fresh_session().await, anchor_opt) {
+        let _ = ytec_client::publish_pilot_presence(&sess, &anchor).await;
+    }
+    let _ = app.emit("telemetry://updated", &snap);
+    Ok(snap)
+}
+
+#[tauri::command]
+pub fn update_sc_pace_factor(
+    state: State<'_, AppState>,
+    pace_factor: f64,
+) -> Result<f64, String> {
+    let clamped = pace_factor.clamp(0.45, 2.4);
+    {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        db::set_setting_str(&conn, "sc_pace_factor", &format!("{clamped:.4}"))?;
+    }
+    let mut rt = state
+        .live_telemetry
+        .lock()
+        .map_err(|_| "Telemetry lock poisoned".to_string())?;
+    rt.pace_factor = clamped;
+    if let Some(ref mut a) = rt.self_anchor {
+        a.pace_factor = clamped;
+    }
+    Ok(clamped)
+}
+
+#[tauri::command]
+pub async fn sync_live_presence(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<LiveTelemetrySnapshot, String> {
+    let session = discord_ytec::ensure_fresh_session().await;
+    let self_anchor = {
+        let rt = state
+            .live_telemetry
+            .lock()
+            .map_err(|_| "Telemetry lock poisoned".to_string())?;
+        rt.self_anchor.clone()
+    };
+
+    if let Some(sess) = session {
+        if sess.approved {
+            if let Some(anchor) = self_anchor.as_ref() {
+                let _ = ytec_client::publish_pilot_presence(&sess, anchor).await;
+            }
+            let remotes = ytec_client::fetch_pilot_presence(&sess).await;
+            let snap = {
+                let mut rt = state
+                    .live_telemetry
+                    .lock()
+                    .map_err(|_| "Telemetry lock poisoned".to_string())?;
+                rt.remote_anchors = remotes;
+                rt.snapshot()
+            };
+            let _ = app.emit("telemetry://updated", &snap);
+            return Ok(snap);
+        }
+    }
+
+    let rt = state
+        .live_telemetry
+        .lock()
+        .map_err(|_| "Telemetry lock poisoned".to_string())?;
+    Ok(rt.snapshot())
+}

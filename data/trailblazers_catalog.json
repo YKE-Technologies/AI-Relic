@@ -1,0 +1,2787 @@
+{
+  "schemaVersion": 2,
+  "notes": "YTEC-editable Elite Dangerous Trailblazers facility catalog (v2). Tonnage values are baseline estimates (~5-10% in-game RNG variance; Primary Claim Port carries +16% to +33% bonus haul).",
+  "sources": [
+    {
+      "name": "CMDR DaftMav — Colonisation Construction Sheet (v3+)",
+      "scope": "Facility archetypes, tier points, prerequisites, stat deltas, and tonnage estimates"
+    },
+    {
+      "name": "CMDRs Mechan, Nowski, Ian Doncaster — Colonisation Mega Guide (v2+)",
+      "scope": "Port escalation sequence (3/3/5/7 & 6/6/12/18), Strong/Weak link math (0.4 / 0.05), body trait modifiers, and economy cannibalization rules"
+    },
+    {
+      "name": "njthomson — SrvSurvey & Raven Colonial",
+      "scope": "Journal depot tracking, per-body orbital/surface slot model, and hauling telemetry schema"
+    }
+  ],
+  "facilities": [
+    {
+      "key": "outpost_commercial",
+      "name": "Commercial Outpost",
+      "category": "Orbital Outpost",
+      "location": "orbital",
+      "tier": 1,
+      "isPort": true,
+      "costT2": 0,
+      "costT3": 0,
+      "rewardT2": 1,
+      "rewardT3": 0,
+      "economy": "Colony",
+      "strongLinkWeight": 0.4,
+      "requires": [],
+      "unlocksServices": [
+        "Market",
+        "Missions"
+      ],
+      "stats": {
+        "population": 1,
+        "security": 0,
+        "techLevel": 1,
+        "wealth": 3,
+        "standardOfLiving": 1,
+        "developmentLevel": 1
+      },
+      "estimatedTons": 19800,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 5800
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 4200
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 3600
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 2800
+        },
+        {
+          "symbol": "liquidoxygen",
+          "name": "Liquid Oxygen",
+          "amount": 1600
+        },
+        {
+          "symbol": "ceramiccomposites",
+          "name": "Ceramic Composites",
+          "amount": 900
+        },
+        {
+          "symbol": "computercomponents",
+          "name": "Computer Components",
+          "amount": 450
+        },
+        {
+          "symbol": "insulatingmembrane",
+          "name": "Insulating Membrane",
+          "amount": 450
+        }
+      ],
+      "buildType": "Commercial Outpost",
+      "variants": [
+        "Plutus"
+      ]
+    },
+    {
+      "key": "outpost_civilian",
+      "name": "Civilian Outpost",
+      "category": "Orbital Outpost",
+      "location": "orbital",
+      "tier": 1,
+      "isPort": true,
+      "costT2": 0,
+      "costT3": 0,
+      "rewardT2": 1,
+      "rewardT3": 0,
+      "economy": "Colony",
+      "strongLinkWeight": 0.4,
+      "requires": [],
+      "unlocksServices": [
+        "Market",
+        "Missions"
+      ],
+      "stats": {
+        "population": 2,
+        "security": 0,
+        "techLevel": 0,
+        "wealth": 1,
+        "standardOfLiving": 2,
+        "developmentLevel": 1
+      },
+      "estimatedTons": 19200,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 5600
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 4100
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 3500
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 2700
+        },
+        {
+          "symbol": "liquidoxygen",
+          "name": "Liquid Oxygen",
+          "amount": 1500
+        },
+        {
+          "symbol": "water",
+          "name": "Water",
+          "amount": 1000
+        },
+        {
+          "symbol": "foodcartridges",
+          "name": "Food Cartridges",
+          "amount": 800
+        }
+      ],
+      "buildType": "Civilian Outpost",
+      "variants": [
+        "Vesta"
+      ]
+    },
+    {
+      "key": "outpost_industrial",
+      "name": "Industrial Outpost",
+      "category": "Orbital Outpost",
+      "location": "orbital",
+      "tier": 1,
+      "isPort": true,
+      "costT2": 0,
+      "costT3": 0,
+      "rewardT2": 1,
+      "rewardT3": 0,
+      "economy": "Industrial",
+      "strongLinkWeight": 0.4,
+      "requires": [],
+      "unlocksServices": [
+        "Market",
+        "Outfitting (Basic)"
+      ],
+      "stats": {
+        "population": 1,
+        "security": 0,
+        "techLevel": 1,
+        "wealth": 1,
+        "standardOfLiving": 0,
+        "developmentLevel": 3
+      },
+      "estimatedTons": 20400,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 6400
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 4400
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 3800
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 2900
+        },
+        {
+          "symbol": "liquidoxygen",
+          "name": "Liquid Oxygen",
+          "amount": 1500
+        },
+        {
+          "symbol": "powergenerators",
+          "name": "Power Generators",
+          "amount": 600
+        },
+        {
+          "symbol": "semiconductors",
+          "name": "Semiconductors",
+          "amount": 400
+        },
+        {
+          "symbol": "superconductors",
+          "name": "Superconductors",
+          "amount": 400
+        }
+      ],
+      "buildType": "Industrial Outpost",
+      "variants": [
+        "Vulcan"
+      ]
+    },
+    {
+      "key": "outpost_scientific",
+      "name": "Scientific Outpost",
+      "category": "Orbital Outpost",
+      "location": "orbital",
+      "tier": 1,
+      "isPort": true,
+      "costT2": 0,
+      "costT3": 0,
+      "rewardT2": 1,
+      "rewardT3": 0,
+      "economy": "High Tech",
+      "strongLinkWeight": 0.4,
+      "requires": [],
+      "unlocksServices": [
+        "Market",
+        "Universal Cartographics"
+      ],
+      "stats": {
+        "population": 1,
+        "security": 0,
+        "techLevel": 3,
+        "wealth": 1,
+        "standardOfLiving": 1,
+        "developmentLevel": 1
+      },
+      "estimatedTons": 19500,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 5400
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 4200
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 3700
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 2600
+        },
+        {
+          "symbol": "liquidoxygen",
+          "name": "Liquid Oxygen",
+          "amount": 1600
+        },
+        {
+          "symbol": "computercomponents",
+          "name": "Computer Components",
+          "amount": 900
+        },
+        {
+          "symbol": "medicaldiagnosticequipment",
+          "name": "Medical Diagnostic Equipment",
+          "amount": 550
+        },
+        {
+          "symbol": "semiconductors",
+          "name": "Semiconductors",
+          "amount": 550
+        }
+      ],
+      "buildType": "Scientific Outpost",
+      "variants": [
+        "Prometheus"
+      ]
+    },
+    {
+      "key": "outpost_military",
+      "name": "Military Outpost",
+      "category": "Orbital Outpost",
+      "location": "orbital",
+      "tier": 1,
+      "isPort": true,
+      "costT2": 0,
+      "costT3": 0,
+      "rewardT2": 1,
+      "rewardT3": 0,
+      "economy": "Military",
+      "strongLinkWeight": 0.4,
+      "requires": [],
+      "unlocksServices": [
+        "Market",
+        "Rearm / Combat Bonds"
+      ],
+      "stats": {
+        "population": 1,
+        "security": 3,
+        "techLevel": 1,
+        "wealth": 0,
+        "standardOfLiving": 0,
+        "developmentLevel": 1
+      },
+      "estimatedTons": 20100,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 6200
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 4400
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 4000
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 2800
+        },
+        {
+          "symbol": "liquidoxygen",
+          "name": "Liquid Oxygen",
+          "amount": 1500
+        },
+        {
+          "symbol": "reactivearmour",
+          "name": "Reactive Armour",
+          "amount": 600
+        },
+        {
+          "symbol": "battleweapons",
+          "name": "Battle Weapons",
+          "amount": 600
+        }
+      ],
+      "buildType": "Military Outpost",
+      "variants": [
+        "Nemesis"
+      ]
+    },
+    {
+      "key": "outpost_criminal",
+      "name": "Criminal Outpost",
+      "category": "Orbital Outpost",
+      "location": "orbital",
+      "tier": 1,
+      "isPort": true,
+      "costT2": 0,
+      "costT3": 0,
+      "rewardT2": 1,
+      "rewardT3": 0,
+      "economy": "Service",
+      "strongLinkWeight": 0.4,
+      "requires": [],
+      "unlocksServices": [
+        "Market",
+        "Black Market"
+      ],
+      "stats": {
+        "population": 1,
+        "security": -3,
+        "techLevel": 0,
+        "wealth": 2,
+        "standardOfLiving": -1,
+        "developmentLevel": 0
+      },
+      "estimatedTons": 19100,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 5800
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 4000
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 3600
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 2700
+        },
+        {
+          "symbol": "liquidoxygen",
+          "name": "Liquid Oxygen",
+          "amount": 1500
+        },
+        {
+          "symbol": "liquor",
+          "name": "Liquor",
+          "amount": 800
+        },
+        {
+          "symbol": "computercomponents",
+          "name": "Computer Components",
+          "amount": 700
+        }
+      ],
+      "buildType": "Criminal Outpost",
+      "variants": [
+        "Dysnomia"
+      ]
+    },
+    {
+      "key": "installation_satellite",
+      "name": "Satellite Installation",
+      "category": "Orbital Installation",
+      "location": "orbital",
+      "tier": 1,
+      "isPort": false,
+      "costT2": 0,
+      "costT3": 0,
+      "rewardT2": 1,
+      "rewardT3": 0,
+      "economy": "High Tech",
+      "strongLinkWeight": 0.4,
+      "requires": [],
+      "unlocksServices": [
+        "Universal Cartographics (Link)"
+      ],
+      "stats": {
+        "population": 0,
+        "security": 0,
+        "techLevel": 1,
+        "wealth": 1,
+        "standardOfLiving": 1,
+        "developmentLevel": 1
+      },
+      "estimatedTons": 6800,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 2200
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 1700
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 1200
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 800
+        },
+        {
+          "symbol": "computercomponents",
+          "name": "Computer Components",
+          "amount": 500
+        },
+        {
+          "symbol": "liquidoxygen",
+          "name": "Liquid Oxygen",
+          "amount": 400
+        }
+      ],
+      "buildType": "Satellite Installation",
+      "variants": [
+        "Hermes",
+        "Angelia",
+        "Eirene"
+      ]
+    },
+    {
+      "key": "installation_comms",
+      "name": "Communication Station",
+      "category": "Orbital Installation",
+      "location": "orbital",
+      "tier": 1,
+      "isPort": false,
+      "costT2": 0,
+      "costT3": 0,
+      "rewardT2": 1,
+      "rewardT3": 0,
+      "economy": "High Tech",
+      "strongLinkWeight": 0.4,
+      "requires": [],
+      "unlocksServices": [
+        "Universal Cartographics (Link)",
+        "Vista Genomics (Link)"
+      ],
+      "stats": {
+        "population": 0,
+        "security": 1,
+        "techLevel": 2,
+        "wealth": 0,
+        "standardOfLiving": 1,
+        "developmentLevel": 1
+      },
+      "estimatedTons": 7400,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 2400
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 1800
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 1300
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 900
+        },
+        {
+          "symbol": "computercomponents",
+          "name": "Computer Components",
+          "amount": 550
+        },
+        {
+          "symbol": "semiconductors",
+          "name": "Semiconductors",
+          "amount": 450
+        }
+      ],
+      "buildType": "Comms Installation",
+      "variants": [
+        "Pistis",
+        "Soter",
+        "Aletheia"
+      ]
+    },
+    {
+      "key": "installation_space_farm",
+      "name": "Space Farm",
+      "category": "Orbital Installation",
+      "location": "orbital",
+      "tier": 1,
+      "isPort": false,
+      "costT2": 0,
+      "costT3": 0,
+      "rewardT2": 1,
+      "rewardT3": 0,
+      "economy": "Agriculture",
+      "strongLinkWeight": 0.4,
+      "requires": [],
+      "unlocksServices": [],
+      "stats": {
+        "population": 1,
+        "security": 0,
+        "techLevel": 0,
+        "wealth": 1,
+        "standardOfLiving": 4,
+        "developmentLevel": 0
+      },
+      "estimatedTons": 8200,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 2500
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 1800
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 1400
+        },
+        {
+          "symbol": "water",
+          "name": "Water",
+          "amount": 1200
+        },
+        {
+          "symbol": "bioreducinglichen",
+          "name": "Bioreducing Lichen",
+          "amount": 700
+        },
+        {
+          "symbol": "fruitandvegetables",
+          "name": "Fruit and Vegetables",
+          "amount": 600
+        }
+      ],
+      "buildType": "Space Farm",
+      "variants": [
+        "Demeter"
+      ]
+    },
+    {
+      "key": "installation_mining_outpost",
+      "name": "Mining Outpost Installation",
+      "category": "Orbital Installation",
+      "location": "orbital",
+      "tier": 1,
+      "isPort": false,
+      "costT2": 0,
+      "costT3": 0,
+      "rewardT2": 1,
+      "rewardT3": 0,
+      "economy": "Extraction",
+      "strongLinkWeight": 0.4,
+      "requires": [
+        "body:ringed"
+      ],
+      "unlocksServices": [],
+      "stats": {
+        "population": 0,
+        "security": -1,
+        "techLevel": 0,
+        "wealth": 3,
+        "standardOfLiving": 0,
+        "developmentLevel": 1
+      },
+      "estimatedTons": 8100,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 2900
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 1900
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 1500
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 1000
+        },
+        {
+          "symbol": "liquidoxygen",
+          "name": "Liquid Oxygen",
+          "amount": 800
+        }
+      ],
+      "buildType": "Mining Outpost",
+      "variants": [
+        "Euthenia",
+        "Phorcys"
+      ]
+    },
+    {
+      "key": "installation_relay",
+      "name": "Relay Installation",
+      "category": "Orbital Installation",
+      "location": "orbital",
+      "tier": 1,
+      "isPort": false,
+      "costT2": 0,
+      "costT3": 0,
+      "rewardT2": 1,
+      "rewardT3": 0,
+      "economy": "High Tech",
+      "strongLinkWeight": 0.4,
+      "requires": [],
+      "unlocksServices": [
+        "Vista Genomics (Link)",
+        "Security Boost"
+      ],
+      "stats": {
+        "population": 0,
+        "security": 1,
+        "techLevel": 2,
+        "wealth": 0,
+        "standardOfLiving": 0,
+        "developmentLevel": 1
+      },
+      "estimatedTons": 7800,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 2600
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 1900
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 1400
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 900
+        },
+        {
+          "symbol": "computercomponents",
+          "name": "Computer Components",
+          "amount": 500
+        },
+        {
+          "symbol": "liquidoxygen",
+          "name": "Liquid Oxygen",
+          "amount": 500
+        }
+      ],
+      "buildType": "Relay Installation",
+      "variants": [
+        "Enodia",
+        "Ichnaea"
+      ]
+    },
+    {
+      "key": "installation_pirate_base",
+      "name": "Pirate Base Installation",
+      "category": "Orbital Installation",
+      "location": "orbital",
+      "tier": 1,
+      "isPort": false,
+      "costT2": 0,
+      "costT3": 0,
+      "rewardT2": 1,
+      "rewardT3": 0,
+      "economy": "Service",
+      "strongLinkWeight": 0.4,
+      "requires": [],
+      "unlocksServices": [
+        "Black Market (Link)"
+      ],
+      "stats": {
+        "population": 0,
+        "security": -4,
+        "techLevel": 0,
+        "wealth": 3,
+        "standardOfLiving": -2,
+        "developmentLevel": 0
+      },
+      "estimatedTons": 7900,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 2700
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 1800
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 1600
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 1000
+        },
+        {
+          "symbol": "battleweapons",
+          "name": "Battle Weapons",
+          "amount": 800
+        }
+      ],
+      "buildType": "Pirate Base",
+      "variants": [
+        "Apate",
+        "Laverna"
+      ]
+    },
+    {
+      "key": "installation_military",
+      "name": "Military Installation",
+      "category": "Orbital Installation",
+      "location": "orbital",
+      "tier": 2,
+      "isPort": false,
+      "costT2": 1,
+      "costT3": 0,
+      "rewardT2": 0,
+      "rewardT3": 1,
+      "economy": "Military",
+      "strongLinkWeight": 0.6,
+      "requires": [
+        "any:settlement_military,outpost_military,installation_security"
+      ],
+      "unlocksServices": [
+        "Combat Outfitting (Link)"
+      ],
+      "stats": {
+        "population": 1,
+        "security": 5,
+        "techLevel": 1,
+        "wealth": 0,
+        "standardOfLiving": 0,
+        "developmentLevel": 2
+      },
+      "estimatedTons": 11500,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 3900
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 2700
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 2100
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 1500
+        },
+        {
+          "symbol": "reactivearmour",
+          "name": "Reactive Armour",
+          "amount": 700
+        },
+        {
+          "symbol": "liquidoxygen",
+          "name": "Liquid Oxygen",
+          "amount": 600
+        }
+      ],
+      "buildType": "Military Installation",
+      "variants": [
+        "Vacuna",
+        "Alastor"
+      ]
+    },
+    {
+      "key": "installation_security",
+      "name": "Security Station",
+      "category": "Orbital Installation",
+      "location": "orbital",
+      "tier": 2,
+      "isPort": false,
+      "costT2": 1,
+      "costT3": 0,
+      "rewardT2": 0,
+      "rewardT3": 1,
+      "economy": "Military",
+      "strongLinkWeight": 0.6,
+      "requires": [
+        "any:installation_relay,installation_comms"
+      ],
+      "unlocksServices": [
+        "System Security Patrols"
+      ],
+      "stats": {
+        "population": 1,
+        "security": 4,
+        "techLevel": 1,
+        "wealth": 0,
+        "standardOfLiving": 1,
+        "developmentLevel": 1
+      },
+      "estimatedTons": 11200,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 3800
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 2600
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 2100
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 1400
+        },
+        {
+          "symbol": "liquidoxygen",
+          "name": "Liquid Oxygen",
+          "amount": 700
+        },
+        {
+          "symbol": "reactivearmour",
+          "name": "Reactive Armour",
+          "amount": 600
+        }
+      ],
+      "buildType": "Security Station",
+      "variants": [
+        "Dicaeosyne",
+        "Poena",
+        "Eunomia",
+        "Nomos"
+      ]
+    },
+    {
+      "key": "installation_government",
+      "name": "Government Installation",
+      "category": "Orbital Installation",
+      "location": "orbital",
+      "tier": 2,
+      "isPort": false,
+      "costT2": 1,
+      "costT3": 0,
+      "rewardT2": 0,
+      "rewardT3": 1,
+      "economy": "Service",
+      "strongLinkWeight": 0.6,
+      "requires": [],
+      "unlocksServices": [],
+      "stats": {
+        "population": 1,
+        "security": 2,
+        "techLevel": 1,
+        "wealth": 2,
+        "standardOfLiving": 3,
+        "developmentLevel": 2
+      },
+      "estimatedTons": 10900,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 3600
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 2600
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 2100
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 1400
+        },
+        {
+          "symbol": "computercomponents",
+          "name": "Computer Components",
+          "amount": 600
+        },
+        {
+          "symbol": "liquidoxygen",
+          "name": "Liquid Oxygen",
+          "amount": 600
+        }
+      ],
+      "buildType": "Government Installation",
+      "variants": [
+        "Harmonia"
+      ]
+    },
+    {
+      "key": "installation_medical",
+      "name": "Medical Installation",
+      "category": "Orbital Installation",
+      "location": "orbital",
+      "tier": 2,
+      "isPort": false,
+      "costT2": 1,
+      "costT3": 0,
+      "rewardT2": 0,
+      "rewardT3": 1,
+      "economy": "High Tech",
+      "strongLinkWeight": 0.6,
+      "requires": [],
+      "unlocksServices": [
+        "Vista Genomics (Link)"
+      ],
+      "stats": {
+        "population": 2,
+        "security": 0,
+        "techLevel": 3,
+        "wealth": 1,
+        "standardOfLiving": 4,
+        "developmentLevel": 1
+      },
+      "estimatedTons": 11400,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 3500
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 2700
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 2100
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 1500
+        },
+        {
+          "symbol": "medicaldiagnosticequipment",
+          "name": "Medical Diagnostic Equipment",
+          "amount": 900
+        },
+        {
+          "symbol": "basicmedicines",
+          "name": "Basic Medicines",
+          "amount": 700
+        }
+      ],
+      "buildType": "Medical Installation",
+      "variants": [
+        "Asclepius",
+        "Eupraxia"
+      ]
+    },
+    {
+      "key": "installation_research",
+      "name": "Research Bio / Orbital Station",
+      "category": "Orbital Installation",
+      "location": "orbital",
+      "tier": 2,
+      "isPort": false,
+      "costT2": 1,
+      "costT3": 0,
+      "rewardT2": 0,
+      "rewardT3": 1,
+      "economy": "High Tech",
+      "strongLinkWeight": 0.6,
+      "requires": [],
+      "unlocksServices": [
+        "Vista Genomics (Link)",
+        "High Tech Boost"
+      ],
+      "stats": {
+        "population": 1,
+        "security": 0,
+        "techLevel": 4,
+        "wealth": 1,
+        "standardOfLiving": 2,
+        "developmentLevel": 2
+      },
+      "estimatedTons": 11800,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 3600
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 2700
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 2200
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 1500
+        },
+        {
+          "symbol": "computercomponents",
+          "name": "Computer Components",
+          "amount": 900
+        },
+        {
+          "symbol": "insulatingmembrane",
+          "name": "Insulating Membrane",
+          "amount": 900
+        }
+      ],
+      "buildType": "Research Bio Station",
+      "variants": [
+        "Astraeus",
+        "Coeus",
+        "Dodona",
+        "Dione"
+      ]
+    },
+    {
+      "key": "installation_tourist_bar",
+      "name": "Space Bar / Tourist Installation",
+      "category": "Orbital Installation",
+      "location": "orbital",
+      "tier": 2,
+      "isPort": false,
+      "costT2": 1,
+      "costT3": 0,
+      "rewardT2": 0,
+      "rewardT3": 1,
+      "economy": "Tourism",
+      "strongLinkWeight": 0.6,
+      "requires": [],
+      "unlocksServices": [
+        "Passenger Lounge (Link)"
+      ],
+      "stats": {
+        "population": 1,
+        "security": -1,
+        "techLevel": 0,
+        "wealth": 4,
+        "standardOfLiving": 3,
+        "developmentLevel": 1
+      },
+      "estimatedTons": 10600,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 3400
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 2500
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 2000
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 1300
+        },
+        {
+          "symbol": "wine",
+          "name": "Wine",
+          "amount": 700
+        },
+        {
+          "symbol": "liquor",
+          "name": "Liquor",
+          "amount": 700
+        }
+      ],
+      "buildType": "Tourist / Space Bar",
+      "variants": [
+        "Bacchus",
+        "Dionysus",
+        "Hedone",
+        "Opora",
+        "Pasithea"
+      ]
+    },
+    {
+      "key": "starport_coriolis",
+      "name": "Coriolis Starport",
+      "category": "Orbital Starport",
+      "location": "orbital",
+      "tier": 2,
+      "isPort": true,
+      "costT2": 3,
+      "costT3": 0,
+      "rewardT2": 0,
+      "rewardT3": 1,
+      "economy": "Colony",
+      "strongLinkWeight": 0.6,
+      "requires": [],
+      "unlocksServices": [
+        "Large Pads",
+        "Market",
+        "Shipyard (Tech 35+)",
+        "Outfitting"
+      ],
+      "stats": {
+        "population": 4,
+        "security": 2,
+        "techLevel": 2,
+        "wealth": 3,
+        "standardOfLiving": 2,
+        "developmentLevel": 3
+      },
+      "estimatedTons": 53200,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 14800
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 10800
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 11200
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 8600
+        },
+        {
+          "symbol": "liquidoxygen",
+          "name": "Liquid Oxygen",
+          "amount": 3800
+        },
+        {
+          "symbol": "ceramiccomposites",
+          "name": "Ceramic Composites",
+          "amount": 1800
+        },
+        {
+          "symbol": "insulatingmembrane",
+          "name": "Insulating Membrane",
+          "amount": 1200
+        },
+        {
+          "symbol": "computercomponents",
+          "name": "Computer Components",
+          "amount": 1000
+        }
+      ],
+      "buildType": "Coriolis Starport",
+      "variants": [
+        "No Truss",
+        "Dual Truss",
+        "Quad Truss"
+      ]
+    },
+    {
+      "key": "starport_asteroid",
+      "name": "Asteroid Base",
+      "category": "Orbital Starport",
+      "location": "orbital",
+      "tier": 2,
+      "isPort": true,
+      "costT2": 3,
+      "costT3": 0,
+      "rewardT2": 0,
+      "rewardT3": 1,
+      "economy": "Extraction",
+      "strongLinkWeight": 0.6,
+      "requires": [
+        "body:ringed"
+      ],
+      "unlocksServices": [
+        "Large Pads",
+        "Market",
+        "Outfitting"
+      ],
+      "stats": {
+        "population": 3,
+        "security": 1,
+        "techLevel": 1,
+        "wealth": 4,
+        "standardOfLiving": 1,
+        "developmentLevel": 2
+      },
+      "estimatedTons": 52400,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 15200
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 11000
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 10400
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 8400
+        },
+        {
+          "symbol": "liquidoxygen",
+          "name": "Liquid Oxygen",
+          "amount": 3600
+        },
+        {
+          "symbol": "ceramiccomposites",
+          "name": "Ceramic Composites",
+          "amount": 1800
+        },
+        {
+          "symbol": "semiconductors",
+          "name": "Semiconductors",
+          "amount": 1000
+        },
+        {
+          "symbol": "superconductors",
+          "name": "Superconductors",
+          "amount": 1000
+        }
+      ],
+      "buildType": "Asteroid Base",
+      "variants": [
+        "Asteroid Base"
+      ]
+    },
+    {
+      "key": "starport_orbis",
+      "name": "Orbis Starport",
+      "category": "Orbital Starport",
+      "location": "orbital",
+      "tier": 3,
+      "isPort": true,
+      "costT2": 0,
+      "costT3": 6,
+      "rewardT2": 0,
+      "rewardT3": 0,
+      "economy": "Colony",
+      "strongLinkWeight": 0.8,
+      "requires": [],
+      "unlocksServices": [
+        "Large Pads",
+        "Market",
+        "Shipyard",
+        "Outfitting"
+      ],
+      "stats": {
+        "population": 10,
+        "security": 4,
+        "techLevel": 5,
+        "wealth": 8,
+        "standardOfLiving": 6,
+        "developmentLevel": 8
+      },
+      "estimatedTons": 205000,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 58000
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 44000
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 41000
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 34000
+        },
+        {
+          "symbol": "liquidoxygen",
+          "name": "Liquid Oxygen",
+          "amount": 14000
+        },
+        {
+          "symbol": "ceramiccomposites",
+          "name": "Ceramic Composites",
+          "amount": 6000
+        },
+        {
+          "symbol": "insulatingmembrane",
+          "name": "Insulating Membrane",
+          "amount": 4200
+        },
+        {
+          "symbol": "computercomponents",
+          "name": "Computer Components",
+          "amount": 3800
+        }
+      ],
+      "buildType": "Orbis Starport",
+      "variants": [
+        "Apollo",
+        "Artemis"
+      ]
+    },
+    {
+      "key": "starport_ocellus",
+      "name": "Ocellus Starport",
+      "category": "Orbital Starport",
+      "location": "orbital",
+      "tier": 3,
+      "isPort": true,
+      "costT2": 0,
+      "costT3": 6,
+      "rewardT2": 0,
+      "rewardT3": 0,
+      "economy": "Colony",
+      "strongLinkWeight": 0.8,
+      "requires": [],
+      "unlocksServices": [
+        "Large Pads",
+        "Market",
+        "Shipyard",
+        "Outfitting"
+      ],
+      "stats": {
+        "population": 10,
+        "security": 5,
+        "techLevel": 6,
+        "wealth": 7,
+        "standardOfLiving": 6,
+        "developmentLevel": 8
+      },
+      "estimatedTons": 208000,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 59000
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 44500
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 41500
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 34500
+        },
+        {
+          "symbol": "liquidoxygen",
+          "name": "Liquid Oxygen",
+          "amount": 14200
+        },
+        {
+          "symbol": "ceramiccomposites",
+          "name": "Ceramic Composites",
+          "amount": 6100
+        },
+        {
+          "symbol": "insulatingmembrane",
+          "name": "Insulating Membrane",
+          "amount": 4200
+        },
+        {
+          "symbol": "computercomponents",
+          "name": "Computer Components",
+          "amount": 4000
+        }
+      ],
+      "buildType": "Ocellus Starport",
+      "variants": [
+        "Ocellus"
+      ]
+    },
+    {
+      "key": "planetary_port_outpost",
+      "name": "Planetary Outpost (Civilian)",
+      "category": "Planetary Port",
+      "location": "surface",
+      "tier": 1,
+      "isPort": true,
+      "costT2": 0,
+      "costT3": 0,
+      "rewardT2": 1,
+      "rewardT3": 0,
+      "economy": "Colony",
+      "strongLinkWeight": 0.4,
+      "requires": [],
+      "unlocksServices": [
+        "Large Pads",
+        "Market"
+      ],
+      "stats": {
+        "population": 2,
+        "security": 1,
+        "techLevel": 1,
+        "wealth": 2,
+        "standardOfLiving": 1,
+        "developmentLevel": 1
+      },
+      "estimatedTons": 36500,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 10500
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 8600
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 7200
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 5800
+        },
+        {
+          "symbol": "liquidoxygen",
+          "name": "Liquid Oxygen",
+          "amount": 2400
+        },
+        {
+          "symbol": "ceramiccomposites",
+          "name": "Ceramic Composites",
+          "amount": 1200
+        },
+        {
+          "symbol": "computercomponents",
+          "name": "Computer Components",
+          "amount": 800
+        }
+      ],
+      "buildType": "Planetary Outpost (Civilian)",
+      "variants": [
+        "Hestia",
+        "Decima",
+        "Atropos"
+      ]
+    },
+    {
+      "key": "planetary_port_industrial",
+      "name": "Planetary Outpost (Industrial)",
+      "category": "Planetary Port",
+      "location": "surface",
+      "tier": 1,
+      "isPort": true,
+      "costT2": 0,
+      "costT3": 0,
+      "rewardT2": 1,
+      "rewardT3": 0,
+      "economy": "Industrial",
+      "strongLinkWeight": 0.4,
+      "requires": [],
+      "unlocksServices": [
+        "Large Pads",
+        "Market",
+        "Outfitting (Basic)"
+      ],
+      "stats": {
+        "population": 2,
+        "security": 0,
+        "techLevel": 1,
+        "wealth": 2,
+        "standardOfLiving": 0,
+        "developmentLevel": 3
+      },
+      "estimatedTons": 37400,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 11200
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 8800
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 7200
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 5900
+        },
+        {
+          "symbol": "liquidoxygen",
+          "name": "Liquid Oxygen",
+          "amount": 2400
+        },
+        {
+          "symbol": "powergenerators",
+          "name": "Power Generators",
+          "amount": 1000
+        },
+        {
+          "symbol": "semiconductors",
+          "name": "Semiconductors",
+          "amount": 900
+        }
+      ],
+      "buildType": "Planetary Outpost (Industrial)",
+      "variants": [
+        "Nona",
+        "Lachesis",
+        "Clotho"
+      ]
+    },
+    {
+      "key": "planetary_port_scientific",
+      "name": "Planetary Outpost (Scientific)",
+      "category": "Planetary Port",
+      "location": "surface",
+      "tier": 1,
+      "isPort": true,
+      "costT2": 0,
+      "costT3": 0,
+      "rewardT2": 1,
+      "rewardT3": 0,
+      "economy": "High Tech",
+      "strongLinkWeight": 0.4,
+      "requires": [],
+      "unlocksServices": [
+        "Large Pads",
+        "Market",
+        "Vista Genomics (Link)"
+      ],
+      "stats": {
+        "population": 2,
+        "security": 0,
+        "techLevel": 3,
+        "wealth": 1,
+        "standardOfLiving": 2,
+        "developmentLevel": 1
+      },
+      "estimatedTons": 36900,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 10200
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 8500
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 7400
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 5800
+        },
+        {
+          "symbol": "liquidoxygen",
+          "name": "Liquid Oxygen",
+          "amount": 2400
+        },
+        {
+          "symbol": "computercomponents",
+          "name": "Computer Components",
+          "amount": 1400
+        },
+        {
+          "symbol": "medicaldiagnosticequipment",
+          "name": "Medical Diagnostic Equipment",
+          "amount": 1200
+        }
+      ],
+      "buildType": "Planetary Outpost (Scientific)",
+      "variants": [
+        "Morta"
+      ]
+    },
+    {
+      "key": "planetary_port_large",
+      "name": "Large Planetary Port (T3)",
+      "category": "Planetary Port",
+      "location": "surface",
+      "tier": 3,
+      "isPort": true,
+      "costT2": 0,
+      "costT3": 6,
+      "rewardT2": 0,
+      "rewardT3": 0,
+      "economy": "Colony",
+      "strongLinkWeight": 0.8,
+      "requires": [],
+      "unlocksServices": [
+        "Large Pads",
+        "Market",
+        "Shipyard",
+        "Outfitting"
+      ],
+      "stats": {
+        "population": 9,
+        "security": 4,
+        "techLevel": 5,
+        "wealth": 7,
+        "standardOfLiving": 5,
+        "developmentLevel": 7
+      },
+      "estimatedTons": 214000,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 60000
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 49000
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 42000
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 35000
+        },
+        {
+          "symbol": "liquidoxygen",
+          "name": "Liquid Oxygen",
+          "amount": 14000
+        },
+        {
+          "symbol": "ceramiccomposites",
+          "name": "Ceramic Composites",
+          "amount": 6000
+        },
+        {
+          "symbol": "insulatingmembrane",
+          "name": "Insulating Membrane",
+          "amount": 4000
+        },
+        {
+          "symbol": "computercomponents",
+          "name": "Computer Components",
+          "amount": 4000
+        }
+      ],
+      "buildType": "Large Planetary Port (T3)",
+      "variants": [
+        "Zeus",
+        "Hera",
+        "Poseidon",
+        "Aphrodite"
+      ]
+    },
+    {
+      "key": "settlement_agri_small",
+      "name": "Agriculture Settlement (Small)",
+      "category": "Surface Settlement",
+      "location": "surface",
+      "tier": 1,
+      "isPort": false,
+      "costT2": 0,
+      "costT3": 0,
+      "rewardT2": 1,
+      "rewardT3": 0,
+      "economy": "Agriculture",
+      "strongLinkWeight": 0.4,
+      "requires": [],
+      "unlocksServices": [],
+      "stats": {
+        "population": 1,
+        "security": 0,
+        "techLevel": 0,
+        "wealth": 1,
+        "standardOfLiving": 2,
+        "developmentLevel": 0
+      },
+      "estimatedTons": 3100,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 900
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 700
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 600
+        },
+        {
+          "symbol": "water",
+          "name": "Water",
+          "amount": 500
+        },
+        {
+          "symbol": "bioreducinglichen",
+          "name": "Bioreducing Lichen",
+          "amount": 400
+        }
+      ],
+      "buildType": "Agriculture Settlement (Small)",
+      "variants": []
+    },
+    {
+      "key": "settlement_agri_large",
+      "name": "Agriculture Settlement (Large)",
+      "category": "Surface Settlement",
+      "location": "surface",
+      "tier": 2,
+      "isPort": false,
+      "costT2": 1,
+      "costT3": 0,
+      "rewardT2": 0,
+      "rewardT3": 2,
+      "economy": "Agriculture",
+      "strongLinkWeight": 0.8,
+      "requires": [],
+      "unlocksServices": [],
+      "stats": {
+        "population": 3,
+        "security": 0,
+        "techLevel": 0,
+        "wealth": 3,
+        "standardOfLiving": 5,
+        "developmentLevel": 1
+      },
+      "estimatedTons": 8400,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 2500
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 1800
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 1600
+        },
+        {
+          "symbol": "water",
+          "name": "Water",
+          "amount": 1400
+        },
+        {
+          "symbol": "bioreducinglichen",
+          "name": "Bioreducing Lichen",
+          "amount": 1100
+        }
+      ],
+      "buildType": "Agriculture Settlement (Large)",
+      "variants": []
+    },
+    {
+      "key": "settlement_mining_small",
+      "name": "Mining Settlement (Small / Med)",
+      "category": "Surface Settlement",
+      "location": "surface",
+      "tier": 1,
+      "isPort": false,
+      "costT2": 0,
+      "costT3": 0,
+      "rewardT2": 1,
+      "rewardT3": 0,
+      "economy": "Extraction",
+      "strongLinkWeight": 0.4,
+      "requires": [],
+      "unlocksServices": [],
+      "stats": {
+        "population": 1,
+        "security": 0,
+        "techLevel": 0,
+        "wealth": 2,
+        "standardOfLiving": 0,
+        "developmentLevel": 1
+      },
+      "estimatedTons": 3200,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 1000
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 800
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 700
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 500
+        },
+        {
+          "symbol": "liquidoxygen",
+          "name": "Liquid Oxygen",
+          "amount": 200
+        }
+      ],
+      "buildType": "Mining Settlement (Small / Med)",
+      "variants": []
+    },
+    {
+      "key": "settlement_mining_large",
+      "name": "Mining Settlement (Large)",
+      "category": "Surface Settlement",
+      "location": "surface",
+      "tier": 2,
+      "isPort": false,
+      "costT2": 1,
+      "costT3": 0,
+      "rewardT2": 0,
+      "rewardT3": 2,
+      "economy": "Extraction",
+      "strongLinkWeight": 0.8,
+      "requires": [],
+      "unlocksServices": [],
+      "stats": {
+        "population": 2,
+        "security": -1,
+        "techLevel": 0,
+        "wealth": 5,
+        "standardOfLiving": 0,
+        "developmentLevel": 2
+      },
+      "estimatedTons": 8600,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 2800
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 2000
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 1800
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 1400
+        },
+        {
+          "symbol": "liquidoxygen",
+          "name": "Liquid Oxygen",
+          "amount": 600
+        }
+      ],
+      "buildType": "Mining Settlement (Large)",
+      "variants": []
+    },
+    {
+      "key": "settlement_industrial_small",
+      "name": "Industrial Settlement (Small / Med)",
+      "category": "Surface Settlement",
+      "location": "surface",
+      "tier": 1,
+      "isPort": false,
+      "costT2": 0,
+      "costT3": 0,
+      "rewardT2": 1,
+      "rewardT3": 0,
+      "economy": "Industrial",
+      "strongLinkWeight": 0.4,
+      "requires": [],
+      "unlocksServices": [],
+      "stats": {
+        "population": 1,
+        "security": 0,
+        "techLevel": 1,
+        "wealth": 2,
+        "standardOfLiving": 0,
+        "developmentLevel": 2
+      },
+      "estimatedTons": 3400,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 1100
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 800
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 700
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 500
+        },
+        {
+          "symbol": "powergenerators",
+          "name": "Power Generators",
+          "amount": 300
+        }
+      ],
+      "buildType": "Industrial Settlement (Small / Med)",
+      "variants": []
+    },
+    {
+      "key": "settlement_industrial_large",
+      "name": "Industrial Settlement (Large)",
+      "category": "Surface Settlement",
+      "location": "surface",
+      "tier": 2,
+      "isPort": false,
+      "costT2": 1,
+      "costT3": 0,
+      "rewardT2": 0,
+      "rewardT3": 2,
+      "economy": "Industrial",
+      "strongLinkWeight": 0.8,
+      "requires": [],
+      "unlocksServices": [],
+      "stats": {
+        "population": 3,
+        "security": 0,
+        "techLevel": 2,
+        "wealth": 4,
+        "standardOfLiving": 0,
+        "developmentLevel": 5
+      },
+      "estimatedTons": 8900,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 3000
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 2100
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 1800
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 1400
+        },
+        {
+          "symbol": "powergenerators",
+          "name": "Power Generators",
+          "amount": 600
+        }
+      ],
+      "buildType": "Industrial Settlement (Large)",
+      "variants": []
+    },
+    {
+      "key": "settlement_military",
+      "name": "Military Settlement (Small / Med)",
+      "category": "Surface Settlement",
+      "location": "surface",
+      "tier": 1,
+      "isPort": false,
+      "costT2": 0,
+      "costT3": 0,
+      "rewardT2": 1,
+      "rewardT3": 0,
+      "economy": "Military",
+      "strongLinkWeight": 0.4,
+      "requires": [],
+      "unlocksServices": [],
+      "stats": {
+        "population": 1,
+        "security": 3,
+        "techLevel": 1,
+        "wealth": 0,
+        "standardOfLiving": 0,
+        "developmentLevel": 1
+      },
+      "estimatedTons": 3500,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 1200
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 900
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 700
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 500
+        },
+        {
+          "symbol": "reactivearmour",
+          "name": "Reactive Armour",
+          "amount": 200
+        }
+      ],
+      "buildType": "Military Settlement (Small / Med)",
+      "variants": []
+    },
+    {
+      "key": "settlement_research_large",
+      "name": "Bio / Research Settlement (Large)",
+      "category": "Surface Settlement",
+      "location": "surface",
+      "tier": 2,
+      "isPort": false,
+      "costT2": 1,
+      "costT3": 0,
+      "rewardT2": 0,
+      "rewardT3": 2,
+      "economy": "High Tech",
+      "strongLinkWeight": 0.8,
+      "requires": [],
+      "unlocksServices": [
+        "Vista Genomics (Link)"
+      ],
+      "stats": {
+        "population": 2,
+        "security": 0,
+        "techLevel": 5,
+        "wealth": 2,
+        "standardOfLiving": 3,
+        "developmentLevel": 2
+      },
+      "estimatedTons": 8700,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 2600
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 2000
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 1700
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 1300
+        },
+        {
+          "symbol": "computercomponents",
+          "name": "Computer Components",
+          "amount": 600
+        },
+        {
+          "symbol": "medicaldiagnosticequipment",
+          "name": "Medical Diagnostic Equipment",
+          "amount": 500
+        }
+      ],
+      "buildType": "Bio / Research Settlement (Large)",
+      "variants": []
+    },
+    {
+      "key": "settlement_tourism_large",
+      "name": "Tourism Settlement (Large)",
+      "category": "Surface Settlement",
+      "location": "surface",
+      "tier": 2,
+      "isPort": false,
+      "costT2": 1,
+      "costT3": 0,
+      "rewardT2": 0,
+      "rewardT3": 2,
+      "economy": "Tourism",
+      "strongLinkWeight": 0.8,
+      "requires": [],
+      "unlocksServices": [
+        "Passenger Lounge (Link)"
+      ],
+      "stats": {
+        "population": 3,
+        "security": -1,
+        "techLevel": 1,
+        "wealth": 5,
+        "standardOfLiving": 4,
+        "developmentLevel": 1
+      },
+      "estimatedTons": 8300,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 2500
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 1900
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 1600
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 1200
+        },
+        {
+          "symbol": "wine",
+          "name": "Wine",
+          "amount": 600
+        },
+        {
+          "symbol": "foodcartridges",
+          "name": "Food Cartridges",
+          "amount": 500
+        }
+      ],
+      "buildType": "Tourism Settlement (Large)",
+      "variants": []
+    },
+    {
+      "key": "hub_refinery",
+      "name": "Refinery Hub",
+      "category": "Surface Hub",
+      "location": "surface",
+      "tier": 2,
+      "isPort": false,
+      "costT2": 1,
+      "costT3": 0,
+      "rewardT2": 0,
+      "rewardT3": 1,
+      "economy": "Refinery",
+      "strongLinkWeight": 0.6,
+      "requires": [],
+      "unlocksServices": [
+        "CMM / Metals Production (Link)"
+      ],
+      "stats": {
+        "population": 1,
+        "security": -1,
+        "techLevel": 1,
+        "wealth": 3,
+        "standardOfLiving": 0,
+        "developmentLevel": 4
+      },
+      "estimatedTons": 9900,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 3200
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 2600
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 2000
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 1400
+        },
+        {
+          "symbol": "liquidoxygen",
+          "name": "Liquid Oxygen",
+          "amount": 700
+        }
+      ],
+      "buildType": "Refinery Hub",
+      "variants": []
+    },
+    {
+      "key": "hub_extraction",
+      "name": "Extraction Hub",
+      "category": "Surface Hub",
+      "location": "surface",
+      "tier": 2,
+      "isPort": false,
+      "costT2": 1,
+      "costT3": 0,
+      "rewardT2": 0,
+      "rewardT3": 1,
+      "economy": "Extraction",
+      "strongLinkWeight": 0.6,
+      "requires": [],
+      "unlocksServices": [],
+      "stats": {
+        "population": 1,
+        "security": -1,
+        "techLevel": 0,
+        "wealth": 4,
+        "standardOfLiving": 0,
+        "developmentLevel": 3
+      },
+      "estimatedTons": 9800,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 3200
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 2500
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 2000
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 1400
+        },
+        {
+          "symbol": "liquidoxygen",
+          "name": "Liquid Oxygen",
+          "amount": 700
+        }
+      ],
+      "buildType": "Extraction Hub",
+      "variants": []
+    },
+    {
+      "key": "hub_industrial",
+      "name": "Industrial Hub",
+      "category": "Surface Hub",
+      "location": "surface",
+      "tier": 2,
+      "isPort": false,
+      "costT2": 1,
+      "costT3": 0,
+      "rewardT2": 0,
+      "rewardT3": 1,
+      "economy": "Industrial",
+      "strongLinkWeight": 0.6,
+      "requires": [],
+      "unlocksServices": [],
+      "stats": {
+        "population": 1,
+        "security": 0,
+        "techLevel": 1,
+        "wealth": 3,
+        "standardOfLiving": 0,
+        "developmentLevel": 5
+      },
+      "estimatedTons": 10200,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 3400
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 2500
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 2100
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 1500
+        },
+        {
+          "symbol": "powergenerators",
+          "name": "Power Generators",
+          "amount": 700
+        }
+      ],
+      "buildType": "Industrial Hub",
+      "variants": []
+    },
+    {
+      "key": "hub_hightech",
+      "name": "High Tech Hub",
+      "category": "Surface Hub",
+      "location": "surface",
+      "tier": 2,
+      "isPort": false,
+      "costT2": 1,
+      "costT3": 0,
+      "rewardT2": 0,
+      "rewardT3": 1,
+      "economy": "High Tech",
+      "strongLinkWeight": 0.6,
+      "requires": [
+        "any:installation_comms,installation_relay,installation_research,outpost_scientific"
+      ],
+      "unlocksServices": [
+        "Shipyard Tech Progress"
+      ],
+      "stats": {
+        "population": 1,
+        "security": 0,
+        "techLevel": 5,
+        "wealth": 2,
+        "standardOfLiving": 2,
+        "developmentLevel": 3
+      },
+      "estimatedTons": 10400,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 3000
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 2400
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 2100
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 1500
+        },
+        {
+          "symbol": "computercomponents",
+          "name": "Computer Components",
+          "amount": 800
+        },
+        {
+          "symbol": "semiconductors",
+          "name": "Semiconductors",
+          "amount": 600
+        }
+      ],
+      "buildType": "High Tech Hub",
+      "variants": []
+    },
+    {
+      "key": "hub_scientific",
+      "name": "Scientific Hub",
+      "category": "Surface Hub",
+      "location": "surface",
+      "tier": 2,
+      "isPort": false,
+      "costT2": 1,
+      "costT3": 0,
+      "rewardT2": 0,
+      "rewardT3": 1,
+      "economy": "High Tech",
+      "strongLinkWeight": 0.6,
+      "requires": [],
+      "unlocksServices": [
+        "Vista Genomics (Link)",
+        "Universal Cartographics (Link)"
+      ],
+      "stats": {
+        "population": 1,
+        "security": 0,
+        "techLevel": 5,
+        "wealth": 1,
+        "standardOfLiving": 3,
+        "developmentLevel": 2
+      },
+      "estimatedTons": 10100,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 2900
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 2400
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 2000
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 1400
+        },
+        {
+          "symbol": "computercomponents",
+          "name": "Computer Components",
+          "amount": 750
+        },
+        {
+          "symbol": "medicaldiagnosticequipment",
+          "name": "Medical Diagnostic Equipment",
+          "amount": 650
+        }
+      ],
+      "buildType": "Scientific Hub",
+      "variants": []
+    },
+    {
+      "key": "hub_exploration",
+      "name": "Exploration Hub",
+      "category": "Surface Hub",
+      "location": "surface",
+      "tier": 2,
+      "isPort": false,
+      "costT2": 1,
+      "costT3": 0,
+      "rewardT2": 0,
+      "rewardT3": 1,
+      "economy": "High Tech",
+      "strongLinkWeight": 0.6,
+      "requires": [
+        "any:installation_comms,installation_satellite"
+      ],
+      "unlocksServices": [
+        "Universal Cartographics (Link)",
+        "Vista Genomics (Link)"
+      ],
+      "stats": {
+        "population": 1,
+        "security": 0,
+        "techLevel": 4,
+        "wealth": 1,
+        "standardOfLiving": 2,
+        "developmentLevel": 2
+      },
+      "estimatedTons": 9900,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 2900
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 2300
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 2000
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 1400
+        },
+        {
+          "symbol": "computercomponents",
+          "name": "Computer Components",
+          "amount": 700
+        },
+        {
+          "symbol": "insulatingmembrane",
+          "name": "Insulating Membrane",
+          "amount": 600
+        }
+      ],
+      "buildType": "Exploration Hub",
+      "variants": []
+    },
+    {
+      "key": "hub_military",
+      "name": "Military Hub",
+      "category": "Surface Hub",
+      "location": "surface",
+      "tier": 2,
+      "isPort": false,
+      "costT2": 1,
+      "costT3": 0,
+      "rewardT2": 0,
+      "rewardT3": 1,
+      "economy": "Military",
+      "strongLinkWeight": 0.6,
+      "requires": [
+        "any:settlement_military,installation_military,installation_security"
+      ],
+      "unlocksServices": [
+        "System Security Patrols"
+      ],
+      "stats": {
+        "population": 1,
+        "security": 5,
+        "techLevel": 1,
+        "wealth": 0,
+        "standardOfLiving": 0,
+        "developmentLevel": 2
+      },
+      "estimatedTons": 10300,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 3400
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 2300
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 2200
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 1600
+        },
+        {
+          "symbol": "reactivearmour",
+          "name": "Reactive Armour",
+          "amount": 800
+        }
+      ],
+      "buildType": "Military Hub",
+      "variants": []
+    },
+    {
+      "key": "hub_civilian",
+      "name": "Civilian / Outpost Hub",
+      "category": "Surface Hub",
+      "location": "surface",
+      "tier": 2,
+      "isPort": false,
+      "costT2": 1,
+      "costT3": 0,
+      "rewardT2": 0,
+      "rewardT3": 1,
+      "economy": "Service",
+      "strongLinkWeight": 0.6,
+      "requires": [],
+      "unlocksServices": [],
+      "stats": {
+        "population": 3,
+        "security": 1,
+        "techLevel": 1,
+        "wealth": 2,
+        "standardOfLiving": 4,
+        "developmentLevel": 2
+      },
+      "estimatedTons": 9700,
+      "commodities": [
+        {
+          "symbol": "steel",
+          "name": "Steel",
+          "amount": 3100
+        },
+        {
+          "symbol": "cmmcomposite",
+          "name": "CMM Composite",
+          "amount": 2300
+        },
+        {
+          "symbol": "aluminium",
+          "name": "Aluminium",
+          "amount": 2000
+        },
+        {
+          "symbol": "titanium",
+          "name": "Titanium",
+          "amount": 1300
+        },
+        {
+          "symbol": "water",
+          "name": "Water",
+          "amount": 500
+        },
+        {
+          "symbol": "foodcartridges",
+          "name": "Food Cartridges",
+          "amount": 500
+        }
+      ],
+      "buildType": "Civilian / Outpost Hub",
+      "variants": []
+    }
+  ]
+}

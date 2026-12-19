@@ -1,0 +1,18 @@
+# Never commit large model weights, compiled local lore indexes, user journal exports, or training checkpoints
+*.gguf
+*.bin
+*.safetensors
+*.pt
+*.pth
+*.imatrix
+*.sqlite
+*.db
+.venv/
+venv/
+__pycache__/
+*.pyc
+outputs/
+checkpoints/
+work/
+user_local_exports/
+frontier_quarantine/

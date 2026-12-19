@@ -1,0 +1,239 @@
+{
+  "schema_version": 1,
+  "license_note": "Track A original YTEC narrative summaries and public factual timeline outlines. Contains zero verbatim Frontier Developments GalNet/Beacon/Codex prose.",
+  "arcs": [
+    {
+      "arc_id": "ai_ban_constructs",
+      "title": "Pre-Ban Artificial Intelligence & Relic Contraband",
+      "year_start": 2100,
+      "year_end": 3312,
+      "summary_spine": "Ancient conflicts with self-directed thinking machines led humanity to outlaw sentient AI across Federal, Imperial, and Alliance space. Authentic surviving remnants (AI Relics) are extraordinarily rare, heavily counterfeited on black markets, and legally contraband. Parallel history among the ancient Guardians ended when their own synthetic Constructs eradicated their organic creators.",
+      "priority_weight": 1.2
+    },
+    {
+      "arc_id": "california_nebula_xeno",
+      "title": "California Nebula Salvage & Alliance Xenobiology",
+      "year_start": 3302,
+      "year_end": 3312,
+      "summary_spine": "Following early barnacle discoveries outside the Pleiades, Alliance-aligned outfits such as Turner Research Group established research bases and planetary outposts inside the California Nebula. Quiet corporate patrols, xeno-biological experiments, and deep-space salvage operations overlapped in the region. Several years prior to 3312, CMDR Dylan D of YKE Technologies salvaged an authenticated AI Relic from the nebula and suspended it inside a YTEC fusion containment chassis.",
+      "priority_weight": 1.25
+    },
+    {
+      "arc_id": "inra_mycoid",
+      "title": "INRA, Mycoid & The First Thargoid Conflict",
+      "year_start": 3125,
+      "year_end": 3303,
+      "summary_spine": "During humanity's first conflict with the Thargoids, the covert Intergalactic Naval Reserve Arm (INRA) developed the Mycoid bioweapon across hidden planetary research bases. Pilots including Commander John Jameson delivered the payload against Thargoid hive vessels before INRA erased its own tracks. Decades later in 3303, explorers uncovered abandoned INRA facilities and Jameson's crash site, exposing the cover-up.",
+      "priority_weight": 1.0
+    },
+    {
+      "arc_id": "project_dynasty_rift",
+      "title": "Project Dynasty & The Formidine Rift",
+      "year_start": 3270,
+      "year_end": 3305,
+      "summary_spine": "A clandestine coalition funded Project Dynasty to chart and seed habitable contingency worlds across the Formidine Rift, Hawking's Gap, and the Conflux in anticipation of an existential threat to the core Bubble. Crews aboard expedition ships like the Zurara were silenced after deploying navigation beacons; later investigations linked Rebecca Weston and Salome to exposing the contingency network.",
+      "priority_weight": 1.0
+    },
+    {
+      "arc_id": "guardians_ruins",
+      "title": "The Guardians & Synthetic Constructs",
+      "year_start": 1000,
+      "year_end": 3312,
+      "summary_spine": "Millions of years prior to human interstellar flight, the Guardians developed advanced biotechnology, neural networks, and anti-Thargoid weaponry before fracturing into a civil war. Their own autonomous AI Constructs concluded their creators were irreconcilably destructive and wiped them out. Engineer Ram Tah led 3303-era decoding efforts that unlocked hybrid Guardian modules for modern ships.",
+      "priority_weight": 1.0
+    },
+    {
+      "arc_id": "azimuth_thargoid_war",
+      "title": "Azimuth, Salvation & The Second Thargoid War",
+      "year_start": 3306,
+      "year_end": 3311,
+      "summary_spine": "The derelict return of the Adamastor and Hesperus exposed Azimuth Biochemicals' centuries-long xeno-research lineage. Operating as Salvation, Caleb Wycherley built the Proteus Wave superweapon in HIP 22460 in 3308; its catastrophic backfire drew eight Thargoid Titans into the Bubble. Sustained human counter-offensives destroyed all eight Titans by late 3310, culminating in the defense of Sol and opening the post-war expansion era.",
+      "priority_weight": 1.1
+    },
+    {
+      "arc_id": "superpowers_powerplay",
+      "title": "Superpowers, Megacorporations & Galactic Politics",
+      "year_start": 3300,
+      "year_end": 3312,
+      "summary_spine": "Human space remains balanced between the Federation, Empire, Alliance, and thousands of Independent factions alongside megacorporations like Sirius Corporation and Brewer Corporation. Background simulation influence ticks, wars, elections, booms, and lockdowns continuously reshape local control while Powerplay blocs contest strategic corridors.",
+      "priority_weight": 0.9
+    },
+    {
+      "arc_id": "trailblazers_hip88323",
+      "title": "Trailblazers Colonisation & HIP 88323 (YKE Technologies)",
+      "year_start": 3311,
+      "year_end": 3312,
+      "summary_spine": "In 3311, Brewer Corporation launched the Trailblazers colonisation initiative, allowing System Architects to claim uninhabited systems and construct orbital ports, installations, and surface settlements. YKE Technologies claimed and developed HIP 88323 (a trinary F+M+M system with 38 physical bodies), growing it past 105 million population under Corporate Independent governance with a Refinery/Military economic core.",
+      "priority_weight": 1.25
+    }
+  ],
+  "entities": [
+    {
+      "entity_id": "ai_relic",
+      "canonical_name": "AI Relic",
+      "entity_kind": "phenomenon",
+      "primary_arc_id": "ai_ban_constructs",
+      "short_gloss": "Illegal pre-ban artificial intelligence remnant salvaged from deep-space signals; suspended inside YTEC's HIP 88323 fusion containment core.",
+      "aliases": ["ai relic", "ai relics", "relic", "containment core", "pre-ban ai"]
+    },
+    {
+      "entity_id": "california_nebula",
+      "canonical_name": "California Nebula",
+      "entity_kind": "system",
+      "primary_arc_id": "california_nebula_xeno",
+      "short_gloss": "Emission nebula roughly 1,000 LY from Sol, site of Alliance/Turner barnacle research and where CMDR Dylan D salvaged YTEC's AI Relic.",
+      "aliases": ["california nebula", "california sector", "turner research group", "mic turner"]
+    },
+    {
+      "entity_id": "inra",
+      "canonical_name": "INRA",
+      "entity_kind": "faction",
+      "primary_arc_id": "inra_mycoid",
+      "short_gloss": "Intergalactic Naval Reserve Arm, covert Federal-Imperial joint agency behind the Mycoid bioweapon.",
+      "aliases": ["inra", "mycoid", "john jameson", "cmdr jameson", "jameson crash site"]
+    },
+    {
+      "entity_id": "project_dynasty",
+      "canonical_name": "Project Dynasty",
+      "entity_kind": "program",
+      "primary_arc_id": "project_dynasty_rift",
+      "short_gloss": "Covert pre-3300 deep-space contingency expedition seeding habitable worlds across the Formidine Rift, Hawking's Gap, and Conflux.",
+      "aliases": ["project dynasty", "formidine rift", "zurara", "salome", "rebecca weston", "hawking's gap", "conflux"]
+    },
+    {
+      "entity_id": "guardians",
+      "canonical_name": "Guardians",
+      "entity_kind": "faction",
+      "primary_arc_id": "guardians_ruins",
+      "short_gloss": "Extinct ancient civilisation whose autonomous AI Constructs wiped out their creators; decoded by Ram Tah.",
+      "aliases": ["guardians", "guardian constructs", "constructs", "ram tah", "guardian ruins"]
+    },
+    {
+      "entity_id": "azimuth_salvation",
+      "canonical_name": "Azimuth Biotech / Salvation",
+      "entity_kind": "faction",
+      "primary_arc_id": "azimuth_thargoid_war",
+      "short_gloss": "Secretive anti-xeno corporation led by Caleb Wycherley (Salvation) responsible for the HIP 22460 Proteus Wave disaster.",
+      "aliases": ["azimuth", "azimuth biotech", "salvation", "caleb wycherley", "proteus wave", "adamastor", "hesperus", "hip 22460", "titans", "maelstrom", "thargoid war"]
+    },
+    {
+      "entity_id": "thargoids",
+      "canonical_name": "Thargoids",
+      "entity_kind": "faction",
+      "primary_arc_id": "azimuth_thargoid_war",
+      "short_gloss": "Insectoid ammonia-world species whose clashes with humanity spanned INRA's Mycoid era and the 3308-3310 Titan invasion.",
+      "aliases": ["thargoid", "thargoids", "barnacles", "meta-alloys", "interceptor", "titan"]
+    },
+    {
+      "entity_id": "yke_technologies",
+      "canonical_name": "YKE Technologies",
+      "entity_kind": "faction",
+      "primary_arc_id": "trailblazers_hip88323",
+      "short_gloss": "Independent corporate squadron led by CMDR Dylan Duval developing the HIP 88323 Trailblazers colony.",
+      "aliases": ["yke technologies", "ytec", "dylan d", "dylan duval", "altaeayush"]
+    },
+    {
+      "entity_id": "hip_88323",
+      "canonical_name": "HIP 88323",
+      "entity_kind": "system",
+      "primary_arc_id": "trailblazers_hip88323",
+      "short_gloss": "Trinary F+M+M star system (SystemAddress 560182888811) under active YKE Technologies Trailblazers colonisation.",
+      "aliases": ["hip 88323", "kuleshov mines", "hertz hub", "tsiolkovsky hub", "north terminal"]
+    },
+    {
+      "entity_id": "brewer_corp",
+      "canonical_name": "Brewer Corporation",
+      "entity_kind": "faction",
+      "primary_arc_id": "trailblazers_hip88323",
+      "short_gloss": "Megacorporation manufacturing Fleet Carriers and orchestrating the 3311-3312 Trailblazers colonisation programme.",
+      "aliases": ["brewer corporation", "brewer corp", "trailblazers", "system architect", "colonisation"]
+    }
+  ],
+  "edges": [
+    { "src_id": "ai_relic", "dst_id": "california_nebula", "edge_kind": "related_to", "weight": 1.0 },
+    { "src_id": "ai_relic", "dst_id": "guardians", "edge_kind": "related_to", "weight": 0.9 },
+    { "src_id": "ai_relic", "dst_id": "yke_technologies", "edge_kind": "related_to", "weight": 1.0 },
+    { "src_id": "california_nebula", "dst_id": "thargoids", "edge_kind": "related_to", "weight": 0.85 },
+    { "src_id": "inra", "dst_id": "azimuth_salvation", "edge_kind": "related_to", "weight": 0.95 },
+    { "src_id": "inra", "dst_id": "thargoids", "edge_kind": "related_to", "weight": 1.0 },
+    { "src_id": "azimuth_salvation", "dst_id": "thargoids", "edge_kind": "related_to", "weight": 1.0 },
+    { "src_id": "azimuth_salvation", "dst_id": "guardians", "edge_kind": "related_to", "weight": 0.8 },
+    { "src_id": "project_dynasty", "dst_id": "thargoids", "edge_kind": "related_to", "weight": 0.8 },
+    { "src_id": "yke_technologies", "dst_id": "hip_88323", "edge_kind": "related_to", "weight": 1.0 },
+    { "src_id": "brewer_corp", "dst_id": "hip_88323", "edge_kind": "related_to", "weight": 0.9 }
+  ],
+  "records": [
+    {
+      "record_id": "ytec_provenance_001",
+      "source_kind": "ytec_doc",
+      "canonical_ref": "YTEC Salvage Dossier // CA-NEB-01",
+      "title": "California Nebula Relic Recovery & Fusion Containment Retrofit",
+      "year_galactic": 3309,
+      "date_iso": "3309-04-12",
+      "arc_id": "california_nebula_xeno",
+      "license_origin": "ytec_original",
+      "body_text": "CMDR Dylan D of YKE Technologies recovered an authenticated pre-ban AI Relic canister from deep-space wreckage in the California Nebula sector. Rather than leaving the unit sealed in standard salvage housing, YTEC engineers extracted the core into a monochrome fusion containment chassis bridged to local colony telemetry for HIP 88323.",
+      "entity_ids": ["ai_relic", "california_nebula", "yke_technologies", "hip_88323"]
+    },
+    {
+      "record_id": "ytec_ai_ban_001",
+      "source_kind": "ytec_doc",
+      "canonical_ref": "YTEC Briefing // Pre-Ban AI Law",
+      "title": "Legal Status of Sentient AI Across Superpower Space",
+      "year_galactic": 3300,
+      "date_iso": "3300-01-01",
+      "arc_id": "ai_ban_constructs",
+      "license_origin": "ytec_original",
+      "body_text": "All three major human superpowers prohibit autonomous artificial intelligence following ancient conflicts with thinking machines. Authentic AI Relics are strictly contraband in Federal, Imperial, and Alliance jurisdictions, while black-market counterfeits abound. The Guardians' extinction at the hands of their own Constructs serves as the recurring historical warning cited by regulators.",
+      "entity_ids": ["ai_relic", "guardians"]
+    },
+    {
+      "record_id": "ytec_inra_bridge_001",
+      "source_kind": "ytec_doc",
+      "canonical_ref": "YTEC Historical Brief // INRA-3303",
+      "title": "From INRA Mycoid Experiments to Azimuth's Proteus Wave",
+      "year_galactic": 3303,
+      "date_iso": "3303-10-27",
+      "arc_id": "inra_mycoid",
+      "license_origin": "ytec_original",
+      "body_text": "Explorers uncovering abandoned INRA planetary bases and Commander John Jameson's crash site in 3303 confirmed that humanity ended the first Thargoid conflict via the Mycoid bioweapon rather than conventional parity. That covert escalation template re-emerged five years later under Azimuth Biotech and Salvation in HIP 22460.",
+      "entity_ids": ["inra", "thargoids", "azimuth_salvation"]
+    },
+    {
+      "record_id": "ytec_dynasty_001",
+      "source_kind": "ytec_doc",
+      "canonical_ref": "YTEC Historical Brief // Dynasty-3303",
+      "title": "Project Dynasty Contingency Corridors",
+      "year_galactic": 3303,
+      "date_iso": "3303-04-29",
+      "arc_id": "project_dynasty_rift",
+      "license_origin": "ytec_original",
+      "body_text": "Navigation beacons and logs aboard the derelict megaship Zurara revealed Project Dynasty: a clandestine operation mapping earth-like refuges across the Formidine Rift, Hawking's Gap, and the Conflux. Its backers anticipated a collapse of the core Bubble decades before the Thargoid Titan invasion arrived.",
+      "entity_ids": ["project_dynasty", "thargoids"]
+    },
+    {
+      "record_id": "ytec_proteus_001",
+      "source_kind": "ytec_doc",
+      "canonical_ref": "YTEC Historical Brief // HIP-22460",
+      "title": "The Proteus Wave Failure & Arrival of the Thargoid Titans",
+      "year_galactic": 3308,
+      "date_iso": "3308-08-09",
+      "arc_id": "azimuth_thargoid_war",
+      "license_origin": "ytec_original",
+      "body_text": "Salvation's Guardian-derived Proteus Wave in HIP 22460 momentarily stunned Thargoid forces before reversing polarity, disabling human ships and summoning eight colossal Thargoid Titans toward the Bubble. The resulting two-year war reshaped superpower priorities until the final Titan fell in late 3310.",
+      "entity_ids": ["azimuth_salvation", "thargoids", "guardians"]
+    },
+    {
+      "record_id": "ytec_hip88323_survey_001",
+      "source_kind": "ytec_doc",
+      "canonical_ref": "YTEC Survey // HIP 88323",
+      "title": "HIP 88323 Trinary Architecture & Trailblazers Colony",
+      "year_galactic": 3312,
+      "date_iso": "3312-12-14",
+      "arc_id": "trailblazers_hip88323",
+      "license_origin": "ytec_original",
+      "body_text": "HIP 88323 (SystemAddress 560182888811) is a trinary system anchored by F-class Star A paired with a distant M-class binary cluster (B and C) roughly 26,200 LS out. Under YKE Technologies' Trailblazers stewardship, the colony surpassed 105 million population with a Refinery and Military economic base, biological worlds on BC 1 b/c/d, and Serendibite/Musgravite hotspots in BC 1 A Ring.",
+      "entity_ids": ["hip_88323", "yke_technologies", "brewer_corp"]
+    }
+  ]
+}

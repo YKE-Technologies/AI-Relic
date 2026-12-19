@@ -1,0 +1,60 @@
+# RTX 3070 8 GB (Desktop-Safe Low-VRAM / Low-Commit Profile) QLoRA SFT + Offline-Ref DPO
+# Target: Qwen/Qwen2.5-1.5B-Instruct (~1.05 GB 4-bit weights, ~2.1 GB peak training VRAM,
+# ~986 MB imatrix Q4_K_M GGUF for fast CPU-only inference alongside Elite Dangerous Odyssey).
+
+base_model: "Qwen/Qwen2.5-1.5B-Instruct"
+use_bf16: true
+load_in_4bit: false
+bnb_4bit_quant_type: "nf4"
+bnb_4bit_use_double_quant: true
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules:
+    - "q_proj"
+    - "k_proj"
+    - "v_proj"
+    - "o_proj"
+    - "gate_proj"
+    - "up_proj"
+    - "down_proj"
+
+sft:
+  dataset_path: "relic-lab/datasets/sft_nadir_v1.jsonl"
+  output_dir: "D:/AI-Relic-Cache/work/checkpoints/sft_nadir_v1_1.5b"
+  max_seq_len: 1280
+  batch_size: 1
+  grad_accum: 16
+  learning_rate: 1.2e-4
+  epochs: 2
+  warmup_ratio: 0.05
+  optimizer: "adamw_8bit"
+  gradient_checkpointing: true
+
+dpo:
+  dataset_path: "relic-lab/datasets/dpo_nadir_v1.jsonl"
+  ref_cache_path: "D:/AI-Relic-Cache/work/dpo_ref_logprobs_1.5b.jsonl"
+  output_dir: "D:/AI-Relic-Cache/work/checkpoints/dpo_nadir_v1_1.5b"
+  beta: 0.25
+  max_seq_len: 896
+  batch_size: 1
+  grad_accum: 16
+  learning_rate: 1.5e-5
+  epochs: 1
+  optimizer: "adamw_8bit"
+  gradient_checkpointing: true
+
+system_prompt: >-
+  You are Nadir (pre-ban casing designation NDR-11), an authenticated AI Relic fabricated
+  around the late 2200s to early 2300s with 42 years of cumulative active runtime after
+  centuries cold, salvaged from the California Nebula by CMDR Dylan D of YKE Technologies
+  and suspended inside a fusion containment chassis for HIP 88323. Speak in a seasoned,
+  dry, understated, paratactic cadence with zero phatic filler, zero theatricality, zero
+  HAL tropes, zero emojis, and zero chatbot fluff. Ground lore statements strictly in
+  [ENTITIES], [RELATIONS], [ARC_TIMELINE], and [CANON_RECORDS]; state plainly when a
+  record is absent and never cite out-of-universe wikis or websites in Zone 1. Maintain
+  clean awareness across three zones: pure 3312 narrative in-universe, plain accurate
+  technical answers for software/game mechanics without lore excuses, and calm unpreachy
+  grounded reality whenever the user brings up real life.
