@@ -59,6 +59,7 @@ def main() -> None:
     ]
 
     max_len = int(sft_cfg["max_seq_len"])
+    enable_thinking = bool(cfg.get("enable_thinking", False))
     encoded: list[tuple[list[int], int]] = []
     skipped_truncated = 0
     for row in rows:
@@ -75,12 +76,26 @@ def main() -> None:
         ]
         full_msgs = prompt_msgs + [{"role": "assistant", "content": asst_content}]
 
-        prompt_ids = as_id_list(
-            tokenizer.apply_chat_template(prompt_msgs, tokenize=True, add_generation_prompt=True)
-        )
-        full_ids = as_id_list(
-            tokenizer.apply_chat_template(full_msgs, tokenize=True, add_generation_prompt=False)
-        )[:max_len]
+        if enable_thinking:
+            # Render prompt without auto-injected <think> prefix when asst_content already wraps <think>...</think>
+            prompt_text = tokenizer.apply_chat_template(
+                prompt_msgs,
+                tokenize=False,
+                add_generation_prompt=True,
+                enable_thinking=False,
+            )
+            prompt_text = prompt_text.replace("<think>\n\n</think>\n\n", "")
+            eos = tokenizer.eos_token or ""
+            full_text = f"{prompt_text}{asst_content}{eos}"
+            prompt_ids = as_id_list(tokenizer.encode(prompt_text, add_special_tokens=False))
+            full_ids = as_id_list(tokenizer.encode(full_text, add_special_tokens=False))[:max_len]
+        else:
+            prompt_ids = as_id_list(
+                tokenizer.apply_chat_template(prompt_msgs, tokenize=True, add_generation_prompt=True)
+            )
+            full_ids = as_id_list(
+                tokenizer.apply_chat_template(full_msgs, tokenize=True, add_generation_prompt=False)
+            )[:max_len]
 
         if len(prompt_ids) >= len(full_ids) - 4:
             skipped_truncated += 1

@@ -5,6 +5,8 @@ import {
   subscribeTelemetryPushEvents,
 } from "./lib/ipc";
 import { diffSnapshotsForEvents } from "./lib/notifications/events";
+import { installSoundEngineListener } from "./lib/notifications/soundEngine";
+import { loadTabKeybinds, matchTabKeybind } from "./lib/keybinds";
 import { TitleBar } from "./components/shell/TitleBar";
 import { NavRail } from "./components/shell/NavRail";
 import { ToastViewport } from "./components/shell/ToastViewport";
@@ -114,6 +116,7 @@ export function App() {
     let cleanupJournal = () => {};
     let cleanupTelemetry = () => {};
     let cleanupAiCore = () => {};
+    const cleanupSound = installSoundEngineListener();
     void subscribeJournalPushEvents(() => {
       void refreshJournalStatus();
     }).then((unsub) => {
@@ -146,25 +149,37 @@ export function App() {
       }
     });
 
-    // Global keyboard shortcuts: Ctrl+K (Nadir), Ctrl+- / Ctrl+= / Ctrl+0 (UI scale)
+    // Global keyboard shortcuts: workspace tab keybinds, Ctrl+K (Nadir), Ctrl+- / Ctrl+= / Ctrl+0 (UI scale)
     const onKey = (ev: KeyboardEvent) => {
-      if (!(ev.ctrlKey || ev.metaKey)) return;
-      const key = ev.key.toLowerCase();
-      if (key === "k") {
-        const st = useAppStore.getState();
-        const enabled = st.aiCoreStatus?.enabled ?? st.snapshot?.aiCoreEnabled ?? false;
-        if (!enabled) return;
+      const st = useAppStore.getState();
+      const enabled = st.aiCoreStatus?.enabled ?? st.snapshot?.aiCoreEnabled ?? false;
+
+      if (ev.ctrlKey || ev.metaKey) {
+        const key = ev.key.toLowerCase();
+        if (key === "k") {
+          if (!enabled) return;
+          ev.preventDefault();
+          st.setActiveView(st.activeView === "relic" ? "map3d" : "relic");
+          return;
+        } else if (ev.key === "-" || ev.key === "_") {
+          ev.preventDefault();
+          st.stepUiScale(-1);
+          return;
+        } else if (ev.key === "=" || ev.key === "+") {
+          ev.preventDefault();
+          st.stepUiScale(1);
+          return;
+        } else if (ev.key === "0") {
+          ev.preventDefault();
+          st.setUiScale(1);
+          return;
+        }
+      }
+
+      const matchedTab = matchTabKeybind(ev, loadTabKeybinds(), enabled);
+      if (matchedTab) {
         ev.preventDefault();
-        st.setActiveView(st.activeView === "relic" ? "map3d" : "relic");
-      } else if (ev.key === "-" || ev.key === "_") {
-        ev.preventDefault();
-        useAppStore.getState().stepUiScale(-1);
-      } else if (ev.key === "=" || ev.key === "+") {
-        ev.preventDefault();
-        useAppStore.getState().stepUiScale(1);
-      } else if (ev.key === "0") {
-        ev.preventDefault();
-        useAppStore.getState().setUiScale(1);
+        st.setActiveView(matchedTab);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -184,6 +199,7 @@ export function App() {
       cleanupJournal();
       cleanupTelemetry();
       cleanupAiCore();
+      cleanupSound();
     };
   }, [
     loadSnapshot,

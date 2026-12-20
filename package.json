@@ -1,7 +1,7 @@
 {
   "name": "ai-relic",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "YKE Technologies — HIP 88323 Colony Operations (AI Relic Containment Shell)",
   "type": "module",
   "scripts": {

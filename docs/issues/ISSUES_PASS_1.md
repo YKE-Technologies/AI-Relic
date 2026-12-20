@@ -7,9 +7,9 @@
 	- [x] Planetary Map which displays where the player is located in the view would be amazing for planning construction locations. This is feasible due to journal files containing specific coordinate information when near a planetary body.
 - 
 ---
-- [ ] Certain buttons like insert terrain could be 'dev' buttons visible only to those with permissions once those are set up
+- [x] Certain buttons like insert terrain could be 'dev' buttons visible only to those with permissions once those are set up
 - [ ] If there is a default camera view, then there is default settings associated with it. Meaning once a button is pressed to change controls, and if the control schema is known, then it could be "tracked" in a roundabout way, to provide exact measurements of FOV, camera orientation, etc, assuming the baseline or default is manually tracked properly.
-- [ ] I dont understand the purpose of the 4D Supercruise Transit Window in Carriers
+- [x] I dont understand the purpose of the 4D Supercruise Transit Window in Carriers
 - [ ] I am unsure how to train and work with Nadir on my own. Need guidance on this front
 ---
 - [x] Many pages have excessive information, and/or the UI is compact to a degree where information overload is common. Requires discussion and examples.

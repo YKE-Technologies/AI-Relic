@@ -25,7 +25,15 @@ def as_id_list(encoded: Any) -> list[int]:
     return [int(x) for x in ids]
 
 
-def trainable_seq_logprob(model, tokenizer, system: str, prompt: str, response: str, max_len: int):
+def trainable_seq_logprob(
+    model,
+    tokenizer,
+    system: str,
+    prompt: str,
+    response: str,
+    max_len: int,
+    enable_thinking: bool = False,
+):
     import torch
     import torch.nn.functional as F
 
@@ -34,12 +42,25 @@ def trainable_seq_logprob(model, tokenizer, system: str, prompt: str, response: 
         {"role": "user", "content": prompt},
     ]
     full_msgs = prompt_msgs + [{"role": "assistant", "content": response}]
-    prompt_ids = as_id_list(
-        tokenizer.apply_chat_template(prompt_msgs, tokenize=True, add_generation_prompt=True)
-    )
-    full_ids = as_id_list(
-        tokenizer.apply_chat_template(full_msgs, tokenize=True, add_generation_prompt=False)
-    )[:max_len]
+    if enable_thinking:
+        prompt_text = tokenizer.apply_chat_template(
+            prompt_msgs,
+            tokenize=False,
+            add_generation_prompt=True,
+            enable_thinking=False,
+        ).replace("<think>\n\n</think>\n\n", "")
+        eos = tokenizer.eos_token or ""
+        prompt_ids = as_id_list(tokenizer.encode(prompt_text, add_special_tokens=False))
+        full_ids = as_id_list(
+            tokenizer.encode(f"{prompt_text}{response}{eos}", add_special_tokens=False)
+        )[:max_len]
+    else:
+        prompt_ids = as_id_list(
+            tokenizer.apply_chat_template(prompt_msgs, tokenize=True, add_generation_prompt=True)
+        )
+        full_ids = as_id_list(
+            tokenizer.apply_chat_template(full_msgs, tokenize=True, add_generation_prompt=False)
+        )[:max_len]
 
     if len(prompt_ids) >= len(full_ids):
         return torch.tensor(0.0, device=model.device, requires_grad=True)
@@ -109,6 +130,7 @@ def main() -> None:
     grad_accum = int(dpo_cfg["grad_accum"])
     max_len = int(dpo_cfg["max_seq_len"])
     epochs = int(dpo_cfg["epochs"])
+    enable_thinking = bool(cfg.get("enable_thinking", False))
 
     step = 0
     t0 = time.perf_counter()
@@ -119,9 +141,15 @@ def main() -> None:
         wins = 0
         optimizer.zero_grad(set_to_none=True)
         for idx, row in enumerate(rows, start=1):
+            ctx = str(row.get("context") or "").strip()
+            user_prompt = f"{ctx}\n\nCMDR: {row['prompt']}" if ctx else row["prompt"]
             with torch.amp.autocast("cuda", dtype=compute_dtype):
-                pi_w = trainable_seq_logprob(model, tokenizer, sys_prompt, row["prompt"], row["chosen"], max_len)
-                pi_l = trainable_seq_logprob(model, tokenizer, sys_prompt, row["prompt"], row["rejected"], max_len)
+                pi_w = trainable_seq_logprob(
+                    model, tokenizer, sys_prompt, user_prompt, row["chosen"], max_len, enable_thinking
+                )
+                pi_l = trainable_seq_logprob(
+                    model, tokenizer, sys_prompt, user_prompt, row["rejected"], max_len, enable_thinking
+                )
             ref_w = torch.tensor(float(row["ref_chosen_logp"]), device=model.device)
             ref_l = torch.tensor(float(row["ref_rejected_logp"]), device=model.device)
 

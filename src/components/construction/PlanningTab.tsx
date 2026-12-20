@@ -607,9 +607,9 @@ export function PlanningTab({
       )}
 
       {/* Body-Centric Architect Two-Pane Board */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[310px_minmax(0,1fr)] gap-4 items-start">
         {/* Left Pane: HIP 88323 Body Roster */}
-        <aside className="lg:col-span-4 relic-panel max-h-[300px] lg:max-h-[700px] overflow-y-auto">
+        <aside className="relic-panel max-h-[300px] lg:max-h-[700px] overflow-y-auto">
           <div className="px-3.5 py-2.5 border-b border-[#242936] flex items-center justify-between sticky top-0 bg-[#101218] z-10">
             <span className="text-[11px] font-mono-tabular uppercase tracking-[0.14em] text-[#EDF2FA]">
               HIP 88323 Bodies ({physicalBodies.length})
@@ -764,7 +764,7 @@ export function PlanningTab({
 
         {/* Right Pane: Selected Body Architect Inspector */}
         {selectedBody && (
-          <div className="lg:col-span-8 space-y-3">
+          <div className="min-w-0 space-y-3">
             {/* Selected Body Header + Slot Cap Controls */}
             <section className="bg-[#101218] border border-[#242936] p-3.5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">

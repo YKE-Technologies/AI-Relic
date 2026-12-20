@@ -25,7 +25,16 @@ def as_id_list(encoded: Any) -> list[int]:
     return [int(x) for x in ids]
 
 
-def sequence_logprob(model, tokenizer, system: str, prompt: str, response: str, max_len: int, compute_dtype) -> float:
+def sequence_logprob(
+    model,
+    tokenizer,
+    system: str,
+    prompt: str,
+    response: str,
+    max_len: int,
+    compute_dtype,
+    enable_thinking: bool = False,
+) -> float:
     import torch
     import torch.nn.functional as F
 
@@ -34,12 +43,25 @@ def sequence_logprob(model, tokenizer, system: str, prompt: str, response: str, 
         {"role": "user", "content": prompt},
     ]
     full_msgs = prompt_msgs + [{"role": "assistant", "content": response}]
-    prompt_ids = as_id_list(
-        tokenizer.apply_chat_template(prompt_msgs, tokenize=True, add_generation_prompt=True)
-    )
-    full_ids = as_id_list(
-        tokenizer.apply_chat_template(full_msgs, tokenize=True, add_generation_prompt=False)
-    )[:max_len]
+    if enable_thinking:
+        prompt_text = tokenizer.apply_chat_template(
+            prompt_msgs,
+            tokenize=False,
+            add_generation_prompt=True,
+            enable_thinking=False,
+        ).replace("<think>\n\n</think>\n\n", "")
+        eos = tokenizer.eos_token or ""
+        prompt_ids = as_id_list(tokenizer.encode(prompt_text, add_special_tokens=False))
+        full_ids = as_id_list(
+            tokenizer.encode(f"{prompt_text}{response}{eos}", add_special_tokens=False)
+        )[:max_len]
+    else:
+        prompt_ids = as_id_list(
+            tokenizer.apply_chat_template(prompt_msgs, tokenize=True, add_generation_prompt=True)
+        )
+        full_ids = as_id_list(
+            tokenizer.apply_chat_template(full_msgs, tokenize=True, add_generation_prompt=False)
+        )[:max_len]
 
     if len(prompt_ids) >= len(full_ids):
         return 0.0
@@ -96,12 +118,19 @@ def main() -> None:
     out_path = Path(dpo_cfg["ref_cache_path"])
     out_path.parent.mkdir(parents=True, exist_ok=True)
     max_len = int(dpo_cfg["max_seq_len"])
+    enable_thinking = bool(cfg.get("enable_thinking", False))
     t0 = time.perf_counter()
 
     with out_path.open("w", encoding="utf-8") as fh:
         for i, row in enumerate(rows, start=1):
-            ref_chosen = sequence_logprob(model, tokenizer, sys_prompt, row["prompt"], row["chosen"], max_len, compute_dtype)
-            ref_rejected = sequence_logprob(model, tokenizer, sys_prompt, row["prompt"], row["rejected"], max_len, compute_dtype)
+            ctx = str(row.get("context") or "").strip()
+            user_prompt = f"{ctx}\n\nCMDR: {row['prompt']}" if ctx else row["prompt"]
+            ref_chosen = sequence_logprob(
+                model, tokenizer, sys_prompt, user_prompt, row["chosen"], max_len, compute_dtype, enable_thinking
+            )
+            ref_rejected = sequence_logprob(
+                model, tokenizer, sys_prompt, user_prompt, row["rejected"], max_len, compute_dtype, enable_thinking
+            )
             cached = {
                 **row,
                 "ref_chosen_logp": ref_chosen,

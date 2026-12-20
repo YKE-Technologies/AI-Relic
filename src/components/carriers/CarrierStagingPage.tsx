@@ -95,7 +95,7 @@ export function CarrierStagingPage() {
     [depots, carriers, profile?.shipCargoCapacity, carrierCapTons]
   );
 
-  const sections = useCollapsibleSet("carriers.sections");
+  const sections = useCollapsibleSet("carriers.sections", ["transit_4d"]);
   const carrierCards = useCollapsibleSet("carriers.cards");
   const manifestLists = useCollapsibleSet("carriers.manifests");
   const manifestCats = useCollapsibleSet("carriers.manifestCats");
@@ -597,6 +597,11 @@ export function CarrierStagingPage() {
 
         {!sections.isCollapsed("transit_4d") && (
           <div className="border-t border-[#242936] pt-3 space-y-3">
+            <p className="text-[11px] font-sans text-[#9AA3B8]">
+              Predicts when two orbiting HIP 88323 bodies pass closest together
+              over the next {windowDays} days so carrier staging jumps and
+              supercruise hauls take the shortest distance.
+            </p>
             <div className="flex flex-wrap items-center gap-2 text-[11px]">
               <label className="flex items-center gap-1.5 text-[#8B93A7]">
                 <span>Origin:</span>

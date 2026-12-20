@@ -23,3 +23,5 @@ ui-captures/
 .DS_Store
 Thumbs.db
 .vscode/
+docs/.obsidian/workspace.json
+docs/drafts/

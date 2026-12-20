@@ -20,7 +20,7 @@
 
 - Dedicated Materials / Mining tab for intimate study of planetary materials, mining planning in-system, history of collected materials, etc. Requires discussion.
 
-- Full Audit of Journal Files to ensure we're fully utilizing them within the app; checking to see if there is a variable or unknown statistic that would benefit the app.
+- [x] Full Audit of Journal Files to ensure we're fully utilizing them within the app; checking to see if there is a variable or unknown statistic that would benefit the app.
 
 - Galnet View in App. Automatically Ingests as new Galnets are created. 
 - Community Goals in App. Distances from HIP 88323 and the associated CG System.
@@ -28,7 +28,7 @@
 - Display Other POIs (Persistent versus Dynamic) and collect totals for Dynamic, so that a chart over time could be created, gaining better understanding of Dynamic POIs. Further distinction between Planetary POI and Signal Sources (Orbital POI, unofficial term)
 - Expanding Economy tracking; Costs over time, specifically with Markets. A Market-view where Bought & Sold commodities are displayed as it exists in-game, relative to the specific station the player is visiting or checking out within the app.
 
-- In-game, systems sometimes have descriptions associated with them. For the sake of roleplay it would be neat to have this somewhere in the app. There isnt a good place for it from what I can tell. How could the systems identity be developed? 
+- [x] In-game, systems sometimes have descriptions associated with them. For the sake of roleplay it would be neat to have this somewhere in the app. There isnt a good place for it from what I can tell. How could the systems identity be developed? 
 
 - [x] Refactoring the Planning Tab. Right now, it's extremely difficult to use, due to how it's structured visually. For starters, active ship hold doesn't really need to be in the planning tab at all, this being one of multiple examples. Whether or not the user is docked anywhere is also irrelevant for planning.  
 

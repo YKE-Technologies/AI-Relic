@@ -37,12 +37,16 @@ DATE_RE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
 
 
 def strip_html_clean(raw: str) -> str:
-    text = re.sub(r"</p\s*>", "\n", raw, flags=re.IGNORECASE)
+    text = re.sub(r"</p\s*>", "\n\n", raw, flags=re.IGNORECASE)
     text = re.sub(r"<br\s*/?>", "\n", text, flags=re.IGNORECASE)
     text = TAG_RE.sub(" ", text)
     text = html.unescape(text)
-    lines = [WS_RE.sub(" ", ln).strip() for ln in text.splitlines()]
-    return " ".join(ln for ln in lines if ln)
+    paragraphs = []
+    for block in text.split("\n\n"):
+        cleaned = WS_RE.sub(" ", block).strip()
+        if cleaned:
+            paragraphs.append(cleaned)
+    return "\n\n".join(paragraphs)
 
 
 def earth_to_galactic_date(iso_str: str | None) -> tuple[int | None, str | None]:
@@ -100,7 +104,7 @@ def fetch_galnet_articles(limit: int = 80, timeout: int = 20) -> list[dict]:
     return articles[:limit]
 
 
-def ingest_galnet_into_vault(vault: NarrativeLoreVault, limit: int = 80) -> dict[str, int]:
+def ingest_galnet_into_vault(vault: NarrativeLoreVault, limit: int = 400) -> dict[str, int]:
     raw_items = fetch_galnet_articles(limit=limit)
     ingested = 0
     linked_edges = 0
@@ -115,10 +119,9 @@ def ingest_galnet_into_vault(vault: NarrativeLoreVault, limit: int = 80) -> dict
         if not title or len(body_text) < 30:
             continue
 
-        # Trim very long GalNet articles cleanly to keep SQLite compact & prompt-friendly
-        if len(body_text) > 1200:
-            cut = body_text[:1200].rsplit(".", 1)[0].strip()
-            body_text = (cut + ".") if len(cut) > 200 else body_text[:1197].rstrip() + "..."
+        # Preserve full article prose (cap only pathological >8000-char blobs)
+        if len(body_text) > 8000:
+            body_text = body_text[:7997].rstrip() + "..."
 
         pub = attrs.get("published_at") or attrs.get("created") or ""
         gyear, gdate = earth_to_galactic_date(str(pub))
@@ -149,7 +152,7 @@ def ingest_galnet_into_vault(vault: NarrativeLoreVault, limit: int = 80) -> dict
 def main() -> None:
     parser = argparse.ArgumentParser(description="Ingest read-only live GalNet feed into SQLite vault")
     parser.add_argument("--db", default="relic-lab/work/relic_lore_v1.sqlite")
-    parser.add_argument("--limit", type=int, default=80)
+    parser.add_argument("--limit", type=int, default=400)
     args = parser.parse_args()
 
     vault = NarrativeLoreVault(args.db)

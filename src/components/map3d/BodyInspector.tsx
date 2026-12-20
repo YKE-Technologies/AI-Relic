@@ -249,6 +249,22 @@ export function BodyInspector() {
             </span>
           )}
         </div>
+
+        {/* Diegetic HIP 88323 System Identity Dossier (shown on primary star A) */}
+        {selectedBody.bodyId === 1 && (
+          <div className="mt-2 p-2.5 bg-[#0B0D12] border border-[#262D3D] border-l-2 border-l-[#3B9EFF] space-y-1">
+            <div className="text-[9.5px] font-mono-tabular uppercase tracking-[0.14em] text-[#6CC6FF]">
+              System Identity // HIP 88323
+            </div>
+            <p className="text-[11px] text-[#C4CAD6] leading-relaxed">
+              Independent Trailblazers colony stewarded by YKE Technologies
+              (YTEC). Anchored by a wide trinary star architecture (A, B, and C)
+              with high-yield Refinery and Extraction moons orbiting the outer
+              BC gas giants, serving as YTEC&apos;s deep-space research and
+              industrial hub.
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Live 4D f64 Rangefinder */}

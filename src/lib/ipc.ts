@@ -830,6 +830,64 @@ export async function captureUiReviewSnapshot(
   return null;
 }
 
+export interface UiReviewSnapshotInfo {
+  fileName: string;
+  stem: string;
+  viewName: string;
+  modifiedMs: number;
+  hasAnnotated: boolean;
+  hasNotes: boolean;
+  notePreview: string;
+  annotationCount: number;
+}
+
+export interface UiReviewSnapshotDetail {
+  fileName: string;
+  stem: string;
+  imageDataUrl: string;
+  sidecarJson: string | null;
+  hasAnnotated: boolean;
+}
+
+export async function listUiReviewSnapshots(): Promise<UiReviewSnapshotInfo[]> {
+  if (isTauriRuntime()) {
+    return invoke<UiReviewSnapshotInfo[]>("list_ui_review_snapshots");
+  }
+  return [];
+}
+
+export async function readUiReviewSnapshot(
+  stem: string
+): Promise<UiReviewSnapshotDetail | null> {
+  if (isTauriRuntime()) {
+    return invoke<UiReviewSnapshotDetail>("read_ui_review_snapshot", { stem });
+  }
+  return null;
+}
+
+export async function saveUiReviewAnnotation(
+  stem: string,
+  annotatedPngBase64: string,
+  annotationsJson: string,
+  userNotes: string
+): Promise<string | null> {
+  if (isTauriRuntime()) {
+    return invoke<string>("save_ui_review_annotation", {
+      stem,
+      annotatedPngBase64,
+      annotationsJson,
+      userNotes,
+    });
+  }
+  return null;
+}
+
+export async function deleteUiReviewSnapshot(stem: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("delete_ui_review_snapshot", { stem });
+  }
+}
+
 export async function sendWindowsToast(
   title: string,
   body: string
@@ -837,6 +895,38 @@ export async function sendWindowsToast(
   if (isTauriRuntime()) {
     await invoke<void>("send_windows_toast", { title, body }).catch(() => {});
   }
+}
+
+export interface SoundPackInfo {
+  id: string;
+  name: string;
+  author: string | null;
+  description: string | null;
+  cues: string[];
+}
+
+export async function listSoundPacks(): Promise<SoundPackInfo[]> {
+  if (isTauriRuntime()) {
+    return invoke<SoundPackInfo[]>("list_sound_packs");
+  }
+  return [];
+}
+
+export async function readSoundPackCue(
+  packId: string,
+  cueName: string
+): Promise<string | null> {
+  if (isTauriRuntime()) {
+    return invoke<string | null>("read_sound_pack_cue", { packId, cueName });
+  }
+  return null;
+}
+
+export async function openSoundPacksFolder(): Promise<string | null> {
+  if (isTauriRuntime()) {
+    return invoke<string>("open_sound_packs_folder");
+  }
+  return null;
 }
 
 export async function subscribeScreenshotCaptured(

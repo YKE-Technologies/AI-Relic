@@ -1,5 +1,7 @@
 import { useEffect, useState, type ComponentType } from "react";
 import {
+  ChevronDown,
+  ChevronRight,
   Orbit,
   Globe2,
   Compass,
@@ -10,12 +12,12 @@ import {
   Building2,
   MessageSquareLock,
   Users,
-  Settings,
   Cpu,
   PanelLeftClose,
   PanelLeftOpen,
 } from "lucide-react";
 import type { NavSection } from "../../lib/types";
+import { useCollapsibleSet } from "../../lib/useCollapsible";
 import { useAppStore } from "../../store/appStore";
 
 interface NavItem {
@@ -24,15 +26,35 @@ interface NavItem {
   icon: ComponentType<{ className?: string }>;
 }
 
-const SUBSYSTEM_ITEMS: NavItem[] = [
-  { id: "orrery2d", label: "2D Orrery", icon: Orbit },
-  { id: "map3d", label: "System Map", icon: Globe2 },
-  { id: "planetary", label: "Planetary Map", icon: Compass },
-  { id: "construction", label: "Construction", icon: Hammer },
-  { id: "commodities", label: "Commodities", icon: Package },
-  { id: "carriers", label: "Carriers", icon: Ship },
-  { id: "factions", label: "Factions", icon: Flag },
-  { id: "economy", label: "Economy", icon: Building2 },
+interface NavGroup {
+  label: string;
+  items: NavItem[];
+}
+
+const PRIMARY_GROUPS: NavGroup[] = [
+  {
+    label: "Maps",
+    items: [
+      { id: "map3d", label: "System Map", icon: Globe2 },
+      { id: "orrery2d", label: "2D Orrery", icon: Orbit },
+      { id: "planetary", label: "Planetary", icon: Compass },
+    ],
+  },
+  {
+    label: "Colony",
+    items: [
+      { id: "construction", label: "Construction", icon: Hammer },
+      { id: "carriers", label: "Carriers", icon: Ship },
+      { id: "commodities", label: "Commodities", icon: Package },
+    ],
+  },
+  {
+    label: "System",
+    items: [
+      { id: "economy", label: "Economy", icon: Building2 },
+      { id: "factions", label: "Factions", icon: Flag },
+    ],
+  },
 ];
 
 const RELIC_ITEM: NavItem = {
@@ -41,10 +63,9 @@ const RELIC_ITEM: NavItem = {
   icon: Cpu,
 };
 
-const BOTTOM_ITEMS: NavItem[] = [
+const SOCIAL_ITEMS: NavItem[] = [
   { id: "comms", label: "Comms", icon: MessageSquareLock },
-  { id: "profile", label: "Profile & Roster", icon: Users },
-  { id: "settings", label: "Settings", icon: Settings },
+  { id: "profile", label: "Roster & Profile", icon: Users },
 ];
 
 export function NavRail() {
@@ -57,6 +78,7 @@ export function NavRail() {
   const aiCoreRunning = useAppStore((s) => s.aiCoreStatus?.running ?? false);
   const navCollapsedPref = useAppStore((s) => s.navCollapsed);
   const toggleNavCollapsed = useAppStore((s) => s.toggleNavCollapsed);
+  const groupCollapse = useCollapsibleSet("navrail.groups");
   const [compactViewport, setCompactViewport] = useState(
     () => typeof window !== "undefined" && window.innerWidth < 1024
   );
@@ -68,10 +90,6 @@ export function NavRail() {
   }, []);
 
   const navCollapsed = navCollapsedPref || compactViewport;
-
-  const visibleSubsystems = aiCoreEnabled
-    ? [...SUBSYSTEM_ITEMS, RELIC_ITEM]
-    : SUBSYSTEM_ITEMS;
 
   const activeBarColor =
     activeLayer === "global" ? "bg-[#3B9EFF]" : "bg-[#D93848]";
@@ -89,7 +107,7 @@ export function NavRail() {
         title={item.label}
         className={`relative flex items-center ${
           navCollapsed ? "justify-center px-2" : "gap-2.5 px-3.5"
-        } py-2 text-left transition-colors cursor-pointer ${
+        } py-1.5 text-left transition-colors cursor-pointer ${
           active
             ? "bg-[#161922] text-[#E6E8EE]"
             : "text-[#8B93A7] hover:bg-[#161922]/60 hover:text-[#E6E8EE]"
@@ -120,18 +138,22 @@ export function NavRail() {
         navCollapsed ? "w-13" : "w-44"
       } bg-[#101218] border-r border-[#242936] flex flex-col justify-between shrink-0 select-none transition-[width] duration-150`}
     >
-      <nav className="py-2 flex flex-col gap-0.5 overflow-y-auto min-h-0">
+      <nav className="py-2 flex flex-col gap-2 overflow-y-auto min-h-0">
         <div
           className={`${
             navCollapsed ? "px-2 justify-center" : "px-3.5 justify-between"
-          } pb-2 flex items-center text-[10px] font-mono-tabular uppercase tracking-[0.18em] text-[#5A6275]`}
+          } flex items-center text-[10px] font-mono-tabular uppercase tracking-[0.18em] text-[#5A6275]`}
         >
-          {!navCollapsed && <span>Subsystems</span>}
+          {!navCollapsed && <span>Workspaces</span>}
           <button
             type="button"
             onClick={toggleNavCollapsed}
-            title={navCollapsed ? "Expand navigation rail" : "Collapse navigation rail"}
-            aria-label={navCollapsed ? "Expand navigation rail" : "Collapse navigation rail"}
+            title={
+              navCollapsed ? "Expand navigation rail" : "Collapse navigation rail"
+            }
+            aria-label={
+              navCollapsed ? "Expand navigation rail" : "Collapse navigation rail"
+            }
             className="p-1 text-[#5A6275] hover:text-[#EDF2FA] hover:bg-[#161922] transition-colors cursor-pointer"
           >
             {navCollapsed ? (
@@ -142,74 +164,138 @@ export function NavRail() {
           </button>
         </div>
 
-        {visibleSubsystems.map(renderNavButton)}
+        {PRIMARY_GROUPS.map((grp) => {
+          const collapsed = !navCollapsed && groupCollapse.isCollapsed(grp.label);
+          const hasActive = grp.items.some((it) => it.id === activeView);
+          return (
+            <div key={grp.label} className="flex flex-col gap-0.5">
+              {!navCollapsed && (
+                <button
+                  type="button"
+                  onClick={() => groupCollapse.toggle(grp.label)}
+                  className="w-full px-3.5 pt-1 pb-0.5 flex items-center justify-between text-[9.5px] font-mono-tabular uppercase tracking-[0.18em] text-[#5A6275] hover:text-[#9AA3B8] transition-colors cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>{grp.label}</span>
+                    {collapsed && hasActive && (
+                      <span className={`w-1.5 h-1.5 rounded-full ${activeBarColor}`} />
+                    )}
+                  </span>
+                  {collapsed ? (
+                    <ChevronRight className="w-3 h-3" />
+                  ) : (
+                    <ChevronDown className="w-3 h-3" />
+                  )}
+                </button>
+              )}
+              {!collapsed && grp.items.map(renderNavButton)}
+            </div>
+          );
+        })}
+
+        {aiCoreEnabled && (() => {
+          const collapsed = !navCollapsed && groupCollapse.isCollapsed("Relic Core");
+          const hasActive = activeView === RELIC_ITEM.id;
+          return (
+            <div className="flex flex-col gap-0.5">
+              {!navCollapsed && (
+                <button
+                  type="button"
+                  onClick={() => groupCollapse.toggle("Relic Core")}
+                  className="w-full px-3.5 pt-1 pb-0.5 flex items-center justify-between text-[9.5px] font-mono-tabular uppercase tracking-[0.18em] text-[#5A6275] hover:text-[#9AA3B8] transition-colors cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>Relic Core</span>
+                    {collapsed && hasActive && (
+                      <span className={`w-1.5 h-1.5 rounded-full ${activeBarColor}`} />
+                    )}
+                  </span>
+                  {collapsed ? (
+                    <ChevronRight className="w-3 h-3" />
+                  ) : (
+                    <ChevronDown className="w-3 h-3" />
+                  )}
+                </button>
+              )}
+              {!collapsed && renderNavButton(RELIC_ITEM)}
+            </div>
+          );
+        })()}
       </nav>
 
-      {/* Bottom Docked Social & System Section */}
+      {/* Bottom Docked Social Section (Settings cogwheel lives in TitleBar) */}
       <div className="flex flex-col">
         <nav
-          aria-label="Social and Settings"
+          aria-label="Social"
           className="border-t border-[#242936] py-2 flex flex-col gap-0.5 bg-[#0E1016]"
         >
-          {!navCollapsed && (
-            <div className="px-3.5 pb-1 text-[10px] font-mono-tabular uppercase tracking-[0.18em] text-[#5A6275]">
-              Comms &amp; System
-            </div>
-          )}
-          {BOTTOM_ITEMS.map(renderNavButton)}
+          {!navCollapsed && (() => {
+            const collapsed = groupCollapse.isCollapsed("Social");
+            const hasActive = SOCIAL_ITEMS.some((it) => it.id === activeView);
+            return (
+              <button
+                type="button"
+                onClick={() => groupCollapse.toggle("Social")}
+                className="w-full px-3.5 pb-0.5 flex items-center justify-between text-[9.5px] font-mono-tabular uppercase tracking-[0.18em] text-[#5A6275] hover:text-[#9AA3B8] transition-colors cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <span>Social</span>
+                  {collapsed && hasActive && (
+                    <span className={`w-1.5 h-1.5 rounded-full ${activeBarColor}`} />
+                  )}
+                </span>
+                {collapsed ? (
+                  <ChevronRight className="w-3 h-3" />
+                ) : (
+                  <ChevronDown className="w-3 h-3" />
+                )}
+              </button>
+            );
+          })()}
+          {(navCollapsed || !groupCollapse.isCollapsed("Social")) &&
+            SOCIAL_ITEMS.map(renderNavButton)}
         </nav>
 
-        {/* AI Core Status Strip */}
-        {navCollapsed ? (
-          <div className="border-t border-[#242936] py-2.5 px-2 flex flex-col items-center bg-[#0D0F14]">
-            <button
-              type="button"
-              onClick={() => setActiveView(aiCoreEnabled ? "relic" : "settings")}
-              title={`AI Core: ${aiCoreEnabled ? (aiCoreRunning ? "ONLINE" : "ENABLED") : "OFF (Enable in Settings)"}`}
-              className={`cursor-pointer ${
-                aiCoreRunning
-                  ? "text-[#4FB39A]"
-                  : aiCoreEnabled
-                    ? "text-[#6CC6FF]"
-                    : "text-[#5A6275] hover:text-[#8B93A7]"
-              }`}
-            >
-              <Cpu className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        ) : (
-          <div className="border-t border-[#242936] px-3 py-2.5 bg-[#0D0F14]">
-            <button
-              type="button"
-              onClick={() => setActiveView(aiCoreEnabled ? "relic" : "settings")}
-              className="w-full flex items-center justify-between cursor-pointer hover:text-[#EDF2FA]"
-            >
-              <span className="flex items-center gap-1.5 text-[10px] font-mono-tabular uppercase tracking-wider text-[#8B93A7]">
-                <Cpu
-                  className={`w-3 h-3 ${
-                    aiCoreRunning
-                      ? "text-[#4FB39A]"
-                      : aiCoreEnabled
-                        ? "text-[#6CC6FF]"
-                        : "text-[#5A6275]"
-                  }`}
-                />
-                <span>AI Core</span>
-              </span>
-              <span
-                className={`text-[10px] font-mono-tabular uppercase tracking-wider ${
-                  aiCoreRunning
-                    ? "text-[#4FB39A]"
-                    : aiCoreEnabled
-                      ? "text-[#6CC6FF]"
-                      : "text-[#5A6275]"
+        {/* AI Core Status Strip — only visible when opted in */}
+        {aiCoreEnabled &&
+          (navCollapsed ? (
+            <div className="border-t border-[#242936] py-2.5 px-2 flex flex-col items-center bg-[#0D0F14]">
+              <button
+                type="button"
+                onClick={() => setActiveView("relic")}
+                title={`Nadir: ${aiCoreRunning ? "ONLINE" : "READY"}`}
+                className={`cursor-pointer ${
+                  aiCoreRunning ? "text-[#4FB39A]" : "text-[#6CC6FF]"
                 }`}
               >
-                {aiCoreEnabled ? (aiCoreRunning ? "ONLINE" : "READY") : "OFF"}
-              </span>
-            </button>
-          </div>
-        )}
+                <Cpu className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : (
+            <div className="border-t border-[#242936] px-3 py-2 bg-[#0D0F14]">
+              <button
+                type="button"
+                onClick={() => setActiveView("relic")}
+                className="w-full flex items-center justify-between cursor-pointer hover:text-[#EDF2FA]"
+              >
+                <span className="flex items-center gap-1.5 text-[10px] font-mono-tabular uppercase tracking-wider text-[#8B93A7]">
+                  <Cpu
+                    className={`w-3 h-3 ${
+                      aiCoreRunning ? "text-[#4FB39A]" : "text-[#6CC6FF]"
+                    }`}
+                  />
+                  <span>Nadir</span>
+                </span>
+                <span
+                  className={`text-[10px] font-mono-tabular uppercase tracking-wider ${
+                    aiCoreRunning ? "text-[#4FB39A]" : "text-[#6CC6FF]"
+                  }`}
+                >
+                  {aiCoreRunning ? "ONLINE" : "READY"}
+                </span>
+              </button>
+            </div>
+          ))}
       </div>
     </aside>
   );

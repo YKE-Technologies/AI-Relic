@@ -14,7 +14,7 @@ alwaysApply: false
 - `src/` - frontend. Subfolders: `components/` (carriers, commodities, construction, map3d, orrery2d, planetary, relic, settings, shell, social, status), `lib/` (commodities, construction, orbital, social, status, telemetry, trailblazers, ipc.ts, types.ts), `store/appStore.ts`, `styles/tokens.css`. Entry: `main.tsx`, `App.tsx`.
 - `src-tauri/` - Rust backend. `src/` modules: ai_core, auth, crypto, db, journal, math, sourcing, sync, plus `commands.rs`, `lib.rs`, `main.rs`. Config: `tauri.conf.json`, `Cargo.toml`.
 - `supabase/` - `migrations/0001..0006` and `bootstrap_all.sql`.
-- `docs/` - PLAN.md, ROADMAP.md, HIP_88323_SURVEY.md, LORE_IDENTITY.md, SLOTS.md, TRAILBLAZERS_MANUAL.md, YTEC_CLOUD_SETUP.md, `issues/`, and `plans/`.
+- `docs/` - HOME.md, COMMANDS.md, PLAN.md, ROADMAP.md, HIP_88323_SURVEY.md, LORE_IDENTITY.md, CONSTRUCTION_SLOTS.md, TRAILBLAZERS_MANUAL.md, YTEC_CLOUD_SETUP.md, `issues/`, `nadir/`, and `plans/`.
 - `data/` - JSON datasets (commodities, baselines, orbital vectors, catalog).
 - `relic-lab/` - Python tooling for the local "nadir" model: `configs/`, `datasets/`, `train/`, `eval/`, `rag/`, `tools/`, `tests/`, `outputs/`, `work/`. See `relic-lab\README.md` and `TRAINING_PLAYBOOK.md`.
 - `ui-captures/` - gitignored live UI review screenshots + paired JSON telemetry sidecars (`Ctrl+Shift+S`).

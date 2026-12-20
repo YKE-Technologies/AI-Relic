@@ -478,11 +478,12 @@ export function Orrery2DView() {
     title: string,
     subtitle: string,
     anchorBody: SystemBody | undefined,
-    directChildren: SystemBody[]
+    directChildren: SystemBody[],
+    layout: "standard" | "horizontal_moons" = "standard"
   ) => {
     const minimized = laneCollapse.isCollapsed(laneId);
     return (
-      <section className="bg-[#101218]/90 border border-[#242936] p-4 space-y-3">
+      <section className="bg-[#101218]/90 border border-[#242936] p-4 space-y-3 flex flex-col">
         <button
           type="button"
           onClick={() => laneCollapse.toggle(laneId)}
@@ -507,7 +508,7 @@ export function Orrery2DView() {
         </button>
 
         {!minimized && (
-        <div className="border-t border-[#242936] pt-3 flex items-start gap-3 overflow-x-auto pb-2">
+        <div className="border-t border-[#242936] pt-3 flex items-start gap-3 overflow-x-auto pb-1 flex-1">
         {anchorBody && (
           <div className="flex items-center shrink-0">
             <BodyNode
@@ -524,11 +525,103 @@ export function Orrery2DView() {
               onSelect={() => setSelectedBodyId(anchorBody.bodyId)}
               onFocus3D={() => focusIn3D(anchorBody.bodyId)}
             />
-            <div className="w-6 h-px bg-[#32394B]" />
+            <div className="w-5 h-px bg-[#32394B]" />
           </div>
         )}
 
-        <div className="flex items-start gap-2.5">
+        {layout === "horizontal_moons" ? (
+          <div className="flex-1 flex flex-col gap-3 min-w-0">
+            {directChildren.map((child) => {
+              const moons = childrenMap.get(child.bodyId) ?? [];
+              return (
+                <div
+                  key={child.bodyId}
+                  className="flex items-center gap-2 border-b border-[#242936]/60 last:border-b-0 pb-2 last:pb-0"
+                >
+                  <BodyNode
+                    body={child}
+                    selected={selectedBodyId === child.bodyId}
+                    constructions={constructionsFor(child.bodyId)}
+                    hasCarrier={hasCarrierAt(child.bodyId)}
+                    pilotTag={pilotTagAt(child.bodyId)}
+                    plannedOrbitalCount={countPlanned(child.bodyId, "orbital")}
+                    plannedSurfaceCount={countPlanned(child.bodyId, "surface")}
+                    orbitalSlotCap={slotCapByBody.get(child.bodyId)?.orbital ?? child.orbitalSlots}
+                    surfaceSlotCap={slotCapByBody.get(child.bodyId)?.planetary ?? child.surfaceSlots}
+                    liveLs={liveLsFor(child.bodyId)}
+                    onSelect={() => setSelectedBodyId(child.bodyId)}
+                    onFocus3D={() => focusIn3D(child.bodyId)}
+                  />
+                  {moons.length > 0 && (
+                    <>
+                      <div className="w-4 h-px bg-[#32394B] shrink-0" />
+                      <div className="flex-1 flex items-center justify-between gap-2 min-w-0">
+                        {moons.map((moon) => {
+                          if (moon.bodyType === "Barycentre") {
+                            const subPair = childrenMap.get(moon.bodyId) ?? [];
+                            return (
+                              <div
+                                key={moon.bodyId}
+                                className="border border-dashed border-[#32394B] bg-[#090A0D]/70 p-1.5 flex flex-col items-center gap-1 shrink-0"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedBodyId(moon.bodyId)}
+                                  className="text-[8px] font-mono-tabular uppercase text-[#8B93A7] hover:text-[#E6E8EE] cursor-pointer"
+                                >
+                                  BARY #{moon.bodyId}
+                                </button>
+                                <div className="flex items-center gap-1">
+                                  {subPair.map((m) => (
+                                    <BodyNode
+                                      key={m.bodyId}
+                                      body={m}
+                                      selected={selectedBodyId === m.bodyId}
+                                      constructions={constructionsFor(m.bodyId)}
+                                      hasCarrier={hasCarrierAt(m.bodyId)}
+                                      pilotTag={pilotTagAt(m.bodyId)}
+                                      plannedOrbitalCount={countPlanned(m.bodyId, "orbital")}
+                                      plannedSurfaceCount={countPlanned(m.bodyId, "surface")}
+                                      orbitalSlotCap={slotCapByBody.get(m.bodyId)?.orbital ?? m.orbitalSlots}
+                                      surfaceSlotCap={slotCapByBody.get(m.bodyId)?.planetary ?? m.surfaceSlots}
+                                      liveLs={liveLsFor(m.bodyId)}
+                                      onSelect={() => setSelectedBodyId(m.bodyId)}
+                                      onFocus3D={() => focusIn3D(m.bodyId)}
+                                      compact
+                                    />
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          }
+                          return (
+                            <BodyNode
+                              key={moon.bodyId}
+                              body={moon}
+                              selected={selectedBodyId === moon.bodyId}
+                              constructions={constructionsFor(moon.bodyId)}
+                              hasCarrier={hasCarrierAt(moon.bodyId)}
+                              pilotTag={pilotTagAt(moon.bodyId)}
+                              plannedOrbitalCount={countPlanned(moon.bodyId, "orbital")}
+                              plannedSurfaceCount={countPlanned(moon.bodyId, "surface")}
+                              orbitalSlotCap={slotCapByBody.get(moon.bodyId)?.orbital ?? moon.orbitalSlots}
+                              surfaceSlotCap={slotCapByBody.get(moon.bodyId)?.planetary ?? moon.surfaceSlots}
+                              liveLs={liveLsFor(moon.bodyId)}
+                              onSelect={() => setSelectedBodyId(moon.bodyId)}
+                              onFocus3D={() => focusIn3D(moon.bodyId)}
+                              compact
+                            />
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+        <div className="flex-1 flex items-start justify-between gap-2.5 xl:gap-4 min-w-0">
           {directChildren.map((child) => {
             // Binary barycentre pair (e.g. barycentre 9 -> A4/A5, barycentre 41 -> C5/C6)
             if (child.bodyType === "Barycentre") {
@@ -663,6 +756,7 @@ export function Orrery2DView() {
             );
           })}
         </div>
+        )}
         </div>
         )}
       </section>
@@ -685,7 +779,8 @@ export function Orrery2DView() {
 
   return (
     <div className="flex-1 min-h-0 flex overflow-hidden">
-      <div className="flex-1 min-w-0 overflow-y-auto p-5 space-y-4">
+      <div className="flex-1 min-w-0 overflow-y-auto p-5">
+        <div className="max-w-[1680px] mx-auto w-full space-y-4">
         {/* Legend Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-[#101218] border border-[#242936] text-[10px] font-mono-tabular text-[#8B93A7]">
           <div className="flex items-center gap-4">
@@ -750,21 +845,24 @@ export function Orrery2DView() {
             Binary Sub-System BC · Barycentre #2 (~26,148 – 28,679 LS from Star A)
           </div>
 
-          {renderLane(
-            "star_b",
-            "Star B (M Red Dwarf)",
-            "~26,220 LS from Star A · 3 landable worlds · Kuleshov Mines nearby",
-            starB,
-            starBChildren
-          )}
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(360px,1fr)_minmax(680px,1.85fr)] gap-3.5 items-stretch">
+            {renderLane(
+              "star_b",
+              "Star B (M Red Dwarf)",
+              "~26,220 LS from Star A · 3 landable worlds · Kuleshov Mines nearby",
+              starB,
+              starBChildren
+            )}
 
-          {renderLane(
-            "cluster_bc",
-            "Cluster BC · Circumbinary Gas Giants (B–C Barycentre)",
-            "~27,718 – 28,679 LS from Star A · BC 1 (6 moons) & BC 2 (5 moons, -86.9° tilt)",
-            bary2,
-            bcCircumbinary
-          )}
+            {renderLane(
+              "cluster_bc",
+              "Cluster BC · Circumbinary Gas Giants",
+              "~27,718 – 28,679 LS · BC 1 (6 moons) & BC 2 (5 moons, -86.9° tilt)",
+              bary2,
+              bcCircumbinary,
+              "horizontal_moons"
+            )}
+          </div>
 
           {renderLane(
             "star_c",
@@ -773,6 +871,7 @@ export function Orrery2DView() {
             starC,
             starCChildren
           )}
+        </div>
         </div>
       </div>
 

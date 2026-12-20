@@ -85,6 +85,7 @@ export function CommsPage() {
   const [voiceUrl, setVoiceUrl] = useState<string | null>(null);
   const [voiceDraft, setVoiceDraft] = useState("");
   const [editingVoice, setEditingVoice] = useState(false);
+  const [showKeyDetails, setShowKeyDetails] = useState(false);
 
   const [draft, setDraft] = useState("");
   const [pickerMode, setPickerMode] = useState<PickerMode>("none");
@@ -334,7 +335,7 @@ export function CommsPage() {
             <span>Encrypted DMs</span>
           </div>
 
-          {/* Local Encrypted Self-Vault (real X25519 + AES-256-GCM test & private notes) */}
+          {/* Personal Encrypted Log */}
           <button
             type="button"
             onClick={() => setActiveCommsRoom(selfDmRoomId, myUserId)}
@@ -346,10 +347,7 @@ export function CommsPage() {
           >
             <span className="flex items-center gap-1.5 min-w-0">
               <MessageSquareLock className="w-3 h-3 text-[#4FB39A] shrink-0" />
-              <span className="truncate">Encrypted Vault (Self)</span>
-            </span>
-            <span className="text-[8px] px-1 border border-[#4FB39A]/40 text-[#4FB39A] shrink-0">
-              E2EE
+              <span className="truncate">Personal Log</span>
             </span>
           </button>
 
@@ -392,19 +390,6 @@ export function CommsPage() {
             );
           })}
         </div>
-
-        {/* Device Key Fingerprint Footer */}
-        {identity && (
-          <div className="p-2.5 border-t border-[#242936] bg-[#090A0D] font-mono-tabular text-[9px] text-[#8B93A7] space-y-0.5">
-            <div className="flex items-center gap-1 text-[#4FB39A] uppercase">
-              <KeyRound className="w-2.5 h-2.5" />
-              <span>X25519 Keyring Active</span>
-            </div>
-            <div className="text-[#E6E8EE] tracking-wider">
-              {identity.fingerprint}
-            </div>
-          </div>
-        )}
       </aside>
 
       {/* Main Comms Pane */}
@@ -427,7 +412,7 @@ export function CommsPage() {
                     ? activeDepotThread.stationName
                     : activeDmPeer
                       ? activeDmPeer.userId === myUserId
-                        ? "Encrypted Vault (Self)"
+                        ? "Personal Log"
                         : `DM · CMDR ${activeDmPeer.cmdrName}`
                       : activeCommsRoomId}
               </span>
@@ -437,11 +422,28 @@ export function CommsPage() {
                 ? activeChannel.topic
                 : activeDepotThread
                   ? `Dedicated HIP 88323 construction ops thread · ${inferDepotBuildType(activeDepotThread, catalog).buildType}`
-                  : "Client-side X25519 + HKDF-SHA256 + AES-256-GCM · Ciphertext only in Supabase"}
+                  : activeDmPeer?.userId === myUserId
+                    ? "Private encrypted notes · visible only on your device"
+                    : "End-to-end encrypted direct channel"}
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 font-mono-tabular text-[10px] shrink-0">
+            {isDmRoom && (
+              <button
+                type="button"
+                onClick={() => setShowKeyDetails((v) => !v)}
+                title="Inspect end-to-end encryption safety number"
+                className={`px-2 py-1 border inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${
+                  showKeyDetails
+                    ? "border-[#4FB39A]/60 bg-[#4FB39A]/15 text-[#4FB39A]"
+                    : "border-[#242936] bg-[#090A0D] text-[#4FB39A] hover:border-[#4FB39A]/50"
+                }`}
+              >
+                <ShieldCheck className="w-3 h-3" />
+                <span>Encrypted</span>
+              </button>
+            )}
             {voiceUrl ? (
               <a
                 href={voiceUrl}
@@ -546,12 +548,15 @@ export function CommsPage() {
           </div>
         )}
 
-        {isDmRoom && (
+        {isDmRoom && showKeyDetails && (
           <div className="px-4 py-2 border-b border-[#4FB39A]/35 bg-[#4FB39A]/8 flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-[10px] shrink-0">
             <div className="flex items-center gap-2 text-[#4FB39A]">
-              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              <KeyRound className="w-3.5 h-3.5 shrink-0" />
               <span>
-                END-TO-END ENCRYPTED (X25519 + HKDF-SHA256 + AES-256-GCM)
+                End-to-End Encrypted · Device key:{" "}
+                <span className="text-[#E6E8EE]">
+                  {identity?.fingerprint ?? "initializing"}
+                </span>
               </span>
             </div>
             {safetyNumber && (
@@ -580,12 +585,14 @@ export function CommsPage() {
             <div className="bg-[#101218] border border-[#242936] p-5 font-mono-tabular space-y-1.5">
               <div className="text-xs uppercase tracking-[0.14em] text-[#EDF2FA]">
                 {isDmRoom
-                  ? "Encrypted Channel Ready"
+                  ? activeDmPeer?.userId === myUserId
+                    ? "Personal Log Ready"
+                    : "Encrypted Channel Ready"
                   : "No Dispatches Logged Yet"}
               </div>
               <p className="text-xs font-sans text-[#8B93A7] leading-relaxed max-w-xl">
                 {isDmRoom
-                  ? "Messages sent here are encrypted locally on your machine using your Windows Credential Manager X25519 key before leaving the app. Only ciphertext and a random nonce are persisted."
+                  ? "Messages here are encrypted on your device before leaving the app."
                   : "Post colony updates or use the Pin Body, Pin Depot, and Pin Carrier buttons below to drop clickable HIP 88323 telemetry cards right into the feed."}
               </p>
             </div>
@@ -866,7 +873,9 @@ export function CommsPage() {
               onChange={(e) => setDraft(e.target.value)}
               placeholder={
                 isDmRoom
-                  ? "Send end-to-end encrypted DM (X25519 + AES-256-GCM)..."
+                  ? activeDmPeer?.userId === myUserId
+                    ? "Write a private note..."
+                    : "Write an encrypted message..."
                   : activeDepotThread
                     ? `Coordinate hauling for ${activeDepotThread.stationName}...`
                     : `Dispatch to #${activeChannel?.name ?? "colony-ops"}...`
@@ -887,7 +896,7 @@ export function CommsPage() {
               ) : (
                 <Send className="w-3.5 h-3.5" />
               )}
-              <span>{isDmRoom ? "Encrypt & Send" : "Send"}</span>
+              <span>Send</span>
             </button>
           </form>
         </div>

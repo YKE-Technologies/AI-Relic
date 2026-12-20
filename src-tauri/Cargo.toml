@@ -1,6 +1,6 @@
 [package]
 name = "ai-relic"
-version = "1.0.0"
+version = "1.0.1"
 description = "YKE Technologies HIP 88323 Colony Operations — AI Relic Containment Shell"
 authors = ["YKE Technologies"]
 edition = "2021"
@@ -29,4 +29,4 @@ base64 = "0.22"
 rand = "0.8"
 url = "2"
 open = "5"
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal"] }

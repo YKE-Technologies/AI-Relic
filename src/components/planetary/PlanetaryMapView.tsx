@@ -1100,9 +1100,23 @@ export function PlanetaryMapView() {
           <div className="flex flex-wrap items-center gap-2">
             <select
               aria-label="Select landable HIP 88323 body"
+              title="Scroll mouse wheel over this selector to cycle planets"
               value={activeBody.bodyId}
               onChange={(e) => {
                 setSelectedBodyId(Number(e.target.value));
+                setDraftCoord(null);
+              }}
+              onWheel={(e) => {
+                if (landableBodies.length <= 1) return;
+                e.preventDefault();
+                const idx = landableBodies.findIndex(
+                  (b) => b.bodyId === activeBody.bodyId
+                );
+                if (idx < 0) return;
+                const dir = e.deltaY > 0 ? 1 : -1;
+                const nextIdx =
+                  (idx + dir + landableBodies.length) % landableBodies.length;
+                setSelectedBodyId(landableBodies[nextIdx].bodyId);
                 setDraftCoord(null);
               }}
               className="bg-[#090A0D] border border-[#242936] px-2.5 py-1 text-[#EDF2FA] text-xs cursor-pointer"
@@ -1374,9 +1388,11 @@ export function PlanetaryMapView() {
         </div>
       </div>
 
-      {/* Right Sidebar: Survey Guide, Coordinate Pinning, Sites & Navigation */}
+      {/* Right Sidebar: Survey Guide (Dev/Architect), Coordinate Pinning, Sites & Navigation */}
       <aside className="w-full lg:w-80 border-t lg:border-t-0 lg:border-l border-[#242936] bg-[#101218] flex flex-col min-h-0 max-h-[42vh] lg:max-h-none overflow-y-auto p-3.5 space-y-3 font-mono-tabular">
-        {/* Dynamic Per-Planet Survey Capture Guide */}
+        {/* Dynamic Per-Planet Survey Capture Guide & Terrain Authoring (Dev / Architect only) */}
+        {(import.meta.env.DEV ||
+          snapshot?.activeProfile?.role === "architect") && (
         <section className="bg-[#090A0D] border border-[#242936] p-3 space-y-2">
           <button
             type="button"
@@ -1518,6 +1534,7 @@ export function PlanetaryMapView() {
             </div>
           )}
         </section>
+        )}
 
         {/* Pin Creator */}
         <section className="bg-[#090A0D] border border-[#242936] p-3 space-y-2">

@@ -83,6 +83,19 @@ pub fn run() {
             // Start read-only local ED journal & F10 screenshot watchers on background threads
             journal::start_watcher(app.handle().clone());
             journal::screenshots::start_screenshot_watcher(app.handle().clone());
+
+            // Clean Ctrl+C terminal shutdown handler (works in both dev and release CLI launches)
+            let ctrlc_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                if tokio::signal::ctrl_c().await.is_ok() {
+                    if let Some(state) = ctrlc_handle.try_state::<AppState>() {
+                        if let Ok(mut ai) = state.ai_core.lock() {
+                            ai.stop_sidecar();
+                        }
+                    }
+                    ctrlc_handle.exit(0);
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -142,7 +155,14 @@ pub fn run() {
             commands::delete_planet_capture,
             commands::delete_ed_screenshot_file,
             commands::capture_ui_review_snapshot,
+            commands::list_ui_review_snapshots,
+            commands::read_ui_review_snapshot,
+            commands::save_ui_review_annotation,
+            commands::delete_ui_review_snapshot,
             commands::send_windows_toast,
+            commands::list_sound_packs,
+            commands::read_sound_pack_cue,
+            commands::open_sound_packs_folder,
         ])
         .build(tauri::generate_context!())
         .expect("error while building AI-Relic Tauri application")

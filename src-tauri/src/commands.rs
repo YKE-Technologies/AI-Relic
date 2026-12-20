@@ -1660,3 +1660,410 @@ pub fn send_windows_toast(title: String, body: String) -> Result<(), String> {
     }
     Ok(())
 }
+
+// --- v1.1: Minecraft-Style Sound Packs (%APPDATA%\YTEC\AI-Relic\soundpacks\<pack>\) ---
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundPackInfo {
+    pub id: String,
+    pub name: String,
+    pub author: Option<String>,
+    pub description: Option<String>,
+    pub cues: Vec<String>,
+}
+
+fn resolve_sound_packs_dir() -> std::path::PathBuf {
+    let base = if let Some(appdata) = std::env::var_os("APPDATA") {
+        std::path::PathBuf::from(appdata).join("YTEC").join("AI-Relic")
+    } else {
+        std::path::PathBuf::from(".")
+    };
+    let dir = base.join("soundpacks");
+    let _ = std::fs::create_dir_all(&dir);
+    let readme = dir.join("README.txt");
+    if !readme.exists() {
+        let guide = "AI-Relic Sound Packs (Minecraft-style)\r\n\
+=======================================\r\n\
+Drop any folder inside this directory to create a custom sound pack.\r\n\
+Supported audio formats: .ogg, .wav, .mp3\r\n\r\n\
+Optional pack.json inside your pack folder:\r\n\
+  { \"name\": \"My Sci-Fi Pack\", \"author\": \"CMDR Name\", \"description\": \"Custom HUD cues\" }\r\n\r\n\
+Recognized cue filenames (omit any you want silent):\r\n\
+  - construction_started.(ogg|wav|mp3)\r\n\
+  - construction_completed.(ogg|wav|mp3)\r\n\
+  - construction_milestone.(ogg|wav|mp3)\r\n\
+  - conflict_detected.(ogg|wav|mp3)\r\n\
+  - bgs_state_changed.(ogg|wav|mp3)\r\n\
+  - carrier_moved.(ogg|wav|mp3)\r\n\
+  - trade_opportunity.(ogg|wav|mp3)\r\n\
+  - system_info.(ogg|wav|mp3)\r\n";
+        let _ = std::fs::write(&readme, guide);
+    }
+    dir
+}
+
+const VALID_SOUND_EXTS: &[&str] = &["ogg", "wav", "mp3"];
+
+#[tauri::command]
+pub fn list_sound_packs() -> Result<Vec<SoundPackInfo>, String> {
+    let root = resolve_sound_packs_dir();
+    let mut packs = Vec::new();
+    let entries = std::fs::read_dir(&root)
+        .map_err(|e| format!("Failed to read soundpacks directory: {e}"))?;
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let Some(id) = path.file_name().and_then(|s| s.to_str()).map(|s| s.to_string()) else {
+            continue;
+        };
+
+        let mut name = id.clone();
+        let mut author: Option<String> = None;
+        let mut description: Option<String> = None;
+        let meta_path = path.join("pack.json");
+        if let Ok(raw) = std::fs::read_to_string(&meta_path) {
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                if let Some(n) = val.get("name").and_then(|v| v.as_str()) {
+                    if !n.trim().is_empty() {
+                        name = n.trim().to_string();
+                    }
+                }
+                author = val
+                    .get("author")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+                description = val
+                    .get("description")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+            }
+        }
+
+        let mut cues = Vec::new();
+        if let Ok(files) = std::fs::read_dir(&path) {
+            for f in files.flatten() {
+                let fp = f.path();
+                if !fp.is_file() {
+                    continue;
+                }
+                let ext = fp
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.to_ascii_lowercase())
+                    .unwrap_or_default();
+                if !VALID_SOUND_EXTS.contains(&ext.as_str()) {
+                    continue;
+                }
+                if let Some(stem) = fp.file_stem().and_then(|s| s.to_str()) {
+                    let cue = stem.to_ascii_lowercase();
+                    if !cues.contains(&cue) {
+                        cues.push(cue);
+                    }
+                }
+            }
+        }
+        cues.sort();
+        packs.push(SoundPackInfo {
+            id,
+            name,
+            author,
+            description,
+            cues,
+        });
+    }
+
+    packs.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    Ok(packs)
+}
+
+#[tauri::command]
+pub fn read_sound_pack_cue(pack_id: String, cue_name: String) -> Result<Option<String>, String> {
+    use base64::Engine as _;
+    let root = resolve_sound_packs_dir();
+    let canon_root = std::fs::canonicalize(&root)
+        .map_err(|e| format!("Failed to resolve soundpacks root: {e}"))?;
+
+    // Reject path traversal tokens strictly
+    if pack_id.contains("..")
+        || pack_id.contains('/')
+        || pack_id.contains('\\')
+        || cue_name.contains("..")
+        || cue_name.contains('/')
+        || cue_name.contains('\\')
+    {
+        return Err("Invalid sound pack or cue identifier".to_string());
+    }
+
+    let pack_dir = root.join(&pack_id);
+    if !pack_dir.is_dir() {
+        return Ok(None);
+    }
+
+    for ext in VALID_SOUND_EXTS {
+        let candidate = pack_dir.join(format!("{cue_name}.{ext}"));
+        if candidate.is_file() {
+            let canon = std::fs::canonicalize(&candidate)
+                .map_err(|e| format!("Failed to resolve cue file: {e}"))?;
+            if !canon.starts_with(&canon_root) {
+                return Err("Refused to read file outside soundpacks directory".to_string());
+            }
+            let bytes = std::fs::read(&canon)
+                .map_err(|e| format!("Failed to read cue audio: {e}"))?;
+            if bytes.len() > 8 * 1024 * 1024 {
+                return Err("Sound cue exceeds 8 MB limit".to_string());
+            }
+            let mime = match *ext {
+                "ogg" => "audio/ogg",
+                "wav" => "audio/wav",
+                _ => "audio/mpeg",
+            };
+            let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+            return Ok(Some(format!("data:{mime};base64,{b64}")));
+        }
+    }
+
+    Ok(None)
+}
+
+#[tauri::command]
+pub fn open_sound_packs_folder() -> Result<String, String> {
+    let root = resolve_sound_packs_dir();
+    open::that(&root).map_err(|e| format!("Failed to open soundpacks folder: {e}"))?;
+    Ok(root.to_string_lossy().to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Dev-Only UI Capture Gallery & Canvas Annotator (ui-captures/)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiReviewSnapshotInfo {
+    pub file_name: String,
+    pub stem: String,
+    pub view_name: String,
+    pub modified_ms: u64,
+    pub has_annotated: bool,
+    pub has_notes: bool,
+    pub note_preview: String,
+    pub annotation_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiReviewSnapshotDetail {
+    pub file_name: String,
+    pub stem: String,
+    pub image_data_url: String,
+    pub sidecar_json: Option<String>,
+    pub has_annotated: bool,
+}
+
+fn validate_capture_stem(stem: &str) -> Result<(), String> {
+    if stem.is_empty()
+        || stem.len() > 128
+        || stem.contains("..")
+        || !stem
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        return Err("Invalid UI capture stem".to_string());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn list_ui_review_snapshots() -> Result<Vec<UiReviewSnapshotInfo>, String> {
+    let dir = resolve_ui_captures_dir();
+    if !dir.is_dir() {
+        return Ok(Vec::new());
+    }
+
+    let entries = std::fs::read_dir(&dir)
+        .map_err(|e| format!("Failed to read ui-captures dir: {e}"))?;
+
+    let mut out: Vec<UiReviewSnapshotInfo> = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default();
+        if ext != "png" {
+            continue;
+        }
+        let file_name = match path.file_name().and_then(|n| n.to_str()) {
+            Some(n) => n.to_string(),
+            None => continue,
+        };
+        let stem = match path.file_stem().and_then(|n| n.to_str()) {
+            Some(s) => s.to_string(),
+            None => continue,
+        };
+        // Annotated outputs are paired with their base screenshot rather than listed separately
+        if stem.ends_with("_annotated") {
+            continue;
+        }
+
+        let modified_ms = entry
+            .metadata()
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+
+        let has_annotated = dir.join(format!("{stem}_annotated.png")).is_file();
+        let meta_path = dir.join(format!("{stem}.json"));
+        let mut view_name = stem
+            .split('_')
+            .next()
+            .unwrap_or("capture")
+            .to_string();
+        let mut has_notes = false;
+        let mut note_preview = String::new();
+        let mut annotation_count = 0usize;
+
+        if let Ok(raw) = std::fs::read_to_string(&meta_path) {
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                if let Some(av) = val.get("activeView").and_then(|v| v.as_str()) {
+                    if !av.is_empty() {
+                        view_name = av.to_string();
+                    }
+                }
+                if let Some(notes) = val.get("userNotes").and_then(|v| v.as_str()) {
+                    let trimmed = notes.trim();
+                    if !trimmed.is_empty() {
+                        has_notes = true;
+                        note_preview = trimmed.chars().take(80).collect();
+                    }
+                }
+                if let Some(arr) = val.get("annotations").and_then(|v| v.as_array()) {
+                    annotation_count = arr.len();
+                }
+            }
+        }
+
+        out.push(UiReviewSnapshotInfo {
+            file_name,
+            stem,
+            view_name,
+            modified_ms,
+            has_annotated,
+            has_notes,
+            note_preview,
+            annotation_count,
+        });
+    }
+
+    out.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms));
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn read_ui_review_snapshot(stem: String) -> Result<UiReviewSnapshotDetail, String> {
+    use base64::Engine as _;
+    validate_capture_stem(&stem)?;
+    let dir = resolve_ui_captures_dir();
+    let png_path = dir.join(format!("{stem}.png"));
+    if !png_path.is_file() {
+        return Err(format!("Screenshot not found: {stem}.png"));
+    }
+
+    let bytes =
+        std::fs::read(&png_path).map_err(|e| format!("Failed to read screenshot: {e}"))?;
+    if bytes.len() > 24 * 1024 * 1024 {
+        return Err("Screenshot exceeds 24 MB limit".to_string());
+    }
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    let sidecar_json = std::fs::read_to_string(dir.join(format!("{stem}.json"))).ok();
+    let has_annotated = dir.join(format!("{stem}_annotated.png")).is_file();
+
+    Ok(UiReviewSnapshotDetail {
+        file_name: format!("{stem}.png"),
+        stem,
+        image_data_url: format!("data:image/png;base64,{b64}"),
+        sidecar_json,
+        has_annotated,
+    })
+}
+
+#[tauri::command]
+pub fn save_ui_review_annotation(
+    stem: String,
+    annotated_png_base64: String,
+    annotations_json: String,
+    user_notes: String,
+) -> Result<String, String> {
+    use base64::Engine as _;
+    validate_capture_stem(&stem)?;
+    let dir = resolve_ui_captures_dir();
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("Failed to access ui-captures dir: {e}"))?;
+
+    let raw_b64 = annotated_png_base64
+        .split_once(',')
+        .map(|(_, rhs)| rhs)
+        .unwrap_or(&annotated_png_base64);
+    let png_bytes = base64::engine::general_purpose::STANDARD
+        .decode(raw_b64)
+        .map_err(|e| format!("Invalid PNG base64 payload: {e}"))?;
+    if png_bytes.len() > 24 * 1024 * 1024 {
+        return Err("Annotated PNG exceeds 24 MB limit".to_string());
+    }
+
+    let annotated_path = dir.join(format!("{stem}_annotated.png"));
+    std::fs::write(&annotated_path, &png_bytes)
+        .map_err(|e| format!("Failed to write annotated PNG: {e}"))?;
+
+    let meta_path = dir.join(format!("{stem}.json"));
+    let mut meta: serde_json::Value = std::fs::read_to_string(&meta_path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+
+    if let Some(obj) = meta.as_object_mut() {
+        obj.insert("userNotes".to_string(), serde_json::Value::String(user_notes));
+        if let Ok(parsed_ann) = serde_json::from_str::<serde_json::Value>(&annotations_json) {
+            obj.insert("annotations".to_string(), parsed_ann);
+        }
+        obj.insert(
+            "annotatedFile".to_string(),
+            serde_json::Value::String(format!("{stem}_annotated.png")),
+        );
+        obj.insert(
+            "annotatedAtUtc".to_string(),
+            serde_json::Value::String(chrono::Utc::now().to_rfc3339()),
+        );
+    }
+
+    let pretty = serde_json::to_string_pretty(&meta)
+        .map_err(|e| format!("Failed to serialize sidecar JSON: {e}"))?;
+    std::fs::write(&meta_path, pretty)
+        .map_err(|e| format!("Failed to write sidecar JSON: {e}"))?;
+
+    Ok(annotated_path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub fn delete_ui_review_snapshot(stem: String) -> Result<(), String> {
+    validate_capture_stem(&stem)?;
+    let dir = resolve_ui_captures_dir();
+    for suffix in [".png", "_annotated.png", ".json"] {
+        let p = dir.join(format!("{stem}{suffix}"));
+        if p.is_file() {
+            let _ = std::fs::remove_file(&p);
+        }
+    }
+    Ok(())
+}

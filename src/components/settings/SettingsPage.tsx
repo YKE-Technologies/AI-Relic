@@ -27,6 +27,8 @@ import {
 } from "../../lib/ipc";
 import { useCollapsibleSet } from "../../lib/useCollapsible";
 import { useAppStore } from "../../store/appStore";
+import { SoundPacksPanel } from "./SoundPacksPanel";
+import { KeybindsPanel } from "./KeybindsPanel";
 
 function formatDistanceLs(ls: number | null): string {
   if (ls === null) return "BARYCENTRE";
@@ -261,6 +263,9 @@ export function SettingsPage() {
           </label>
         </div>
       </section>
+
+      <SoundPacksPanel />
+      <KeybindsPanel />
       </>
       )}
 
