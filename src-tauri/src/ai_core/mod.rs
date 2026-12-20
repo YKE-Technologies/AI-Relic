@@ -233,24 +233,33 @@ impl AiCoreRuntime {
             "0" // CPU-only default preserves GPU VRAM for Elite Dangerous Odyssey
         };
 
-        let child = Command::new(&bin_path)
-            .args([
-                "--model",
-                model_path.to_str().unwrap_or_default(),
-                "--host",
-                "127.0.0.1",
-                "--port",
-                &port.to_string(),
-                "--api-key",
-                &token,
-                "--n-gpu-layers",
-                gpu_layers,
-                "--ctx-size",
-                "4096",
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
+        let mut cmd = Command::new(&bin_path);
+        cmd.args([
+            "--model",
+            model_path.to_str().unwrap_or_default(),
+            "--host",
+            "127.0.0.1",
+            "--port",
+            &port.to_string(),
+            "--api-key",
+            &token,
+            "--n-gpu-layers",
+            gpu_layers,
+            "--ctx-size",
+            "4096",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+
+        let child = cmd
             .spawn()
             .map_err(|e| format!("spawn llama-server sidecar: {e}"))?;
 

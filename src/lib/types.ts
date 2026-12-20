@@ -5,7 +5,9 @@ export type DataLayer = "local" | "global";
 export type NavSection =
   | "orrery2d"
   | "map3d"
+  | "planetary"
   | "construction"
+  | "commodities"
   | "carriers"
   | "factions"
   | "economy"

@@ -73,6 +73,9 @@ export function SettingsPage() {
   );
   const [aiMsg, setAiMsg] = useState<string | null>(null);
   const [aiErr, setAiErr] = useState<string | null>(null);
+  const [settingsTab, setSettingsTab] = useState<
+    "general" | "cloud" | "ai" | "baseline"
+  >("general");
   const sec = useCollapsibleSet("settings.sections");
 
   useEffect(() => {
@@ -100,8 +103,59 @@ export function SettingsPage() {
   const ytec = authStatus?.ytec;
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3">
-      <div className="max-w-[1480px] mx-auto w-full space-y-3.5">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#07080B]">
+      {/* Compact Settings Sub-Navigation */}
+      <header className="border-b border-[#262D3D] bg-[#11141C]/95 px-5 lg:px-7 pt-3 shrink-0">
+        <div className="max-w-[1440px] mx-auto w-full flex flex-wrap items-center justify-between gap-2">
+          <nav className="flex items-center gap-1 font-mono-tabular text-[11px] overflow-x-auto">
+            {(
+              [
+                { id: "general", label: "Journals & Status", icon: FolderOpen },
+                { id: "cloud", label: "YTEC Cloud & Auth", icon: Cloud },
+                { id: "ai", label: "AI Core (Nadir)", icon: Cpu },
+                { id: "baseline", label: "HIP 88323 Baseline", icon: Database },
+              ] as const
+            ).map((t) => {
+              const Icon = t.icon;
+              const active = settingsTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setSettingsTab(t.id)}
+                  className={`px-3 py-1.5 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors border-b-2 ${
+                    active
+                      ? "border-[#3B9EFF] bg-[#3B9EFF]/12 text-[#EDF2FA]"
+                      : "border-transparent text-[#8B93A7] hover:text-[#E6E8EE] hover:bg-[#161922]/60"
+                  }`}
+                >
+                  <Icon
+                    className={`w-3.5 h-3.5 ${
+                      active ? "text-[#6CC6FF]" : "text-[#8B93A7]"
+                    }`}
+                  />
+                  <span>{t.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+          {profile && (
+            <button
+              type="button"
+              onClick={() => setActiveView("profile")}
+              className="hidden md:inline-flex items-center gap-1.5 pb-1.5 text-[10px] font-mono-tabular text-[#6CC6FF] hover:text-[#EDF2FA] cursor-pointer"
+            >
+              <User className="w-3 h-3" />
+              <span>CMDR {profile.cmdrName}</span>
+            </button>
+          )}
+        </div>
+      </header>
+
+      <div className="flex-1 min-h-0 overflow-y-auto relic-page-pad">
+      <div className="max-w-[1440px] mx-auto w-full space-y-4">
+      {settingsTab === "general" && (
+      <>
       {/* Active Commander Profile Summary Link */}
       {profile && (
         <section className="bg-[#101218] border border-[#242936] px-4 py-3 flex flex-wrap items-center justify-between gap-3 font-mono-tabular">
@@ -207,8 +261,11 @@ export function SettingsPage() {
           </label>
         </div>
       </section>
+      </>
+      )}
 
       {/* Phase 6: Private YTEC Server Sync & Discord Sign-In */}
+      {settingsTab === "cloud" && (
       <section className="bg-[#101218] border border-[#242936] p-4 space-y-3 font-mono-tabular">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs uppercase tracking-[0.14em] text-[#EDF2FA]">
@@ -348,8 +405,10 @@ export function SettingsPage() {
           </div>
         )}
       </section>
+      )}
 
       {/* Local ED Journal Watcher & Live Pilot Telemetry */}
+      {settingsTab === "general" && (
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         <div className="bg-[#101218] border border-[#242936] p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -507,8 +566,10 @@ export function SettingsPage() {
           )}
         </div>
       </section>
+      )}
 
       {/* Phase 7: Opt-In Local AI Relic Core (Strictly OFF by default) */}
+      {settingsTab === "ai" && (
       <section className="bg-[#101218] border border-[#242936] p-4 space-y-3 font-mono-tabular">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
@@ -683,8 +744,10 @@ export function SettingsPage() {
         </>
         )}
       </section>
+      )}
 
       {/* HIP 88323 Verified SI Orbital Table */}
+      {settingsTab === "baseline" && (
       <section className="bg-[#101218] border border-[#242936] flex flex-col">
         <button
           type="button"
@@ -789,6 +852,8 @@ export function SettingsPage() {
         </div>
         )}
       </section>
+      )}
+      </div>
       </div>
     </div>
   );

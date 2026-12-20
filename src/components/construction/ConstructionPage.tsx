@@ -1,10 +1,9 @@
-import { useMemo, useState } from "react";
-import { BookOpen, Compass, Hammer, Package, Truck } from "lucide-react";
-import { ED_COMMODITY_CATALOG } from "../../lib/commodities/catalog";
+import { useEffect, useMemo, useState } from "react";
+import { BookOpen, Compass, Hammer, Truck } from "lucide-react";
 import { evaluateConstructionPlan } from "../../lib/trailblazers/planner";
+import { reportActiveSubTab } from "../../lib/telemetry/appContext";
 import { useAppStore } from "../../store/appStore";
 import { ActiveShipCargoBar } from "./ActiveShipCargoBar";
-import { CommodityCodexTab } from "./CommodityCodexTab";
 import { DockedMarketProvider } from "./DockedMarketContext";
 import { DockedStationBanner } from "./DockedStationBanner";
 import { FieldManualTab } from "./FieldManualTab";
@@ -12,7 +11,7 @@ import { HaulingTab } from "./HaulingTab";
 import { PlanningTab } from "./PlanningTab";
 import { SourcingDrawer } from "./SourcingDrawer";
 
-type ConstructionSubTab = "hauling" | "planning" | "commodities" | "manual";
+type ConstructionSubTab = "hauling" | "planning" | "manual";
 
 export function ConstructionPage() {
   const snapshot = useAppStore((s) => s.snapshot);
@@ -35,6 +34,10 @@ export function ConstructionPage() {
   const localOnlyMode = snapshot?.localOnlyMode ?? false;
 
   const [subTab, setSubTab] = useState<ConstructionSubTab>("hauling");
+
+  useEffect(() => {
+    reportActiveSubTab("construction", subTab);
+  }, [subTab]);
   const [sourcingTarget, setSourcingTarget] = useState<{
     name: string;
     deficit: number;
@@ -89,36 +92,30 @@ export function ConstructionPage() {
     count?: number;
     icon: typeof Truck;
   }> = [
-    { id: "hauling", label: "Hauling", count: depots.length, icon: Truck },
+    { id: "hauling", label: "Hauling", count: activeDepotsCount, icon: Truck },
     { id: "planning", label: "Planning", count: plans.length, icon: Compass },
-    {
-      id: "commodities",
-      label: "Commodities",
-      count: ED_COMMODITY_CATALOG.totalCount,
-      icon: Package,
-    },
     { id: "manual", label: "Field Manual", icon: BookOpen },
   ];
 
   return (
     <DockedMarketProvider refreshKey={snapshot}>
-    <div className="flex-1 min-h-0 flex overflow-hidden bg-[#090A0D]">
+    <div className="flex-1 min-h-0 flex overflow-hidden bg-[#07080B]">
       <div className="flex-1 min-w-0 flex flex-col min-h-0">
         {/* Unified Construction Command Header + Sub-Navigation */}
-        <header className="border-b border-[#242936] bg-[#101218]/90 px-4 pt-2.5 shrink-0">
-          <div className="max-w-[1480px] mx-auto w-full space-y-2">
+        <header className="border-b border-[#262D3D] bg-[#11141C]/95 px-5 lg:px-7 pt-3.5 shrink-0">
+          <div className="max-w-[1440px] mx-auto w-full space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
-                <h1 className="text-sm font-mono-tabular uppercase tracking-[0.18em] text-[#EDF2FA] flex items-center gap-2">
+                <h1 className="text-base font-display font-semibold text-[#EEF1F7] flex items-center gap-2.5">
                   <Hammer className="w-4 h-4 text-[#3B9EFF] shrink-0" />
-                  <span>HIP 88323 // Colony Construction</span>
-                  <span className="px-1.5 py-0.5 text-[9px] tracking-[0.12em] border border-[#242936] bg-[#090A0D] text-[#8B93A7]">
-                    {activeLayer === "global" ? "GLOBAL YTEC" : "LOCAL SANDBOX"}
+                  <span>HIP 88323 Colony Construction</span>
+                  <span className="text-[10px] font-mono-tabular uppercase tracking-[0.14em] text-[#656E85]">
+                    · {activeLayer === "global" ? "Global YTEC" : "Local Sandbox"}
                   </span>
                 </h1>
-                <p className="text-[11px] text-[#8B93A7] mt-0.5 truncate">
+                <p className="text-xs text-[#9AA3B8] mt-0.5 truncate">
                   Live Trailblazers depot manifests, architect blueprint ledger,
-                  and 412-item EDCD commodity codex.
+                  and colony field manual.
                 </p>
               </div>
 
@@ -236,27 +233,27 @@ export function ConstructionPage() {
           </div>
         </header>
 
-        {/* Docked station + buyable-here status (visible while docked) */}
-        {subTab !== "manual" && <DockedStationBanner needed={neededCommodities} />}
-
-        {/* Persistent Active Ship Cargo Hold Strip (visible across Hauling, Planning & Codex) */}
-        {subTab !== "manual" && (
-          <div className="px-4 pt-3 shrink-0">
-            <div className="max-w-[1480px] mx-auto w-full">
-              <ActiveShipCargoBar
-                pilot={snapshot?.pilot ?? null}
-                profile={profile}
-                depots={depots}
-                ledger={ledger}
-                onOpenSourcing={setSourcingTarget}
-              />
+        {/* Docked station + active ship hold (only on Hauling; irrelevant to Planning/Manual) */}
+        {subTab === "hauling" && (
+          <>
+            <DockedStationBanner needed={neededCommodities} />
+            <div className="px-5 lg:px-7 pt-4 shrink-0">
+              <div className="max-w-[1440px] mx-auto w-full">
+                <ActiveShipCargoBar
+                  pilot={snapshot?.pilot ?? null}
+                  profile={profile}
+                  depots={depots}
+                  ledger={ledger}
+                  onOpenSourcing={setSourcingTarget}
+                />
+              </div>
             </div>
-          </div>
+          </>
         )}
 
         {/* Active Sub-Tab Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3">
-          <div className="max-w-[1480px] mx-auto w-full">
+        <div className="flex-1 min-h-0 overflow-y-auto relic-page-pad">
+          <div className="max-w-[1440px] mx-auto w-full">
           {subTab === "hauling" && (
             <HaulingTab
               depots={depots}
@@ -281,7 +278,6 @@ export function ConstructionPage() {
               plans={plans}
               depots={depots}
               carriers={carriers}
-              shipCargoMap={shipCargoMap}
               catalog={catalog}
               ledger={ledger}
               activeLayer={activeLayer}
@@ -290,17 +286,6 @@ export function ConstructionPage() {
               cmdrName={profile?.cmdrName ?? snapshot?.pilot.cmdrName ?? null}
               onRefresh={refreshJournalStatus}
               onFocusBody={handleFocusBody}
-              onOpenSourcing={setSourcingTarget}
-            />
-          )}
-
-          {subTab === "commodities" && (
-            <CommodityCodexTab
-              depots={depots}
-              carriers={carriers}
-              shipCargoMap={shipCargoMap}
-              profile={profile}
-              onRefresh={refreshJournalStatus}
               onOpenSourcing={setSourcingTarget}
             />
           )}

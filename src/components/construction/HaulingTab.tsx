@@ -11,6 +11,7 @@ import {
   Star,
 } from "lucide-react";
 import {
+  formatCommodityDisplayName,
   groupByCommodityCategory,
 } from "../../lib/commodities/catalog";
 import {
@@ -130,9 +131,18 @@ export function HaulingTab({
   onFocusBody,
   onOpenSourcing,
 }: HaulingTabProps) {
-  const sections = useCollapsibleSet("hauling.sections");
+  const sections = useCollapsibleSet("hauling.sections", ["completed_depots"]);
   const depotCollapse = useCollapsibleSet("hauling.depots");
   const catCollapse = useCollapsibleSet("hauling.categories");
+
+  const activeDepots = useMemo(
+    () => depots.filter((d) => !d.complete && !d.failed),
+    [depots]
+  );
+  const completedDepots = useMemo(
+    () => depots.filter((d) => d.complete || d.failed),
+    [depots]
+  );
 
   const [groupByCategory, setGroupByCategory] = useState(true);
   const [pinnedOnly, setPinnedOnly] = useState(false);
@@ -229,11 +239,12 @@ export function HaulingTab({
   }, [depots, carriers, shipCargoMap]);
 
   const depotIds = useMemo(
-    () => depots.map((d) => String(d.marketId)),
-    [depots]
+    () => activeDepots.map((d) => String(d.marketId)),
+    [activeDepots]
   );
   const allDepotsMinimized = depotCollapse.allCollapsed(depotIds);
   const rollupCollapsed = sections.isCollapsed("combined_rollup");
+  const completedCollapsed = sections.isCollapsed("completed_depots");
 
   const renderDepotRow = (
     depot: ActiveDepot,
@@ -266,7 +277,7 @@ export function HaulingTab({
                 }`}
               />
             </button>
-            <span>{r.name}</span>
+            <span>{formatCommodityDisplayName(r.symbol, r.name)}</span>
             <BuyHereBadge symbol={r.symbol} name={r.name} />
             <span className="text-[9px] text-[#8B93A7]">
               [{producedBy[0] ?? "Market"}]
@@ -379,73 +390,73 @@ export function HaulingTab({
   );
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       {/* 4-Card Hauling Command Strip */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 font-mono-tabular">
-        <div className="bg-[#101218] border border-[#3B9EFF]/40 px-3.5 py-3 space-y-1">
-          <div className="text-[9px] uppercase tracking-[0.16em] text-[#6CC6FF]">
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="relic-kpi border-t-2 border-t-[#3B9EFF] px-4 py-3.5 space-y-1.5">
+          <div className="text-[11px] font-display font-medium text-[#9AA3B8]">
             Active HIP 88323 Depots
           </div>
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-xl font-semibold text-[#EDF2FA]">
-              {depots.length}
+          <div className="flex items-baseline justify-between gap-2 font-mono-tabular">
+            <span className="text-2xl font-semibold text-[#EEF1F7]">
+              {activeDepots.length}
             </span>
-            {totals.completedCount > 0 && (
-              <span className="text-[10px] text-[#4FB39A]">
-                {totals.completedCount} complete
+            {completedDepots.length > 0 && (
+              <span className="text-[11px] text-[#4FB39A]">
+                {completedDepots.length} complete
               </span>
             )}
           </div>
-          <div className="text-[10px] text-[#8B93A7]">
+          <div className="text-[11px] text-[#656E85]">
             {totals.awaitingManifestCount > 0
               ? `${totals.awaitingManifestCount} awaiting manifest pulse`
               : "All depot manifests synced"}
           </div>
         </div>
 
-        <div className="bg-[#101218] border border-[#D99B38]/40 px-3.5 py-3 space-y-1">
-          <div className="text-[9px] uppercase tracking-[0.16em] text-[#F5C97B]">
+        <div className="relic-kpi border-t-2 border-t-[#D99B38] px-4 py-3.5 space-y-1.5">
+          <div className="text-[11px] font-display font-medium text-[#9AA3B8]">
             Total Remaining Haul
           </div>
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-xl font-semibold text-[#EDF2FA]">
+          <div className="flex items-baseline justify-between gap-2 font-mono-tabular">
+            <span className="text-2xl font-semibold text-[#EEF1F7]">
               {totals.rawRemaining.toLocaleString()} t
             </span>
-            <span className="text-[10px] text-[#8B93A7]">
+            <span className="text-[11px] text-[#9AA3B8]">
               {Math.ceil(totals.rawRemaining / Math.max(1, shipCapacity))} trips
             </span>
           </div>
-          <div className="text-[10px] text-[#8B93A7]">
+          <div className="text-[11px] text-[#656E85]">
             Ship claim preset: {shipCapacity.toLocaleString()} t
           </div>
         </div>
 
-        <div className="bg-[#101218] border border-[#4FB39A]/40 px-3.5 py-3 space-y-1">
-          <div className="text-[9px] uppercase tracking-[0.16em] text-[#4FB39A]">
+        <div className="relic-kpi border-t-2 border-t-[#4FB39A] px-4 py-3.5 space-y-1.5">
+          <div className="text-[11px] font-display font-medium text-[#9AA3B8]">
             Staged (Ship + Carriers)
           </div>
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-xl font-semibold text-[#6CC6FF]">
+          <div className="flex items-baseline justify-between gap-2 font-mono-tabular">
+            <span className="text-2xl font-semibold text-[#6CC6FF]">
               {(totals.coveredByCarriers + totals.shipBeyondCarriers).toLocaleString()}{" "}
               t
             </span>
             {totals.shipMatchTons > 0 && (
-              <span className="text-[10px] text-[#4FB39A]">
+              <span className="text-[11px] text-[#4FB39A]">
                 +{totals.shipMatchTons.toLocaleString()} t ship
               </span>
             )}
           </div>
-          <div className="text-[10px] text-[#8B93A7]">
+          <div className="text-[11px] text-[#656E85]">
             {totals.coveredByCarriers.toLocaleString()} t across{" "}
             {carriers.length} carrier{carriers.length === 1 ? "" : "s"}
           </div>
         </div>
 
         <div
-          className={`bg-[#101218] border px-3.5 py-3 space-y-1 ${
+          className={`relic-kpi border-t-2 px-4 py-3.5 space-y-1.5 ${
             totals.netDeficit === 0
-              ? "border-[#4FB39A]/45"
-              : "border-[#D93848]/45"
+              ? "border-t-[#4FB39A]"
+              : "border-t-[#D93848]"
           }`}
         >
           <div
@@ -845,13 +856,13 @@ export function HaulingTab({
         <div className="px-4 py-2.5 border-b border-[#242936] flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-[#EDF2FA]">
             <EdIcon name="hauling" size={15} />
-            <span>Live HIP 88323 Construction Depots ({depots.length})</span>
+            <span>Active Construction Depots ({activeDepots.length})</span>
           </div>
           <div className="flex items-center gap-3">
             <span className="hidden md:inline text-[10px] font-mono-tabular text-[#8B93A7]">
               NET DEFICIT = REQUIRED − PROVIDED − YTEC CARRIER HOLDS
             </span>
-            {depots.length > 0 && (
+            {activeDepots.length > 0 && (
               <button
                 type="button"
                 onClick={() =>
@@ -867,7 +878,7 @@ export function HaulingTab({
           </div>
         </div>
 
-        {depots.length === 0 ? (
+        {activeDepots.length === 0 ? (
           <div className="p-5 text-xs font-mono-tabular text-[#8B93A7]">
             No active HIP 88323 depots detected yet. Dock at any construction site
             in HIP 88323 (or sync Global YTEC state) to populate live commodity
@@ -875,7 +886,7 @@ export function HaulingTab({
           </div>
         ) : (
           <div className="divide-y divide-[#242936]">
-            {depots.map((depot) => {
+            {activeDepots.map((depot) => {
               const rawRows = computeNetDepotDeficits(
                 depot,
                 carriers,
@@ -1205,6 +1216,82 @@ export function HaulingTab({
           </div>
         )}
       </section>
+
+      {/* Completed Constructions Archive (separated from active hauling priority) */}
+      {completedDepots.length > 0 && (
+        <section className="bg-[#101218] border border-[#242936]">
+          <button
+            type="button"
+            onClick={() => sections.toggle("completed_depots")}
+            className="w-full px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-[#161922]/60 transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-[#EDF2FA]">
+              {completedCollapsed ? (
+                <ChevronRight className="w-3.5 h-3.5 text-[#8B93A7]" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7]" />
+              )}
+              <CheckCircle2 className="w-3.5 h-3.5 text-[#4FB39A]" />
+              <span>Completed Constructions ({completedDepots.length})</span>
+            </span>
+            <span className="text-[10px] font-mono-tabular text-[#8B93A7]">
+              {completedCollapsed ? "EXPAND ARCHIVE" : "COLLAPSE ARCHIVE"}
+            </span>
+          </button>
+
+          {!completedCollapsed && (
+            <div className="border-t border-[#242936] divide-y divide-[#242936]">
+              {completedDepots.map((depot) => {
+                const hostBody =
+                  depot.bodyId != null ? bodyById.get(depot.bodyId) : undefined;
+                const inferred = inferDepotBuildType(depot, catalog);
+                const totalDelivered = depot.resources.reduce(
+                  (acc, r) => acc + r.provided,
+                  0
+                );
+                return (
+                  <div
+                    key={depot.marketId}
+                    className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-l-2 border-l-[#4FB39A] font-mono-tabular"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-semibold text-[#EDF2FA]">
+                          {depot.stationName}
+                        </span>
+                        <span className="px-1.5 py-0.5 text-[10px] border border-[#4FB39A]/45 bg-[#4FB39A]/12 text-[#4FB39A]">
+                          {depot.failed ? "FAILED" : "COMPLETE"}
+                        </span>
+                        <span className="px-1.5 py-0.5 text-[10px] border border-[#242936] bg-[#090A0D] text-[#8B93A7]">
+                          {inferred.tier ? `T${inferred.tier} ` : ""}
+                          {inferred.buildType}
+                        </span>
+                        {hostBody && (
+                          <button
+                            type="button"
+                            onClick={() => onFocusBody(hostBody.bodyId)}
+                            className="px-1.5 py-0.5 text-[10px] bg-[#161922] border border-[#242936] text-[#6CC6FF] hover:border-[#3B9EFF] cursor-pointer"
+                          >
+                            {hostBody.name}
+                          </button>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-[#8B93A7]">
+                        Market #{depot.marketId}
+                        {totalDelivered > 0
+                          ? ` · ${totalDelivered.toLocaleString()} t delivered`
+                          : ""}
+                        {depot.sourceCmdr ? ` · Logged by ${depot.sourceCmdr}` : ""}
+                      </div>
+                    </div>
+                    <CheckCircle2 className="w-4 h-4 text-[#4FB39A] shrink-0" />
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

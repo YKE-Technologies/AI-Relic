@@ -1,22 +1,35 @@
-import { Suspense, lazy, useEffect } from "react";
+import { Suspense, lazy, useEffect, useRef } from "react";
 import {
   subscribeAiCoreStatusEvents,
   subscribeJournalPushEvents,
   subscribeTelemetryPushEvents,
 } from "./lib/ipc";
+import { diffSnapshotsForEvents } from "./lib/notifications/events";
 import { TitleBar } from "./components/shell/TitleBar";
 import { NavRail } from "./components/shell/NavRail";
+import { ToastViewport } from "./components/shell/ToastViewport";
 import { Cartographic3DView } from "./components/map3d/Cartographic3DView";
 import { useAppStore } from "./store/appStore";
+import { useToastStore } from "./store/toastStore";
 
 const Orrery2DView = lazy(() =>
   import("./components/orrery2d/Orrery2DView").then((m) => ({
     default: m.Orrery2DView,
   }))
 );
+const PlanetaryMapView = lazy(() =>
+  import("./components/planetary/PlanetaryMapView").then((m) => ({
+    default: m.PlanetaryMapView,
+  }))
+);
 const ConstructionPage = lazy(() =>
   import("./components/construction/ConstructionPage").then((m) => ({
     default: m.ConstructionPage,
+  }))
+);
+const CommoditiesPage = lazy(() =>
+  import("./components/commodities/CommoditiesPage").then((m) => ({
+    default: m.CommoditiesPage,
   }))
 );
 const CarrierStagingPage = lazy(() =>
@@ -70,13 +83,30 @@ export function App() {
     (s) => s.aiCoreStatus?.enabled ?? s.snapshot?.aiCoreEnabled ?? false
   );
   const activeView = useAppStore((s) => s.activeView);
-  const activeLayer = useAppStore((s) => s.activeLayer);
+  const uiScale = useAppStore((s) => s.uiScale);
   const error = useAppStore((s) => s.error);
   const loadSnapshot = useAppStore((s) => s.loadSnapshot);
   const refreshJournalStatus = useAppStore((s) => s.refreshJournalStatus);
   const setLiveTelemetry = useAppStore((s) => s.setLiveTelemetry);
   const setAiCoreStatus = useAppStore((s) => s.setAiCoreStatus);
   const syncLivePresence = useAppStore((s) => s.syncLivePresence);
+  const pushToastEvent = useToastStore((s) => s.pushEvent);
+  const prevSnapshotRef = useRef<typeof snapshot>(null);
+
+  useEffect(() => {
+    document.documentElement.style.fontSize = `${(16 * uiScale).toFixed(2)}px`;
+  }, [uiScale]);
+
+  useEffect(() => {
+    if (!snapshot) return;
+    const prev = prevSnapshotRef.current;
+    prevSnapshotRef.current = snapshot;
+    if (!prev) return;
+    const events = diffSnapshotsForEvents(prev, snapshot);
+    for (const ev of events) {
+      pushToastEvent(ev);
+    }
+  }, [snapshot, pushToastEvent]);
 
   useEffect(() => {
     void loadSnapshot();
@@ -116,14 +146,25 @@ export function App() {
       }
     });
 
-    // Ctrl+K jumps directly to the Nadir tab whenever AI Core is enabled for this account
+    // Global keyboard shortcuts: Ctrl+K (Nadir), Ctrl+- / Ctrl+= / Ctrl+0 (UI scale)
     const onKey = (ev: KeyboardEvent) => {
-      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") {
+      if (!(ev.ctrlKey || ev.metaKey)) return;
+      const key = ev.key.toLowerCase();
+      if (key === "k") {
         const st = useAppStore.getState();
         const enabled = st.aiCoreStatus?.enabled ?? st.snapshot?.aiCoreEnabled ?? false;
         if (!enabled) return;
         ev.preventDefault();
         st.setActiveView(st.activeView === "relic" ? "map3d" : "relic");
+      } else if (ev.key === "-" || ev.key === "_") {
+        ev.preventDefault();
+        useAppStore.getState().stepUiScale(-1);
+      } else if (ev.key === "=" || ev.key === "+") {
+        ev.preventDefault();
+        useAppStore.getState().stepUiScale(1);
+      } else if (ev.key === "0") {
+        ev.preventDefault();
+        useAppStore.getState().setUiScale(1);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -152,56 +193,15 @@ export function App() {
     syncLivePresence,
   ]);
 
-  const accentText =
-    activeLayer === "global" ? "text-[#6CC6FF]" : "text-[#F04E5E]";
-
   return (
     <div className="h-screen w-screen flex flex-col bg-[#090A0D] text-[#E6E8EE] overflow-hidden border border-[#242936]">
       <TitleBar />
+      <ToastViewport />
 
       <div className="flex flex-1 min-h-0">
         <NavRail />
 
         <main className="flex-1 min-w-0 min-h-0 flex flex-col hud-grid-bg overflow-hidden">
-          {/* Sub-header telemetry strip */}
-          <div className="h-10 px-5 border-b border-[#242936] bg-[#101218]/90 flex items-center justify-between text-[11px] font-mono-tabular shrink-0">
-            <div className="flex items-center gap-4">
-              <span className="uppercase tracking-[0.16em] text-[#E6E8EE]">
-                {activeView === "map3d" && "HIP 88323 System Map"}
-                {activeView === "orrery2d" && "2D Schematic Orrery"}
-                {activeView === "construction" && "Trailblazers Construction Ledger"}
-                {activeView === "carriers" && "Fleet Carrier Staging"}
-                {activeView === "factions" && "HIP 88323 System Factions (BGS)"}
-                {activeView === "economy" && "HIP 88323 Colony Economy"}
-                {activeView === "relic" && "Nadir (NDR-11) Relic Core"}
-                {activeView === "comms" && "YTEC Encrypted Comms"}
-                {activeView === "profile" && "Commander Profile & YTEC Roster"}
-                {activeView === "settings" && "Settings, Sync & Security"}
-              </span>
-              <span className="text-[#32394B]">|</span>
-              <span className={accentText}>
-                LAYER: {activeLayer === "global" ? "GLOBAL YTEC" : "LOCAL JOURNAL"}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-4 text-[#8B93A7]">
-              <span>
-                COORDS:{" "}
-                <span className="text-[#E6E8EE]">
-                  {snapshot
-                    ? snapshot.starPosLy.map((v) => v.toFixed(2)).join(", ")
-                    : "--"}
-                </span>
-              </span>
-              <span className="hidden md:inline text-[#32394B]">|</span>
-              <span className="hidden md:inline text-[#4FB39A]">
-                {snapshot?.localOnlyMode
-                  ? "LOCAL-ONLY AIRGAP: ON"
-                  : "OUTBOUND PUBLIC TELEMETRY: OFF"}
-              </span>
-            </div>
-          </div>
-
           {error && (
             <div className="mx-5 mt-3 p-3 border border-[#FF4D5E]/60 bg-[#FF4D5E]/10 text-xs font-mono-tabular text-[#FFD4D8] shrink-0">
               CONTAINMENT FAULT: {error}
@@ -213,7 +213,9 @@ export function App() {
           {activeView !== "map3d" && (
             <Suspense fallback={<ViewFallback />}>
               {activeView === "orrery2d" && <Orrery2DView />}
+              {activeView === "planetary" && <PlanetaryMapView />}
               {activeView === "construction" && <ConstructionPage />}
+              {activeView === "commodities" && <CommoditiesPage />}
               {activeView === "carriers" && <CarrierStagingPage />}
               {activeView === "factions" && <FactionsPage />}
               {activeView === "economy" && <EconomyPage />}

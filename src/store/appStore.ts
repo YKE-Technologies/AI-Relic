@@ -67,9 +67,10 @@ interface AppStoreState {
   loading: boolean;
   error: string | null;
 
-  // Shell panel visibility (persisted in localStorage)
+  // Shell panel visibility & display scale (persisted in localStorage)
   navCollapsed: boolean;
   inspectorOpen: boolean;
+  uiScale: number;
   activeCommsRoomId: string;
   activeCommsPeerId: string | null;
   relicChatEntries: RelicChatEntry[];
@@ -98,6 +99,8 @@ interface AppStoreState {
   setCompareBodyId: (bodyId: number) => void;
   toggleNavCollapsed: () => void;
   toggleInspectorOpen: () => void;
+  setUiScale: (scale: number) => void;
+  stepUiScale: (delta: -1 | 1) => void;
   setAiCoreStatus: (status: AiCoreStatus) => void;
   appendRelicChatEntry: (entry: RelicChatEntry) => void;
   setRelicChatEntryRating: (entryId: string, rating: RelicTurnRating) => void;
@@ -178,6 +181,16 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
 
   navCollapsed: readBoolPref("relic.ui.navCollapsed", false),
   inspectorOpen: readBoolPref("relic.ui.inspectorOpen", true),
+  uiScale: (() => {
+    try {
+      const raw = window.localStorage.getItem("relic.ui.scale");
+      const n = raw ? Number(raw) : 1;
+      if (Number.isFinite(n) && n >= 0.7 && n <= 1.35) return n;
+    } catch {
+      // ignore
+    }
+    return 1;
+  })(),
   activeCommsRoomId: "channel:colony-ops",
   activeCommsPeerId: null,
   relicChatEntries: initialRelicEntries(),
@@ -298,6 +311,34 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       const next = !s.inspectorOpen;
       writeBoolPref("relic.ui.inspectorOpen", next);
       return { inspectorOpen: next };
+    }),
+  setUiScale: (scale) => {
+    const clamped = Math.round(Math.min(1.25, Math.max(0.75, scale)) * 100) / 100;
+    try {
+      window.localStorage.setItem("relic.ui.scale", String(clamped));
+    } catch {
+      // ignore
+    }
+    set({ uiScale: clamped });
+  },
+  stepUiScale: (delta) =>
+    set((s) => {
+      const steps = [0.75, 0.85, 0.9, 1, 1.1, 1.25];
+      let idx = steps.findIndex((v) => Math.abs(v - s.uiScale) < 0.02);
+      if (idx === -1) {
+        idx = steps.reduce(
+          (best, v, i) =>
+            Math.abs(v - s.uiScale) < Math.abs(steps[best] - s.uiScale) ? i : best,
+          3
+        );
+      }
+      const next = steps[Math.min(steps.length - 1, Math.max(0, idx + delta))];
+      try {
+        window.localStorage.setItem("relic.ui.scale", String(next));
+      } catch {
+        // ignore
+      }
+      return { uiScale: next };
     }),
   setAiCoreStatus: (aiCoreStatus) =>
     set((s) => ({

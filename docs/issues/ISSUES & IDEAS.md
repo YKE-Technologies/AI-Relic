@@ -1,0 +1,19 @@
+- [x] Not able to save '0' slots for planets with zero orbital & planetary slots. They show up as question marks in the planning tab.
+- [x] Construction Slots totals may have not been integrated yet. 
+- [x] Certain commodities are not capitalized, specifically I notice this within the active ship hold. 'aluminum' instead of 'Aluminum' (this is a nitpick). 
+- [x] When a construction is completed, it should be moved to a 'Completed' section somewhere outside of building tab, such that only active constructions take priority. 
+- [x] Settings tab should be moved to the bottom alongside Profile & Roster, Comms.
+- [x] 2D Map & 3D Map should both show constructions as well. Orbitals & Planetary. 
+	- [x] Planetary Map which displays where the player is located in the view would be amazing for planning construction locations. This is feasible due to journal files containing specific coordinate information when near a planetary body.
+- 
+---
+- [ ] Certain buttons like insert terrain could be 'dev' buttons visible only to those with permissions once those are set up
+- [ ] If there is a default camera view, then there is default settings associated with it. Meaning once a button is pressed to change controls, and if the control schema is known, then it could be "tracked" in a roundabout way, to provide exact measurements of FOV, camera orientation, etc, assuming the baseline or default is manually tracked properly.
+- [ ] I dont understand the purpose of the 4D Supercruise Transit Window in Carriers
+- [ ] I am unsure how to train and work with Nadir on my own. Need guidance on this front
+---
+- [x] Many pages have excessive information, and/or the UI is compact to a degree where information overload is common. Requires discussion and examples.
+- [x] Field Manual & Commodities tab could be relocated to their own tab, since both are broader than construction itself. Field Manual could stay if we preferred to avoid many arbitrary changes.
+- [x] Settings tab is quite verbose and could be streamlined. A lot of this information is valuable but feels like it's in the wrong place. 
+- [x] Construction tab contains a boatload of information which is rather overwhelming and could be presented better. Either in a new tab or something along those lines. 
+- [x] Planning Tab could be cleaned up, better presented. I am not sure if it's accurately tracking construction points or not. 

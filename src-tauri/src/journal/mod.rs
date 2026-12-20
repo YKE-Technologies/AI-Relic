@@ -1,6 +1,7 @@
 pub mod docked_market;
 pub mod models;
 pub mod parser;
+pub mod screenshots;
 pub mod status;
 
 use crate::auth::discord_ytec;

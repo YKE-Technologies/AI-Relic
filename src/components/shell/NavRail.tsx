@@ -1,8 +1,10 @@
-import type { ComponentType } from "react";
+import { useEffect, useState, type ComponentType } from "react";
 import {
   Orbit,
   Globe2,
+  Compass,
   Hammer,
+  Package,
   Ship,
   Flag,
   Building2,
@@ -25,11 +27,12 @@ interface NavItem {
 const SUBSYSTEM_ITEMS: NavItem[] = [
   { id: "orrery2d", label: "2D Orrery", icon: Orbit },
   { id: "map3d", label: "System Map", icon: Globe2 },
+  { id: "planetary", label: "Planetary Map", icon: Compass },
   { id: "construction", label: "Construction", icon: Hammer },
+  { id: "commodities", label: "Commodities", icon: Package },
   { id: "carriers", label: "Carriers", icon: Ship },
   { id: "factions", label: "Factions", icon: Flag },
   { id: "economy", label: "Economy", icon: Building2 },
-  { id: "settings", label: "Settings", icon: Settings },
 ];
 
 const RELIC_ITEM: NavItem = {
@@ -38,9 +41,10 @@ const RELIC_ITEM: NavItem = {
   icon: Cpu,
 };
 
-const SOCIAL_ITEMS: NavItem[] = [
+const BOTTOM_ITEMS: NavItem[] = [
   { id: "comms", label: "Comms", icon: MessageSquareLock },
   { id: "profile", label: "Profile & Roster", icon: Users },
+  { id: "settings", label: "Settings", icon: Settings },
 ];
 
 export function NavRail() {
@@ -51,15 +55,22 @@ export function NavRail() {
     (s) => s.aiCoreStatus?.enabled ?? s.snapshot?.aiCoreEnabled ?? false
   );
   const aiCoreRunning = useAppStore((s) => s.aiCoreStatus?.running ?? false);
-  const navCollapsed = useAppStore((s) => s.navCollapsed);
+  const navCollapsedPref = useAppStore((s) => s.navCollapsed);
   const toggleNavCollapsed = useAppStore((s) => s.toggleNavCollapsed);
+  const [compactViewport, setCompactViewport] = useState(
+    () => typeof window !== "undefined" && window.innerWidth < 1024
+  );
+
+  useEffect(() => {
+    const onResize = () => setCompactViewport(window.innerWidth < 1024);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  const navCollapsed = navCollapsedPref || compactViewport;
 
   const visibleSubsystems = aiCoreEnabled
-    ? [
-        ...SUBSYSTEM_ITEMS.slice(0, 6),
-        RELIC_ITEM,
-        ...SUBSYSTEM_ITEMS.slice(6),
-      ]
+    ? [...SUBSYSTEM_ITEMS, RELIC_ITEM]
     : SUBSYSTEM_ITEMS;
 
   const activeBarColor =
@@ -78,7 +89,7 @@ export function NavRail() {
         title={item.label}
         className={`relative flex items-center ${
           navCollapsed ? "justify-center px-2" : "gap-2.5 px-3.5"
-        } py-2.5 text-left transition-colors cursor-pointer ${
+        } py-2 text-left transition-colors cursor-pointer ${
           active
             ? "bg-[#161922] text-[#E6E8EE]"
             : "text-[#8B93A7] hover:bg-[#161922]/60 hover:text-[#E6E8EE]"
@@ -109,7 +120,7 @@ export function NavRail() {
         navCollapsed ? "w-13" : "w-44"
       } bg-[#101218] border-r border-[#242936] flex flex-col justify-between shrink-0 select-none transition-[width] duration-150`}
     >
-      <nav className="py-3 flex flex-col gap-0.5">
+      <nav className="py-2 flex flex-col gap-0.5 overflow-y-auto min-h-0">
         <div
           className={`${
             navCollapsed ? "px-2 justify-center" : "px-3.5 justify-between"
@@ -134,27 +145,23 @@ export function NavRail() {
         {visibleSubsystems.map(renderNavButton)}
       </nav>
 
-      {/* Bottom Docked Social Section & Containment Status Strip */}
+      {/* Bottom Docked Social & System Section */}
       <div className="flex flex-col">
         <nav
-          aria-label="Social"
+          aria-label="Social and Settings"
           className="border-t border-[#242936] py-2 flex flex-col gap-0.5 bg-[#0E1016]"
         >
           {!navCollapsed && (
             <div className="px-3.5 pb-1 text-[10px] font-mono-tabular uppercase tracking-[0.18em] text-[#5A6275]">
-              Social
+              Comms &amp; System
             </div>
           )}
-          {SOCIAL_ITEMS.map(renderNavButton)}
+          {BOTTOM_ITEMS.map(renderNavButton)}
         </nav>
 
-        {/* Containment Status Strip */}
+        {/* AI Core Status Strip */}
         {navCollapsed ? (
-          <div className="border-t border-[#242936] py-3 px-2 flex flex-col items-center gap-2.5 bg-[#0D0F14]">
-            <div
-              title={`Thermal Curve: ${activeLayer === "global" ? "11.4k K (Global)" : "2.4k K (Local)"}`}
-              className="h-1 w-full thermal-spectrum-bar opacity-85"
-            />
+          <div className="border-t border-[#242936] py-2.5 px-2 flex flex-col items-center bg-[#0D0F14]">
             <button
               type="button"
               onClick={() => setActiveView(aiCoreEnabled ? "relic" : "settings")}
@@ -171,27 +178,11 @@ export function NavRail() {
             </button>
           </div>
         ) : (
-          <div className="border-t border-[#242936] p-3 space-y-2.5 bg-[#0D0F14]">
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-[10px] font-mono-tabular uppercase tracking-wider text-[#8B93A7]">
-                <span>Thermal</span>
-                <span
-                  className={
-                    activeLayer === "global"
-                      ? "text-[#3B9EFF]"
-                      : "text-[#D93848]"
-                  }
-                >
-                  {activeLayer === "global" ? "11.4k K" : "2.4k K"}
-                </span>
-              </div>
-              <div className="h-1 w-full thermal-spectrum-bar opacity-85" />
-            </div>
-
+          <div className="border-t border-[#242936] px-3 py-2.5 bg-[#0D0F14]">
             <button
               type="button"
               onClick={() => setActiveView(aiCoreEnabled ? "relic" : "settings")}
-              className="w-full flex items-center justify-between pt-1 border-t border-[#242936]/70 cursor-pointer hover:text-[#EDF2FA]"
+              className="w-full flex items-center justify-between cursor-pointer hover:text-[#EDF2FA]"
             >
               <span className="flex items-center gap-1.5 text-[10px] font-mono-tabular uppercase tracking-wider text-[#8B93A7]">
                 <Cpu

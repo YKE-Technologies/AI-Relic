@@ -75,6 +75,28 @@ Make handing the `.exe` to a new YTEC pilot effortless.
 
 ---
 
+## Release Milestones (Completion & Version Boundaries)
+
+Explicit stopping points so AI-Relic ships clean, tagged releases instead of drifting indefinitely.
+
+### `v1.0.0` — HIP 88323 Colony Operations Release (Current Cut)
+- [x] Core Phases 0–11B, 4D System Map, 2D Orrery, Planetary Surface Map, Trailblazers v2 Planner, Retroactive 6-Stat Ledger, Carrier Category Backfill Reserve, BGS/CZ Tracker, Galactic Standard UTC (`3312`), Local App Telemetry Sidecar (`Ctrl+Shift+S`).
+- [x] **Typed Event Toast Notification System** (`depot_new`, `depot_complete`, `conflict_detected`, `bgs_state_change`, `carrier_moved`, `carrier_backfill_low`, `system_info`) with live snapshot diffing and click-to-navigate.
+- [x] **3D Spacetime Gravity Well Rework** — warped gravitational-potential fabric (`Φ = -Σ GM/r`) with supercruise drag/speed contours replacing the translucent Hill spheres (keeping `L1–L5` Lagrange markers).
+- **Release Gate:** Clean `npm.cmd run test`, `npm.cmd run build`, `cargo check`, and git tag `v1.0.0`. Pause feature additions and use daily with YTEC.
+
+### `v1.1.0` — Quality of Life, Audio & Social Polish (Parked until after `v1.0.0`)
+- [ ] **Reusable 3D / Bird's-Eye System Map in Planning** (extract `Cartographic3DView` into a shared prop-driven `SystemMapCanvas` with `full` and `planner` bird's-eye/tiltable modes so Planning lets you click orbiting bodies directly instead of scrolling a flat roster).
+- [ ] **Audio Cue Engine** (`.mp3`/`.wav`/`.ogg` playback hooked into the `v1.0.0` Toast Event schema with per-user volume/mute).
+- [ ] **Per-Account UI Customization** (saved color palette accents and panel layout preferences per user profile).
+- [ ] **Passive Colony Hauler Stats & Ranking** (polite per-CMDR hauled tonnage and completed constructions in Social/Profile).
+
+### `v2.0.0` / Research — Astronomical & Architectural Expansions (Design Docs First)
+- [ ] **Astronomical Skybox around HIP 88323** — real nearby star catalog plotted from HIP 88323 galactic coordinates at true apparent magnitudes/colors to compare against Elite's in-game skybox.
+- [ ] **Multi-Colony Architecture Brainstorm** — written spec in `docs/plans/` exploring dynamic multi-system support without breaking `v1.0.0` HIP 88323 focus.
+
+---
+
 ## How to Plan Any New Feature
 
 1. Pick the next phase above (or add a new item here first so scope stays visible).

@@ -4,15 +4,16 @@
   color-scheme: dark;
   accent-color: #3b9eff;
 
-  /* Monochrome Containment Chassis */
-  --relic-void: #090a0d;
-  --relic-panel: #101218;
-  --relic-elevated: #161922;
-  --relic-border: #242936;
-  --relic-border-strong: #32394b;
-  --relic-text: #e6e8ee;
-  --relic-text-dim: #8b93a7;
-  --relic-text-muted: #5a6275;
+  /* Monochrome Containment Chassis — Distinct Luminance Steps */
+  --relic-void: #07080b;
+  --relic-panel: #11141c;
+  --relic-elevated: #181d28;
+  --relic-inset: #0b0d12;
+  --relic-border: #262d3d;
+  --relic-border-strong: #3a445b;
+  --relic-text: #eef1f7;
+  --relic-text-dim: #9aa3b8;
+  --relic-text-muted: #656e85;
 
   /* Physics-Driven Blackbody Thermal Spectrum */
   --thermal-crimson: #d93848;
@@ -72,6 +73,46 @@ body,
 .font-mono-tabular {
   font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
   font-variant-numeric: tabular-nums;
+}
+
+.font-display {
+  font-family: "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
+  letter-spacing: -0.01em;
+}
+
+/* Primary workspace panel with subtle elevated depth & top-edge highlight */
+.relic-panel {
+  background-color: var(--relic-panel);
+  border: 1px solid var(--relic-border);
+  box-shadow:
+    inset 0 1px 0 rgba(237, 242, 250, 0.04),
+    0 6px 20px rgba(0, 0, 0, 0.28);
+}
+
+/* Elevated KPI / focal instrument card with subtle corner accent */
+.relic-kpi {
+  background: linear-gradient(180deg, #161b26 0%, #11141c 100%);
+  border: 1px solid var(--relic-border);
+  box-shadow:
+    inset 0 1px 0 rgba(237, 242, 250, 0.06),
+    0 4px 14px rgba(0, 0, 0, 0.25);
+}
+
+/* Recessed inner surface for nested lists/inputs inside panels */
+.relic-inset {
+  background-color: var(--relic-inset);
+  border: 1px solid rgba(38, 45, 61, 0.85);
+}
+
+/* Consistent generous viewport margin wrapper for scrollable subsystem pages */
+.relic-page-pad {
+  padding: 1rem 1.25rem 1.5rem;
+}
+
+@media (min-width: 1024px) {
+  .relic-page-pad {
+    padding: 1.35rem 1.75rem 2rem;
+  }
 }
 
 .thermal-spectrum-bar {

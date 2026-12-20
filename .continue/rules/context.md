@@ -8,5 +8,5 @@ alwaysApply: true
 - If PowerShell blocks npm/npx .ps1 shims, use `npm.cmd` / `npx.cmd`.
 - IDE: VSCodium. Extension: Continue.
 - Runtimes: Node v26.13.1, Python 3.15.2. `uv` is not installed.
-- Local models (Ollama): chat/edit = llama3.1:8b, autocomplete = qwen2.5-coder:1.5b-base, embeddings = nomic-embed-text. Optional larger model: qwen2.5-coder:14b.
-- Context window is 8192 tokens. Keep answers short and requests scoped to a few files.
+- Local models (Ollama): primary coding = qwen2.5-coder:7b, reasoning = qwen3:8b, fast edits = qwen3.5:4b, autocomplete = qwen2.5-coder:1.5b-base, embeddings = nomic-embed-text.
+- Context is limited. Read specific files and line ranges, not whole directories. Keep answers short.

@@ -80,8 +80,9 @@ pub fn run() {
                 spawn_ai_core_autostart(app.handle().clone());
             }
 
-            // Start read-only local ED journal watcher on a background thread
+            // Start read-only local ED journal & F10 screenshot watchers on background threads
             journal::start_watcher(app.handle().clone());
+            journal::screenshots::start_screenshot_watcher(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -134,7 +135,27 @@ pub fn run() {
             commands::set_telemetry_privacy,
             commands::update_sc_pace_factor,
             commands::sync_live_presence,
+            commands::list_recent_ed_screenshots,
+            commands::read_ed_screenshot_data_url,
+            commands::get_ed_graphics_fov,
+            commands::list_planet_captures,
+            commands::delete_planet_capture,
+            commands::delete_ed_screenshot_file,
+            commands::capture_ui_review_snapshot,
+            commands::send_windows_toast,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running AI-Relic Tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building AI-Relic Tauri application")
+        .run(|app_handle, event| {
+            if matches!(
+                event,
+                tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
+            ) {
+                if let Some(state) = app_handle.try_state::<AppState>() {
+                    if let Ok(mut ai) = state.ai_core.lock() {
+                        ai.stop_sidecar();
+                    }
+                }
+            }
+        });
 }

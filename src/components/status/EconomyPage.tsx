@@ -1,16 +1,21 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Building2,
   ChevronDown,
   ChevronRight,
   Crosshair,
+  Layers,
   Network,
   RefreshCw,
   Wrench,
 } from "lucide-react";
-import { computeSystemEconomyMatrix } from "../../lib/trailblazers/planner";
+import {
+  buildObservedAssetsIndex,
+  computeSystemEconomyMatrix,
+} from "../../lib/trailblazers/planner";
 import { computeBuiltVsPlannedStats } from "../../lib/status/factionsEconomy";
+import { reportActiveSubTab } from "../../lib/telemetry/appContext";
 import { useCollapsibleSet } from "../../lib/useCollapsible";
 import { useAppStore } from "../../store/appStore";
 import {
@@ -26,17 +31,75 @@ export function EconomyPage() {
   const triggerJournalRescan = useAppStore((s) => s.triggerJournalRescan);
   const requestCameraFocus = useAppStore((s) => s.requestCameraFocus);
   const setActiveView = useAppStore((s) => s.setActiveView);
-  const sec = useCollapsibleSet("economy_page_sections");
+  const sec = useCollapsibleSet("economy_page_sections", ["asset_ledger"]);
+  const [economyTab, setEconomyTab] = useState<
+    "sliders" | "matrix" | "markets"
+  >("sliders");
+
+  useEffect(() => {
+    reportActiveSubTab("economy", economyTab);
+  }, [economyTab]);
   const [scanning, setScanning] = useState(false);
 
   const bgs = snapshot?.systemBgs ?? null;
   const bodies = snapshot?.bodies ?? [];
   const stations = snapshot?.stations ?? [];
+  const depots = snapshot?.depots ?? [];
+  const signals = snapshot?.signals ?? [];
+  const surfacePois = snapshot?.surfacePois ?? [];
   const plans = snapshot?.plans ?? [];
 
+  const [retroOverrides, setRetroOverrides] = useState<Record<string, string>>(
+    () => {
+      try {
+        const raw = window.localStorage.getItem(
+          "airelic.economy.retroFacilityOverrides.v1"
+        );
+        return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+      } catch {
+        return {};
+      }
+    }
+  );
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        "airelic.economy.retroFacilityOverrides.v1",
+        JSON.stringify(retroOverrides)
+      );
+    } catch {
+      // ignore
+    }
+  }, [retroOverrides]);
+
+  const observed = useMemo(
+    () =>
+      buildObservedAssetsIndex(
+        bodies,
+        stations,
+        depots,
+        signals,
+        surfacePois,
+        catalog
+      ),
+    [bodies, stations, depots, signals, surfacePois, catalog]
+  );
+
+  const retroOverrideMap = useMemo(
+    () => new Map(Object.entries(retroOverrides)),
+    [retroOverrides]
+  );
+
   const statSplit = useMemo(
-    () => computeBuiltVsPlannedStats(plans, catalog),
-    [plans, catalog]
+    () =>
+      computeBuiltVsPlannedStats(plans, catalog, observed, retroOverrideMap),
+    [plans, catalog, observed, retroOverrideMap]
+  );
+
+  const bodyById = useMemo(
+    () => new Map(bodies.map((b) => [b.bodyId, b])),
+    [bodies]
   );
 
   const economyMatrix = useMemo(() => {
@@ -72,39 +135,82 @@ export function EconomyPage() {
   };
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto bg-[#090A0D] px-4 py-3">
-      <div className="max-w-[1480px] mx-auto w-full space-y-3">
-        {/* Page Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#242936] pb-2.5">
-          <div>
-            <h1 className="text-sm font-mono-tabular uppercase tracking-[0.18em] text-[#EDF2FA] flex items-center gap-2">
-              <Building2 className="w-4 h-4 text-[#D99B38]" />
-              <span>HIP 88323 // Colony Economy</span>
-            </h1>
-            <p className="text-xs text-[#8B93A7] mt-0.5">
-              Trailblazers 6-stat development gauges, body-level Strong/Weak
-              economy link matrix, and live station market splits.
-            </p>
+    <div className="flex-1 min-h-0 overflow-y-auto bg-[#07080B] relic-page-pad">
+      <div className="max-w-[1440px] mx-auto w-full space-y-4">
+        {/* Page Header + Focused Sub-Navigation */}
+        <div className="border-b border-[#262D3D] space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 className="text-base font-display font-semibold text-[#EEF1F7] flex items-center gap-2.5">
+                <Building2 className="w-4 h-4 text-[#D99B38]" />
+                <span>HIP 88323 Colony Economy</span>
+              </h1>
+              <p className="text-xs text-[#9AA3B8] mt-0.5">
+                Trailblazers 6-stat development gauges, system asset ledger,
+                economy link matrix, and station market splits.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleRefresh}
+              disabled={scanning}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-mono-tabular uppercase tracking-wider bg-[#101218] border border-[#242936] text-[#E6E8EE] hover:border-[#3B9EFF] hover:text-[#6CC6FF] disabled:opacity-50 transition-colors cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${scanning ? "animate-spin" : ""}`} />
+              <span>{scanning ? "Scanning..." : "Scan Journals"}</span>
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={handleRefresh}
-            disabled={scanning}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-mono-tabular uppercase tracking-wider bg-[#101218] border border-[#242936] text-[#E6E8EE] hover:border-[#3B9EFF] hover:text-[#6CC6FF] disabled:opacity-50 transition-colors cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${scanning ? "animate-spin" : ""}`} />
-            <span>{scanning ? "Scanning..." : "Scan Journals"}</span>
-          </button>
+          <nav className="flex items-center gap-1 font-mono-tabular text-[11px] overflow-x-auto">
+            {(
+              [
+                {
+                  id: "sliders",
+                  label: "6-Stat Sliders & Ledger",
+                  count: statSplit.ledger.length,
+                },
+                {
+                  id: "matrix",
+                  label: "Economy Link Matrix",
+                  count: economyMatrix.length,
+                },
+                {
+                  id: "markets",
+                  label: "Station Markets",
+                  count: stations.length,
+                },
+              ] as const
+            ).map((t) => {
+              const active = economyTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setEconomyTab(t.id)}
+                  className={`px-3 py-1.5 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors border-b-2 ${
+                    active
+                      ? "border-[#D99B38] bg-[#D99B38]/12 text-[#EDF2FA]"
+                      : "border-transparent text-[#8B93A7] hover:text-[#E6E8EE] hover:bg-[#161922]/60"
+                  }`}
+                >
+                  <span>{t.label}</span>
+                  <span className="px-1.5 py-0.25 text-[9px] border border-[#242936] bg-[#090A0D] text-[#8B93A7]">
+                    {t.count}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
         </div>
 
         {/* 4-Card Economy Command Strip (Strictly Economic — Zero BGS Duplication) */}
-        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 font-mono-tabular">
-          <div className="bg-[#101218] border border-[#D99B38]/40 px-3.5 py-3 space-y-1">
-            <div className="text-[9px] uppercase tracking-[0.16em] text-[#F5C97B]">
+        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div className="relic-kpi border-t-2 border-t-[#D99B38] px-4 py-3.5 space-y-1.5">
+            <div className="text-[11px] font-display font-medium text-[#9AA3B8]">
               System Economy Profile
             </div>
-            <div className="flex items-center gap-2 text-sm font-semibold text-[#EDF2FA]">
+            <div className="flex items-center gap-2 text-base font-display font-semibold text-[#EEF1F7]">
               <span
                 className="w-2.5 h-2.5 rounded-full shrink-0"
                 style={{ backgroundColor: economyColor(bgs?.economy ?? "Colony") }}
@@ -126,23 +232,23 @@ export function EconomyPage() {
             </div>
           </div>
 
-          <div className="bg-[#101218] border border-[#242936] px-3.5 py-3 space-y-1">
-            <div className="text-[9px] uppercase tracking-[0.16em] text-[#8B93A7]">
+          <div className="relic-kpi border-t-2 border-t-[#3A445B] px-4 py-3.5 space-y-1.5">
+            <div className="text-[11px] font-display font-medium text-[#9AA3B8]">
               Ports &amp; Market Splits
             </div>
-            <div className="text-sm font-semibold text-[#EDF2FA]">
+            <div className="text-base font-mono-tabular font-semibold text-[#EEF1F7]">
               {stations.length} Station{stations.length === 1 ? "" : "s"}
             </div>
-            <div className="text-[10px] text-[#8B93A7]">
+            <div className="text-[11px] text-[#656E85]">
               {serviceSummary.stationsWithSplits} with exact proportional splits
             </div>
           </div>
 
-          <div className="bg-[#101218] border border-[#242936] px-3.5 py-3 space-y-1">
-            <div className="text-[9px] uppercase tracking-[0.16em] text-[#8B93A7]">
+          <div className="relic-kpi border-t-2 border-t-[#4FB39A] px-4 py-3.5 space-y-1.5">
+            <div className="text-[11px] font-display font-medium text-[#9AA3B8]">
               Dev &amp; Tech Readiness
             </div>
-            <div className="flex items-center gap-3 text-sm font-semibold">
+            <div className="flex items-center gap-3 text-base font-mono-tabular font-semibold">
               <span className="text-[#4FB39A]">
                 DEV {statSplit.projectedTotal.developmentLevel >= 0 ? "+" : ""}
                 {statSplit.projectedTotal.developmentLevel}
@@ -152,20 +258,20 @@ export function EconomyPage() {
                 {statSplit.projectedTotal.techLevel}
               </span>
             </div>
-            <div className="text-[10px] text-[#8B93A7] truncate">
+            <div className="text-[11px] text-[#656E85] truncate">
               {statSplit.projectedTotal.developmentLevel >= 15
                 ? "Market supply throttle lifted"
                 : "Target Dev 15+ to lift stock caps"}
             </div>
           </div>
 
-          <div className="bg-[#101218] border border-[#242936] px-3.5 py-3 space-y-1">
-            <div className="text-[9px] uppercase tracking-[0.16em] text-[#8B93A7] flex items-center gap-1">
+          <div className="relic-kpi border-t-2 border-t-[#3B9EFF] px-4 py-3.5 space-y-1.5">
+            <div className="text-[11px] font-display font-medium text-[#9AA3B8] flex items-center gap-1.5">
               <Wrench className="w-3 h-3 text-[#6CC6FF]" />
               <span>Colony Services Online</span>
             </div>
             {serviceSummary.onlineLabels.length > 0 ? (
-              <div className="flex flex-wrap gap-1 pt-0.5">
+              <div className="flex flex-wrap gap-1 pt-0.5 font-mono-tabular">
                 {serviceSummary.onlineLabels.slice(0, 6).map((svc) => (
                   <span
                     key={svc.match}
@@ -176,21 +282,177 @@ export function EconomyPage() {
                 ))}
               </div>
             ) : (
-              <div className="text-[10px] text-[#5A6275] pt-0.5">
+              <div className="text-[11px] text-[#656E85] pt-0.5">
                 Dock at HIP 88323 stations to verify active services
               </div>
             )}
           </div>
         </section>
 
-        {/* Trailblazers 6-Stat Bipolar Gauges */}
+        {/* Trailblazers 6-Stat Bipolar Gauges & System Asset Ledger */}
+        {economyTab === "sliders" && (
+        <>
         <ColonySlidersPanel
           statSplit={statSplit}
           collapsed={sec.isCollapsed("summary")}
           onToggleCollapse={() => sec.toggle("summary")}
         />
 
+        {/* Complete HIP 88323 System Asset Ledger (Built, Retroactive & Planned) */}
+        <section className="relic-panel">
+          <button
+            type="button"
+            onClick={() => sec.toggle("asset_ledger")}
+            className="w-full px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-[#242936] hover:bg-[#161922]/60 transition-colors cursor-pointer"
+          >
+            <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.16em] text-[#EDF2FA]">
+              {sec.isCollapsed("asset_ledger") ? (
+                <ChevronRight className="w-3.5 h-3.5 text-[#8B93A7]" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7]" />
+              )}
+              <Layers className="w-3.5 h-3.5 text-[#6CC6FF]" />
+              <span>
+                System Asset Ledger ({statSplit.ledger.length} Assets)
+              </span>
+            </div>
+            <span className="text-[10px] font-mono-tabular text-[#8B93A7]">
+              {statSplit.builtCount} Built
+              {statSplit.retroactiveBuiltCount > 0
+                ? ` (${statSplit.retroactiveBuiltCount} retroactive/unplanned)`
+                : ""}{" "}
+              · {statSplit.plannedCount} Planned / Active
+            </span>
+          </button>
+
+          {!sec.isCollapsed("asset_ledger") && (
+            <div className="p-3.5 overflow-x-auto">
+              {statSplit.ledger.length === 0 ? (
+                <div className="bg-[#090A0D] border border-[#242936] p-3 text-xs font-mono-tabular text-[#8B93A7]">
+                  No built, observed, or planned HIP 88323 assets recorded yet.
+                </div>
+              ) : (
+                <table className="w-full text-left border-collapse font-mono-tabular text-[11px]">
+                  <thead className="text-[9.5px] text-[#8B93A7] uppercase border-b border-[#242936]">
+                    <tr>
+                      <th className="py-1.5 pr-2">Asset</th>
+                      <th className="py-1.5 px-2 w-24">Body</th>
+                      <th className="py-1.5 px-2 w-24">Origin</th>
+                      <th className="py-1.5 px-2">Facility Type (Stat Profile)</th>
+                      <th className="py-1.5 px-1.5 text-right w-10">DEV</th>
+                      <th className="py-1.5 px-1.5 text-right w-10">TEC</th>
+                      <th className="py-1.5 px-1.5 text-right w-10">WLT</th>
+                      <th className="py-1.5 px-1.5 text-right w-10">SOL</th>
+                      <th className="py-1.5 px-1.5 text-right w-10">SEC</th>
+                      <th className="py-1.5 pl-1.5 text-right w-10">POP</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#242936]/50">
+                    {statSplit.ledger.map((row) => {
+                      const body =
+                        row.bodyId != null ? bodyById.get(row.bodyId) : undefined;
+                      const fmt = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+                      return (
+                        <tr key={row.key} className="hover:bg-[#161922]/50">
+                          <td className="py-1.5 pr-2 text-[#EDF2FA] font-medium">
+                            <span>{row.name}</span>
+                            <span className="ml-1.5 text-[9px] text-[#8B93A7] uppercase">
+                              [{row.slotKind === "orbital" ? "ORB" : "SURF"}]
+                            </span>
+                          </td>
+                          <td className="py-1.5 px-2 text-[#8B93A7] whitespace-nowrap">
+                            {body ? (
+                              <button
+                                type="button"
+                                onClick={() => handleFocusBody(body.bodyId)}
+                                className="text-[#6CC6FF] hover:underline cursor-pointer"
+                              >
+                                {body.name.replace(/^HIP 88323\s*/i, "")}
+                              </button>
+                            ) : (
+                              "Unlinked"
+                            )}
+                          </td>
+                          <td className="py-1.5 px-2 whitespace-nowrap">
+                            <span
+                              className={`px-1 py-0.25 text-[8.5px] uppercase border ${
+                                row.origin === "retroactive"
+                                  ? "border-[#D99B38]/45 bg-[#D99B38]/12 text-[#F5C97B]"
+                                  : row.state === "built"
+                                    ? "border-[#4FB39A]/45 bg-[#4FB39A]/12 text-[#4FB39A]"
+                                    : "border-[#3B9EFF]/45 bg-[#3B9EFF]/12 text-[#6CC6FF]"
+                              }`}
+                            >
+                              {row.origin === "retroactive"
+                                ? `RETRO · ${row.state}`
+                                : row.state}
+                            </span>
+                          </td>
+                          <td className="py-1.5 px-2">
+                            {row.origin === "retroactive" && catalog ? (
+                              <select
+                                aria-label={`Override facility type for ${row.name}`}
+                                value={row.facilityKey}
+                                onChange={(e) =>
+                                  setRetroOverrides((prev) => ({
+                                    ...prev,
+                                    [row.key]: e.target.value,
+                                  }))
+                                }
+                                className="bg-[#090A0D] border border-[#242936] px-1.5 py-0.5 text-[10px] text-[#E6E8EE] max-w-[270px] cursor-pointer"
+                              >
+                                {catalog.facilities
+                                  .filter((f) => f.location === row.slotKind)
+                                  .map((f) => (
+                                    <option key={f.key} value={f.key}>
+                                      T{f.tier} {f.name}
+                                    </option>
+                                  ))}
+                              </select>
+                            ) : (
+                              <span className="text-[#8B93A7]">
+                                {row.facilityName}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-1.5 px-1.5 text-right text-[#4FB39A]">
+                            {fmt(row.stats.developmentLevel)}
+                          </td>
+                          <td className="py-1.5 px-1.5 text-right text-[#6CC6FF]">
+                            {fmt(row.stats.techLevel)}
+                          </td>
+                          <td className="py-1.5 px-1.5 text-right text-[#E6E8EE]">
+                            {fmt(row.stats.wealth)}
+                          </td>
+                          <td className="py-1.5 px-1.5 text-right text-[#E6E8EE]">
+                            {fmt(row.stats.standardOfLiving)}
+                          </td>
+                          <td
+                            className={`py-1.5 px-1.5 text-right ${
+                              row.stats.security < 0
+                                ? "text-[#F04E5E]"
+                                : "text-[#E6E8EE]"
+                            }`}
+                          >
+                            {fmt(row.stats.security)}
+                          </td>
+                          <td className="py-1.5 pl-1.5 text-right text-[#E6E8EE]">
+                            {fmt(row.stats.population)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          )}
+        </section>
+        </>
+        )}
+
         {/* System-Wide Economy Link Matrix (Strong 0.4+ vs Weak 0.05 Links) */}
+        {economyTab === "matrix" && (
         <section className="bg-[#101218] border border-[#242936]">
           <button
             type="button"
@@ -310,13 +572,16 @@ export function EconomyPage() {
             </div>
           )}
         </section>
+        )}
 
         {/* Live Docked Station Economies & Services */}
+        {economyTab === "markets" && (
         <StationEconomiesPanel
           stations={stations}
           collapsed={sec.isCollapsed("stations")}
           onToggleCollapse={() => sec.toggle("stations")}
         />
+        )}
       </div>
     </div>
   );

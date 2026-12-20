@@ -27,6 +27,7 @@ import {
   aggregateActiveDepots,
   evaluateConstructionPlan,
 } from "../../lib/trailblazers/planner";
+import { formatAppContextForNadir } from "../../lib/telemetry/appContext";
 import { useAppStore } from "../../store/appStore";
 
 export function RelicChatPage() {
@@ -284,7 +285,8 @@ export function RelicChatPage() {
     if (aiCoreStatus?.enabled && aiCoreStatus.running) {
       setBusy(true);
       try {
-        const res = await queryAiCore(text, compactContext);
+        const fullContext = `${formatAppContextForNadir()}; ${compactContext}`;
+        const res = await queryAiCore(text, fullContext);
         if (res.toolCall) {
           const toolOut = executeWhitelistedTool(
             res.toolCall.tool,

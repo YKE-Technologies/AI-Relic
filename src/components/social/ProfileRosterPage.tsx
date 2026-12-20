@@ -303,7 +303,7 @@ export function ProfileRosterPage() {
         </button>
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5">
+      <div className="flex-1 min-h-0 overflow-y-auto bg-[#07080B] relic-page-pad space-y-5">
         {subTab === "my_profile" && (
           <>
             {/* Commander Identity Hero Preview */}

@@ -5,21 +5,36 @@ import {
   distanceBetweenBodiesLs,
   propagateSystemAtEpoch,
 } from "../../lib/orbital/kepler";
+import {
+  buildObservedAssetsIndex,
+  stripConstructionPrefix,
+  type ObservedBodyAsset,
+} from "../../lib/trailblazers/planner";
+import { resolveSlotSurvey } from "../../lib/trailblazers/buildingSlots";
 import type { SystemBody } from "../../lib/types";
 import { useCollapsibleSet } from "../../lib/useCollapsible";
 import { useAppStore } from "../../store/appStore";
 import { BodyInspector } from "../map3d/BodyInspector";
 import { EdIcon } from "../shell/EdIcon";
 
+interface BodyConstructionSummary {
+  orbitalActive: number;
+  orbitalBuilt: number;
+  surfaceActive: number;
+  surfaceBuilt: number;
+  names: string[];
+}
+
 interface BodyNodeProps {
   body: SystemBody;
   selected: boolean;
-  hasStation?: boolean;
+  constructions: BodyConstructionSummary;
   hasCarrier?: boolean;
-  hasDepot?: boolean;
   pilotTag?: string | null;
   plannedOrbitalCount?: number;
   plannedSurfaceCount?: number;
+  orbitalSlotCap?: number | null;
+  surfaceSlotCap?: number | null;
   liveLs: number | null;
   onSelect: () => void;
   onFocus3D: () => void;
@@ -31,12 +46,16 @@ function getBodyFill(body: SystemBody): string {
     return kelvinToHex(body.surfaceTempK ?? 5500);
   }
   const sub = (body.subType ?? "").toLowerCase();
-  if (sub.includes("water")) return "#3B82C4";
-  if (sub.includes("gas giant")) return "#7F8AA4";
-  if (sub.includes("metal-rich")) return "#A67E66";
-  if (sub.includes("icy")) return "#8CB4D0";
-  if (sub.includes("high metal")) return "#778294";
-  return "#6B7280";
+  if (sub.includes("water")) return "#2E86DE";
+  if (sub.includes("earth")) return "#3FA97E";
+  if (sub.includes("ammonia")) return "#C49A45";
+  if (sub.includes("gas giant")) return "#5D76B8";
+  if (sub.includes("metal-rich")) return "#C97D56";
+  if (sub.includes("high metal")) return "#B8936A";
+  if (sub.includes("rocky ice")) return "#7FA9B8";
+  if (sub.includes("icy")) return "#9ED8F5";
+  if (sub.includes("rocky")) return "#9C8168";
+  return "#7B8494";
 }
 
 function getVisualSize(body: SystemBody, compact?: boolean): number {
@@ -53,12 +72,13 @@ function getVisualSize(body: SystemBody, compact?: boolean): number {
 function BodyNode({
   body,
   selected,
-  hasStation,
+  constructions,
   hasCarrier,
-  hasDepot,
   pilotTag,
   plannedOrbitalCount = 0,
   plannedSurfaceCount = 0,
+  orbitalSlotCap,
+  surfaceSlotCap,
   liveLs,
   onSelect,
   onFocus3D,
@@ -73,13 +93,24 @@ function BodyNode({
   const cy = svgSize / 2;
   const r = size / 2;
   const shortName = body.name.replace("HIP 88323 ", "");
+  const totalOrb = constructions.orbitalBuilt + constructions.orbitalActive;
+  const totalSurf = constructions.surfaceBuilt + constructions.surfaceActive;
+  const titleLines = [
+    `${body.name} (${body.subType ?? body.bodyType})`,
+    constructions.names.length > 0
+      ? `Constructions: ${constructions.names.join(", ")}`
+      : null,
+    "Double-click to focus in 3D",
+  ]
+    .filter(Boolean)
+    .join(" — ");
 
   return (
     <button
       type="button"
       onClick={onSelect}
       onDoubleClick={onFocus3D}
-      title={`${body.name} (${body.subType ?? body.bodyType}) — Double-click to focus in 3D`}
+      title={titleLines}
       className={`group relative flex flex-col items-center p-1.5 transition-colors cursor-pointer shrink-0 ${
         selected
           ? "bg-[#161922] border"
@@ -143,15 +174,21 @@ function BodyNode({
           strokeWidth={selected ? 1.8 : 1}
         />
 
-        {/* Existing station marker */}
-        {hasStation && (
+        {/* Orbital construction markers (top-right): diamond = complete, amber diamond = active */}
+        {constructions.orbitalBuilt > 0 && (
           <polygon
             points={`${cx + r + 5},${cy - r - 2} ${cx + r + 9},${cy - r + 2} ${cx + r + 5},${cy - r + 6} ${cx + r + 1},${cy - r + 2}`}
             fill="#4FB39A"
           />
         )}
+        {constructions.orbitalActive > 0 && (
+          <polygon
+            points={`${cx + r + 5},${cy - 3} ${cx + r + 9},${cy + 1} ${cx + r + 5},${cy + 5} ${cx + r + 1},${cy + 1}`}
+            fill="#F5B841"
+          />
+        )}
 
-        {/* Parked Fleet / Squadron Carrier beacon */}
+        {/* Parked Fleet / Squadron Carrier beacon (top-left) */}
         {hasCarrier && (
           <polygon
             points={`${cx - r - 5},${cy - r - 2} ${cx - r - 1},${cy - r + 2} ${cx - r - 5},${cy - r + 6} ${cx - r - 9},${cy - r + 2}`}
@@ -159,14 +196,23 @@ function BodyNode({
           />
         )}
 
-        {/* Active Construction Depot beacon */}
-        {hasDepot && (
+        {/* Planetary surface construction markers (bottom): square = complete (emerald) / active (amber) */}
+        {constructions.surfaceBuilt > 0 && (
+          <rect
+            x={cx - r - 7}
+            y={cy + r - 3}
+            width="6"
+            height="6"
+            fill="#4FB39A"
+          />
+        )}
+        {constructions.surfaceActive > 0 && (
           <rect
             x={cx + r + 2}
             y={cy + r - 3}
             width="6"
             height="6"
-            fill="#D99B38"
+            fill="#F5B841"
           />
         )}
 
@@ -197,9 +243,39 @@ function BodyNode({
             : "--"}
       </span>
 
+      {/* Active & Complete Construction Badges (Orbital & Planetary) */}
+      {(totalOrb > 0 || totalSurf > 0) && (
+        <div className="flex items-center gap-1 mt-0.5 flex-wrap justify-center">
+          {totalOrb > 0 && (
+            <span
+              className={`px-1 text-[8px] font-mono-tabular border ${
+                constructions.orbitalActive > 0
+                  ? "border-[#F5B841]/60 bg-[#F5B841]/12 text-[#F5C97B]"
+                  : "border-[#4FB39A]/50 bg-[#4FB39A]/12 text-[#4FB39A]"
+              }`}
+              title={`Orbital constructions: ${constructions.orbitalBuilt} complete, ${constructions.orbitalActive} active`}
+            >
+              ORB {totalOrb}
+            </span>
+          )}
+          {totalSurf > 0 && (
+            <span
+              className={`px-1 text-[8px] font-mono-tabular border ${
+                constructions.surfaceActive > 0
+                  ? "border-[#F5B841]/60 bg-[#F5B841]/12 text-[#F5C97B]"
+                  : "border-[#4FB39A]/50 bg-[#4FB39A]/12 text-[#4FB39A]"
+              }`}
+              title={`Planetary constructions: ${constructions.surfaceBuilt} complete, ${constructions.surfaceActive} active`}
+            >
+              SURF {totalSurf}
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Slot readiness & planned assignment badges */}
       {(body.bodyType === "Planet" ||
-        (body.bodyType === "Star" && (body.orbitalSlots ?? 0) > 0)) && (
+        (body.bodyType === "Star" && (orbitalSlotCap ?? body.orbitalSlots ?? 0) > 0)) && (
         <div className="flex items-center gap-1 mt-1">
           <span
             className={`px-1 text-[8px] font-mono-tabular border ${
@@ -209,7 +285,7 @@ function BodyNode({
             }`}
             title="Planned / capacity orbital construction slots"
           >
-            O:{plannedOrbitalCount}/{body.orbitalSlots ?? "?"}
+            O:{plannedOrbitalCount}/{orbitalSlotCap ?? body.orbitalSlots ?? "?"}
           </span>
           {body.landable && (
             <span
@@ -220,7 +296,7 @@ function BodyNode({
               }`}
               title="Planned / capacity surface construction slots"
             >
-              S:{plannedSurfaceCount}/{body.surfaceSlots ?? "?"}
+              S:{plannedSurfaceCount}/{surfaceSlotCap ?? body.surfaceSlots ?? "?"}
             </span>
           )}
         </div>
@@ -231,6 +307,7 @@ function BodyNode({
 
 export function Orrery2DView() {
   const snapshot = useAppStore((s) => s.snapshot);
+  const catalog = useAppStore((s) => s.catalog);
   const liveTelemetry = useAppStore((s) => s.liveTelemetry);
   const selectedBodyId = useAppStore((s) => s.selectedBodyId);
   const epochUtcS = useAppStore((s) => s.epochUtcS);
@@ -275,13 +352,84 @@ export function Orrery2DView() {
     requestCameraFocus("selected_body", bodyId);
   };
 
-  const hasStationNear = (b: SystemBody) =>
-    (snapshot?.stations ?? []).some(
-      (st) =>
-        st.distanceToArrivalLs != null &&
-        b.distanceToArrivalLs != null &&
-        Math.abs(st.distanceToArrivalLs - b.distanceToArrivalLs) < 5
+  const slotCapByBody = useMemo(() => {
+    const resolved = resolveSlotSurvey(bodies);
+    return new Map(resolved.map((e) => [e.bodyId, e]));
+  }, [bodies]);
+
+  const constructionsByBody = useMemo(() => {
+    const observed = buildObservedAssetsIndex(
+      bodies,
+      snapshot?.stations ?? [],
+      snapshot?.depots ?? [],
+      snapshot?.signals ?? [],
+      snapshot?.surfacePois ?? [],
+      catalog
     );
+    const out = new Map<number, BodyConstructionSummary>();
+    const ensure = (bodyId: number) => {
+      let cur = out.get(bodyId);
+      if (!cur) {
+        cur = {
+          orbitalActive: 0,
+          orbitalBuilt: 0,
+          surfaceActive: 0,
+          surfaceBuilt: 0,
+          names: [],
+        };
+        out.set(bodyId, cur);
+      }
+      return cur;
+    };
+    const seenNamesByBody = new Map<number, Set<string>>();
+    const addAsset = (
+      bodyId: number,
+      slotKind: "orbital" | "surface",
+      state: "active" | "built",
+      label: string
+    ) => {
+      const norm = stripConstructionPrefix(label).toLowerCase();
+      let set = seenNamesByBody.get(bodyId);
+      if (!set) {
+        set = new Set<string>();
+        seenNamesByBody.set(bodyId, set);
+      }
+      if (norm && set.has(norm)) return;
+      if (norm) set.add(norm);
+      const cur = ensure(bodyId);
+      if (slotKind === "orbital") {
+        if (state === "active") cur.orbitalActive += 1;
+        else cur.orbitalBuilt += 1;
+      } else {
+        if (state === "active") cur.surfaceActive += 1;
+        else cur.surfaceBuilt += 1;
+      }
+      cur.names.push(`${label} (${slotKind}, ${state})`);
+    };
+
+    for (const [bodyId, list] of observed.byBody.entries()) {
+      for (const a of list as ObservedBodyAsset[]) {
+        addAsset(bodyId, a.slotKind, a.state, a.cleanName);
+      }
+    }
+    for (const p of snapshot?.plans ?? []) {
+      if (p.status !== "built" && p.status !== "active") continue;
+      const label = p.customName || p.facilityKey;
+      addAsset(p.bodyId, p.slotKind, p.status, label);
+    }
+    return out;
+  }, [bodies, snapshot?.stations, snapshot?.depots, snapshot?.signals, snapshot?.surfacePois, snapshot?.plans, catalog]);
+
+  const EMPTY_CONSTRUCTIONS: BodyConstructionSummary = {
+    orbitalActive: 0,
+    orbitalBuilt: 0,
+    surfaceActive: 0,
+    surfaceBuilt: 0,
+    names: [],
+  };
+
+  const constructionsFor = (bodyId: number) =>
+    constructionsByBody.get(bodyId) ?? EMPTY_CONSTRUCTIONS;
 
   const hasCarrierAt = (bodyId: number) =>
     (snapshot?.carriers ?? []).some(
@@ -289,9 +437,6 @@ export function Orrery2DView() {
         c.currentSystem?.toUpperCase() === "HIP 88323" &&
         c.parkedBodyId === bodyId
     );
-
-  const hasDepotAt = (bodyId: number) =>
-    (snapshot?.depots ?? []).some((d) => d.bodyId === bodyId);
 
   const pilotTagAt = (bodyId: number): string | null => {
     if (!liveTelemetry) return null;
@@ -368,7 +513,13 @@ export function Orrery2DView() {
             <BodyNode
               body={anchorBody}
               selected={selectedBodyId === anchorBody.bodyId}
+              constructions={constructionsFor(anchorBody.bodyId)}
+              hasCarrier={hasCarrierAt(anchorBody.bodyId)}
               pilotTag={pilotTagAt(anchorBody.bodyId)}
+              plannedOrbitalCount={countPlanned(anchorBody.bodyId, "orbital")}
+              plannedSurfaceCount={countPlanned(anchorBody.bodyId, "surface")}
+              orbitalSlotCap={slotCapByBody.get(anchorBody.bodyId)?.orbital ?? anchorBody.orbitalSlots}
+              surfaceSlotCap={slotCapByBody.get(anchorBody.bodyId)?.planetary ?? anchorBody.surfaceSlots}
               liveLs={liveLsFor(anchorBody.bodyId)}
               onSelect={() => setSelectedBodyId(anchorBody.bodyId)}
               onFocus3D={() => focusIn3D(anchorBody.bodyId)}
@@ -404,12 +555,13 @@ export function Orrery2DView() {
                         key={member.bodyId}
                         body={member}
                         selected={selectedBodyId === member.bodyId}
-                        hasStation={hasStationNear(member)}
+                        constructions={constructionsFor(member.bodyId)}
                         hasCarrier={hasCarrierAt(member.bodyId)}
-                        hasDepot={hasDepotAt(member.bodyId)}
                         pilotTag={pilotTagAt(member.bodyId)}
                         plannedOrbitalCount={countPlanned(member.bodyId, "orbital")}
                         plannedSurfaceCount={countPlanned(member.bodyId, "surface")}
+                        orbitalSlotCap={slotCapByBody.get(member.bodyId)?.orbital ?? member.orbitalSlots}
+                        surfaceSlotCap={slotCapByBody.get(member.bodyId)?.planetary ?? member.surfaceSlots}
                         liveLs={liveLsFor(member.bodyId)}
                         onSelect={() => setSelectedBodyId(member.bodyId)}
                         onFocus3D={() => focusIn3D(member.bodyId)}
@@ -430,12 +582,13 @@ export function Orrery2DView() {
                 <BodyNode
                   body={child}
                   selected={selectedBodyId === child.bodyId}
-                  hasStation={hasStationNear(child)}
+                  constructions={constructionsFor(child.bodyId)}
                   hasCarrier={hasCarrierAt(child.bodyId)}
-                  hasDepot={hasDepotAt(child.bodyId)}
                   pilotTag={pilotTagAt(child.bodyId)}
                   plannedOrbitalCount={countPlanned(child.bodyId, "orbital")}
                   plannedSurfaceCount={countPlanned(child.bodyId, "surface")}
+                  orbitalSlotCap={slotCapByBody.get(child.bodyId)?.orbital ?? child.orbitalSlots}
+                  surfaceSlotCap={slotCapByBody.get(child.bodyId)?.planetary ?? child.surfaceSlots}
                   liveLs={liveLsFor(child.bodyId)}
                   onSelect={() => setSelectedBodyId(child.bodyId)}
                   onFocus3D={() => focusIn3D(child.bodyId)}
@@ -467,11 +620,13 @@ export function Orrery2DView() {
                                     key={m.bodyId}
                                     body={m}
                                     selected={selectedBodyId === m.bodyId}
+                                    constructions={constructionsFor(m.bodyId)}
                                     hasCarrier={hasCarrierAt(m.bodyId)}
-                                    hasDepot={hasDepotAt(m.bodyId)}
                                     pilotTag={pilotTagAt(m.bodyId)}
                                     plannedOrbitalCount={countPlanned(m.bodyId, "orbital")}
                                     plannedSurfaceCount={countPlanned(m.bodyId, "surface")}
+                                    orbitalSlotCap={slotCapByBody.get(m.bodyId)?.orbital ?? m.orbitalSlots}
+                                    surfaceSlotCap={slotCapByBody.get(m.bodyId)?.planetary ?? m.surfaceSlots}
                                     liveLs={liveLsFor(m.bodyId)}
                                     onSelect={() => setSelectedBodyId(m.bodyId)}
                                     onFocus3D={() => focusIn3D(m.bodyId)}
@@ -487,11 +642,13 @@ export function Orrery2DView() {
                             key={moon.bodyId}
                             body={moon}
                             selected={selectedBodyId === moon.bodyId}
+                            constructions={constructionsFor(moon.bodyId)}
                             hasCarrier={hasCarrierAt(moon.bodyId)}
-                            hasDepot={hasDepotAt(moon.bodyId)}
                             pilotTag={pilotTagAt(moon.bodyId)}
                             plannedOrbitalCount={countPlanned(moon.bodyId, "orbital")}
                             plannedSurfaceCount={countPlanned(moon.bodyId, "surface")}
+                            orbitalSlotCap={slotCapByBody.get(moon.bodyId)?.orbital ?? moon.orbitalSlots}
+                            surfaceSlotCap={slotCapByBody.get(moon.bodyId)?.planetary ?? moon.surfaceSlots}
                             liveLs={liveLsFor(moon.bodyId)}
                             onSelect={() => setSelectedBodyId(moon.bodyId)}
                             onFocus3D={() => focusIn3D(moon.bodyId)}
@@ -541,16 +698,20 @@ export function Orrery2DView() {
               <span>RING SYSTEM (3)</span>
             </span>
             <span className="flex items-center gap-1.5">
-              <EdIcon name="surface-port" size={13} className="opacity-85" />
-              <span>STATION</span>
+              <span className="w-2 h-2 rotate-45 bg-[#4FB39A] inline-block" />
+              <span>ORBITAL COMPLETE</span>
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-2 h-2 bg-[#4FB39A] inline-block" />
+              <span>PLANETARY COMPLETE</span>
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-2 h-2 bg-[#F5B841] inline-block" />
+              <span>ACTIVE CONSTRUCTION</span>
             </span>
             <span className="flex items-center gap-1.5">
               <EdIcon name="squadrons" size={13} className="opacity-90" />
               <span>CARRIER ({(snapshot?.carriers ?? []).filter((c) => c.currentSystem?.toUpperCase() === "HIP 88323").length})</span>
-            </span>
-            <span className="flex items-center gap-1.5">
-              <EdIcon name="hauling" size={13} className="opacity-85" />
-              <span>DEPOT ({(snapshot?.depots ?? []).length})</span>
             </span>
             <span className="flex items-center gap-1.5">
               <span className="px-1 border border-dashed border-[#32394B] text-[8px]">

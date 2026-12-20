@@ -3,13 +3,15 @@ import { ChevronDown, ChevronRight, Layers } from "lucide-react";
 import { useCollapsibleSet } from "../../lib/useCollapsible";
 import {
   SLOT_GROUP_LABELS,
-  TRAILBLAZER_SLOT_SURVEY,
+  resolveSlotSurvey,
   tallySlots,
   type SlotGroup,
   type TrailblazerSlotSurveyEntry,
 } from "../../lib/trailblazers/buildingSlots";
+import type { SystemBody } from "../../lib/types";
 
 interface TrailblazerSlotsPanelProps {
+  bodies: readonly SystemBody[];
   selectedBodyId: number | null;
   onSelectBody: (bodyId: number) => void;
 }
@@ -46,12 +48,14 @@ function SlotCell({
  * Clicking a row selects that body in the Planning inspector.
  */
 export function TrailblazerSlotsPanel({
+  bodies,
   selectedBodyId,
   onSelectBody,
 }: TrailblazerSlotsPanelProps) {
-  const collapse = useCollapsibleSet("planning.trailblazerSlots");
+  const collapse = useCollapsibleSet("planning.trailblazerSlots", ["panel"]);
   const collapsed = collapse.isCollapsed("panel");
-  const totals = useMemo(() => tallySlots(TRAILBLAZER_SLOT_SURVEY), []);
+  const resolvedSurvey = useMemo(() => resolveSlotSurvey(bodies), [bodies]);
+  const totals = useMemo(() => tallySlots(resolvedSurvey), [resolvedSurvey]);
   const totalSlots = totals.orbital + totals.planetary;
   const totalUsed = totals.orbitalInUse + totals.planetaryInUse;
 
@@ -96,7 +100,7 @@ export function TrailblazerSlotsPanel({
             </thead>
             <tbody className="divide-y divide-[#242936]/50">
               {GROUP_ORDER.map((g) => {
-                const rows = TRAILBLAZER_SLOT_SURVEY.filter((e) => e.group === g);
+                const rows = resolvedSurvey.filter((e) => e.group === g);
                 const gt = tallySlots(rows);
                 return (
                   <GroupRows
@@ -130,7 +134,7 @@ export function TrailblazerSlotsPanel({
             </tbody>
           </table>
           <div className="mt-1.5 text-[9px] text-[#5A6275]">
-            ? = not recorded in the survey (B 1 / B 2 planetary, BC 2 C orbital). Click a row to inspect that body.
+            Click any row to inspect that body or edit its orbital and planetary slot counts.
           </div>
         </div>
       )}

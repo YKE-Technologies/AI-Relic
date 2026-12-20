@@ -7,7 +7,7 @@ dist-ssr/
 src-tauri/target/
 src-tauri/gen/
 
-# Local databases, logs, secrets, personal telemetry
+# Local databases, logs, secrets, personal telemetry & UI review snapshots
 *.db
 *.db-shm
 *.db-wal
@@ -17,6 +17,7 @@ src-tauri/gen/
 !.env.example
 ytec-config.json
 data/ytec-config.json
+ui-captures/
 
 # OS / Editor
 .DS_Store

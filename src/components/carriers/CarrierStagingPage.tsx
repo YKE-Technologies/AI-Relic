@@ -27,6 +27,7 @@ import {
 import { useCollapsibleSet } from "../../lib/useCollapsible";
 import { useAppStore } from "../../store/appStore";
 import { EdIcon } from "../shell/EdIcon";
+import { CarrierBackfillPanel } from "./CarrierBackfillPanel";
 
 export function CarrierStagingPage() {
   const snapshot = useAppStore((s) => s.snapshot);
@@ -170,10 +171,10 @@ export function CarrierStagingPage() {
   };
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3">
-      <div className="max-w-[1480px] mx-auto w-full space-y-3.5">
+    <div className="flex-1 min-h-0 overflow-y-auto bg-[#07080B] relic-page-pad">
+      <div className="max-w-[1440px] mx-auto w-full space-y-4">
       {/* Frontier cAPI PKCE Link Bar */}
-      <section className="bg-[#101218] border border-[#242936] p-4 space-y-3">
+      <section className="relic-panel p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
@@ -282,6 +283,9 @@ export function CarrierStagingPage() {
         </>
         )}
       </section>
+
+      {/* Carrier Category Roles & Standing Trailblazers Backfill Reserve */}
+      <CarrierBackfillPanel carriers={carriers} depots={depots} />
 
       {/* Staged Carriers Grid */}
       <section className="space-y-3">
@@ -755,12 +759,12 @@ export function CarrierStagingPage() {
       </section>
 
       {/* Phase 9: Economy-Grouped Carrier Loadout Manifest */}
-      <section className="bg-[#101218] border border-[#242936] p-4 space-y-3 font-mono-tabular">
+      <section className="relic-panel p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => sections.toggle("loadout_plan")}
-            className="flex items-center gap-2 text-xs uppercase tracking-[0.14em] text-[#EDF2FA] cursor-pointer"
+            className="flex items-center gap-2 text-xs font-display font-semibold text-[#EEF1F7] cursor-pointer"
           >
             {sections.isCollapsed("loadout_plan") ? (
               <ChevronRight className="w-3.5 h-3.5 text-[#8B93A7]" />
@@ -768,8 +772,9 @@ export function CarrierStagingPage() {
               <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7]" />
             )}
             <Boxes className="w-3.5 h-3.5 text-[#D99B38]" />
-            <span>
-              Carrier Shopping Loadout Manifest ({loadoutPlan.totalPackedTons.toLocaleString()} /{" "}
+            <span>Carrier Shopping Loadout Manifest</span>
+            <span className="text-[11px] font-mono-tabular font-normal text-[#9AA3B8]">
+              ({loadoutPlan.totalPackedTons.toLocaleString()} /{" "}
               {loadoutPlan.maxCapacityTons.toLocaleString()} t)
             </span>
           </button>

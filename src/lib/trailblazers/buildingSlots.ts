@@ -9,6 +9,8 @@
  * `null` capacity = not recorded in the survey (B 1 / B 2 planetary, BC 2 c orbital).
  */
 
+import type { SystemBody } from "../types";
+
 export type SlotGroup = "A" | "B" | "BC" | "C";
 
 export interface TrailblazerSlotSurveyEntry {
@@ -42,8 +44,8 @@ export const TRAILBLAZER_SLOT_SURVEY: readonly TrailblazerSlotSurveyEntry[] = [
   { bodyId: 15, label: "A8", group: "A", orbital: 1, planetary: 0, orbitalInUse: 0, planetaryInUse: 0, note: "1 Orbital" },
 
   { bodyId: 3, label: "B Star", group: "B", orbital: 3, planetary: 0, orbitalInUse: 0, planetaryInUse: 0, note: "3 Orbital" },
-  { bodyId: 21, label: "B1", group: "B", orbital: 2, planetary: null, orbitalInUse: 0, planetaryInUse: 0, note: "2 Orbitals" },
-  { bodyId: 22, label: "B2", group: "B", orbital: 2, planetary: null, orbitalInUse: 0, planetaryInUse: 0, note: "2 Orbitals" },
+  { bodyId: 21, label: "B1", group: "B", orbital: 2, planetary: 0, orbitalInUse: 0, planetaryInUse: 0, note: "2 Orbitals" },
+  { bodyId: 22, label: "B2", group: "B", orbital: 2, planetary: 0, orbitalInUse: 0, planetaryInUse: 0, note: "2 Orbitals" },
   { bodyId: 23, label: "B3", group: "B", orbital: 2, planetary: 3, orbitalInUse: 2, planetaryInUse: 0, note: "3 Planetary + 2 Orbitals (Filled)" },
 
   { bodyId: 46, label: "BC 1", group: "BC", orbital: 1, planetary: 0, orbitalInUse: 0, planetaryInUse: 0, note: "1 Orbital Slot" },
@@ -56,7 +58,7 @@ export const TRAILBLAZER_SLOT_SURVEY: readonly TrailblazerSlotSurveyEntry[] = [
   { bodyId: 54, label: "BC 2", group: "BC", orbital: 1, planetary: 0, orbitalInUse: 0, planetaryInUse: 0, note: "1o" },
   { bodyId: 57, label: "BC 2 A", group: "BC", orbital: 2, planetary: 1, orbitalInUse: 0, planetaryInUse: 0, note: "1p + 2o" },
   { bodyId: 59, label: "BC 2 B", group: "BC", orbital: 1, planetary: 3, orbitalInUse: 0, planetaryInUse: 0, note: "3p + 1o" },
-  { bodyId: 60, label: "BC 2 C", group: "BC", orbital: null, planetary: 3, orbitalInUse: 0, planetaryInUse: 0, note: "3p" },
+  { bodyId: 60, label: "BC 2 C", group: "BC", orbital: 0, planetary: 3, orbitalInUse: 0, planetaryInUse: 0, note: "3p" },
   { bodyId: 61, label: "BC 2 D", group: "BC", orbital: 1, planetary: 2, orbitalInUse: 0, planetaryInUse: 0, note: "2p + 1o" },
   { bodyId: 62, label: "BC 2 E", group: "BC", orbital: 1, planetary: 2, orbitalInUse: 0, planetaryInUse: 0, note: "2p + 1o" },
 
@@ -85,6 +87,31 @@ const SURVEY_BY_BODY = new Map<number, TrailblazerSlotSurveyEntry>(
 
 export function getSlotSurvey(bodyId: number): TrailblazerSlotSurveyEntry | undefined {
   return SURVEY_BY_BODY.get(bodyId);
+}
+
+/**
+ * Merges live SQLite `system_bodies` slot capacities (including explicit `0`)
+ * onto the HIP 88323 slot survey so user edits immediately update the table and totals.
+ */
+export function resolveSlotSurvey(
+  bodies: readonly SystemBody[]
+): TrailblazerSlotSurveyEntry[] {
+  const byId = new Map<number, SystemBody>(bodies.map((b) => [b.bodyId, b]));
+  return TRAILBLAZER_SLOT_SURVEY.map((entry) => {
+    const body = byId.get(entry.bodyId);
+    if (!body) return entry;
+    const orbital =
+      body.orbitalSlots !== null && body.orbitalSlots !== undefined
+        ? body.orbitalSlots
+        : entry.orbital;
+    const planetary =
+      body.surfaceSlots !== null && body.surfaceSlots !== undefined
+        ? body.surfaceSlots
+        : !body.landable
+          ? 0
+          : entry.planetary;
+    return { ...entry, orbital, planetary };
+  });
 }
 
 export interface SlotTally {

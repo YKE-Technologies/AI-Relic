@@ -255,6 +255,21 @@ pub fn initialize_schema_and_seed(conn: &Connection) -> Result<(), String> {
         CREATE INDEX IF NOT EXISTS idx_comms_room_created
             ON comms_messages (room_id, created_at ASC);
 
+        CREATE TABLE IF NOT EXISTS planet_captures (
+            file_path TEXT PRIMARY KEY,
+            file_name TEXT NOT NULL,
+            body_id INTEGER,
+            body_name TEXT,
+            latitude_deg REAL,
+            longitude_deg REAL,
+            altitude_m REAL,
+            heading_deg REAL,
+            planet_radius_m REAL,
+            captured_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_planet_captures_body
+            ON planet_captures (body_id, captured_at DESC);
+
         CREATE TABLE IF NOT EXISTS surface_pois (
             poi_key TEXT PRIMARY KEY,
             body_id INTEGER NOT NULL,
@@ -487,8 +502,8 @@ fn apply_trailblazer_slot_survey(conn: &Connection) -> Result<(), String> {
         (13, Some(1), Some(2)),
         (14, Some(1), Some(0)),
         (15, Some(1), Some(0)),
-        (21, Some(2), None),
-        (22, Some(2), None),
+        (21, Some(2), Some(0)),
+        (22, Some(2), Some(0)),
         (23, Some(2), Some(3)),
         (36, Some(2), Some(0)),
         (37, Some(3), Some(2)),
@@ -509,7 +524,7 @@ fn apply_trailblazer_slot_survey(conn: &Connection) -> Result<(), String> {
         (54, Some(1), Some(0)),
         (57, Some(2), Some(1)),
         (59, Some(1), Some(3)),
-        (60, None, Some(3)),
+        (60, Some(0), Some(3)),
         (61, Some(1), Some(2)),
         (62, Some(1), Some(2)),
     ];
@@ -588,10 +603,10 @@ fn seed_baseline(conn: &Connection) -> Result<(), String> {
                 composition_json = CASE WHEN system_bodies.composition_json = '[]' THEN excluded.composition_json ELSE system_bodies.composition_json END,
                 materials_json = CASE WHEN system_bodies.materials_json = '[]' THEN excluded.materials_json ELSE system_bodies.materials_json END,
                 surface_signals_json = CASE WHEN system_bodies.surface_signals_json = '[]' THEN excluded.surface_signals_json ELSE system_bodies.surface_signals_json END,
-                -- Surveyed slot counts fill unknown (NULL) or placeholder-zero rows; a
-                -- non-zero value entered in the app is never overwritten by the baseline.
-                orbital_slots = CASE WHEN system_bodies.orbital_slots IS NULL OR (system_bodies.orbital_slots = 0 AND COALESCE(excluded.orbital_slots, 0) > 0) THEN excluded.orbital_slots ELSE system_bodies.orbital_slots END,
-                surface_slots = CASE WHEN system_bodies.surface_slots IS NULL OR (system_bodies.surface_slots = 0 AND COALESCE(excluded.surface_slots, 0) > 0) THEN excluded.surface_slots ELSE system_bodies.surface_slots END
+                -- Surveyed slot counts only fill unknown (NULL) rows; any value
+                -- explicitly saved in the app (including 0) is preserved across restarts.
+                orbital_slots = CASE WHEN system_bodies.orbital_slots IS NULL THEN excluded.orbital_slots ELSE system_bodies.orbital_slots END,
+                surface_slots = CASE WHEN system_bodies.surface_slots IS NULL THEN excluded.surface_slots ELSE system_bodies.surface_slots END
             "#,
             params![
                 b.body_id,
@@ -1395,6 +1410,129 @@ pub fn count_tracked_journal_files(conn: &Connection) -> usize {
         r.get::<_, i64>(0)
     })
     .unwrap_or(0) as usize
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanetCaptureRecord {
+    pub file_path: String,
+    pub file_name: String,
+    pub body_id: Option<i64>,
+    pub body_name: Option<String>,
+    pub latitude_deg: Option<f64>,
+    pub longitude_deg: Option<f64>,
+    pub altitude_m: Option<f64>,
+    pub heading_deg: Option<f64>,
+    pub planet_radius_m: Option<f64>,
+    pub captured_at: String,
+}
+
+pub fn upsert_planet_capture(conn: &Connection, rec: &PlanetCaptureRecord) -> Result<(), String> {
+    conn.execute(
+        r#"
+        INSERT INTO planet_captures (
+            file_path, file_name, body_id, body_name,
+            latitude_deg, longitude_deg, altitude_m,
+            heading_deg, planet_radius_m, captured_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+        ON CONFLICT(file_path) DO UPDATE SET
+            body_id = COALESCE(excluded.body_id, planet_captures.body_id),
+            body_name = COALESCE(excluded.body_name, planet_captures.body_name),
+            latitude_deg = COALESCE(excluded.latitude_deg, planet_captures.latitude_deg),
+            longitude_deg = COALESCE(excluded.longitude_deg, planet_captures.longitude_deg),
+            altitude_m = COALESCE(excluded.altitude_m, planet_captures.altitude_m),
+            heading_deg = COALESCE(excluded.heading_deg, planet_captures.heading_deg),
+            planet_radius_m = COALESCE(excluded.planet_radius_m, planet_captures.planet_radius_m),
+            captured_at = excluded.captured_at
+        "#,
+        params![
+            rec.file_path,
+            rec.file_name,
+            rec.body_id,
+            rec.body_name,
+            rec.latitude_deg,
+            rec.longitude_deg,
+            rec.altitude_m,
+            rec.heading_deg,
+            rec.planet_radius_m,
+            rec.captured_at,
+        ],
+    )
+    .map_err(|e| format!("upsert planet_capture: {e}"))?;
+    Ok(())
+}
+
+pub fn list_planet_captures(
+    conn: &Connection,
+    body_id: Option<i64>,
+    limit: i64,
+) -> Result<Vec<PlanetCaptureRecord>, String> {
+    let mut out = Vec::new();
+    if let Some(bid) = body_id {
+        let mut stmt = conn
+            .prepare(
+                "SELECT file_path, file_name, body_id, body_name, latitude_deg, longitude_deg, \
+                        altitude_m, heading_deg, planet_radius_m, captured_at \
+                 FROM planet_captures WHERE body_id = ?1 ORDER BY captured_at DESC LIMIT ?2",
+            )
+            .map_err(|e| format!("prepare list_planet_captures by body: {e}"))?;
+        let rows = stmt
+            .query_map(params![bid, limit], |r| {
+                Ok(PlanetCaptureRecord {
+                    file_path: r.get(0)?,
+                    file_name: r.get(1)?,
+                    body_id: r.get(2)?,
+                    body_name: r.get(3)?,
+                    latitude_deg: r.get(4)?,
+                    longitude_deg: r.get(5)?,
+                    altitude_m: r.get(6)?,
+                    heading_deg: r.get(7)?,
+                    planet_radius_m: r.get(8)?,
+                    captured_at: r.get(9)?,
+                })
+            })
+            .map_err(|e| format!("query list_planet_captures: {e}"))?;
+        for row in rows.flatten() {
+            out.push(row);
+        }
+    } else {
+        let mut stmt = conn
+            .prepare(
+                "SELECT file_path, file_name, body_id, body_name, latitude_deg, longitude_deg, \
+                        altitude_m, heading_deg, planet_radius_m, captured_at \
+                 FROM planet_captures ORDER BY captured_at DESC LIMIT ?1",
+            )
+            .map_err(|e| format!("prepare list_planet_captures all: {e}"))?;
+        let rows = stmt
+            .query_map(params![limit], |r| {
+                Ok(PlanetCaptureRecord {
+                    file_path: r.get(0)?,
+                    file_name: r.get(1)?,
+                    body_id: r.get(2)?,
+                    body_name: r.get(3)?,
+                    latitude_deg: r.get(4)?,
+                    longitude_deg: r.get(5)?,
+                    altitude_m: r.get(6)?,
+                    heading_deg: r.get(7)?,
+                    planet_radius_m: r.get(8)?,
+                    captured_at: r.get(9)?,
+                })
+            })
+            .map_err(|e| format!("query list_planet_captures: {e}"))?;
+        for row in rows.flatten() {
+            out.push(row);
+        }
+    }
+    Ok(out)
+}
+
+pub fn delete_planet_capture(conn: &Connection, file_path: &str) -> Result<(), String> {
+    conn.execute(
+        "DELETE FROM planet_captures WHERE file_path = ?1",
+        params![file_path],
+    )
+    .map_err(|e| format!("delete planet_capture: {e}"))?;
+    Ok(())
 }
 
 #[cfg(test)]

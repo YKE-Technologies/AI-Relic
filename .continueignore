@@ -1,0 +1,16 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+ui-captures/
+relic-lab/work/
+relic-lab/outputs/
+relic-lab/datasets/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.gguf
+*.safetensors
+*.lock
+package-lock.json
+__pycache__/

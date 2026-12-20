@@ -1,6 +1,9 @@
 import { useMemo } from "react";
 import { ChevronDown, ChevronRight, Package, Search, Ship } from "lucide-react";
-import { groupByCommodityCategory } from "../../lib/commodities/catalog";
+import {
+  formatCommodityDisplayName,
+  groupByCommodityCategory,
+} from "../../lib/commodities/catalog";
 import type { PlanLedgerSummary } from "../../lib/trailblazers/planner";
 import type {
   ActiveDepot,
@@ -82,7 +85,7 @@ export function ActiveShipCargoBar({
       .filter((c) => c.count > 0)
       .map((c) => ({
         symbol: c.symbol,
-        name: c.name,
+        name: formatCommodityDisplayName(c.symbol, c.name),
         count: c.count,
         depotRemaining: depotNeedBySymbol.get(c.symbol) ?? 0,
         planEstimated: planNeedBySymbol.get(c.symbol) ?? 0,

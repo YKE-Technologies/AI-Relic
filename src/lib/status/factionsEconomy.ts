@@ -2,10 +2,13 @@ import type {
   MinorFactionStatus,
   SystemBgsSnapshot,
 } from "../types";
-import type {
-  ConstructionPlanItem,
-  FacilityStats,
-  TrailblazersCatalog,
+import {
+  resolveFacility,
+  stripConstructionPrefix,
+  type ConstructionPlanItem,
+  type FacilityStats,
+  type ObservedAssetsIndex,
+  type TrailblazersCatalog,
 } from "../trailblazers/planner";
 
 export interface PopulationInertiaBand {
@@ -32,12 +35,26 @@ export interface FactionTrendSeries {
   points: Array<{ dayKey: string; influencePct: number }>;
 }
 
+export interface SystemAssetLedgerEntry {
+  key: string;
+  name: string;
+  bodyId: number | null;
+  slotKind: "orbital" | "surface";
+  state: "built" | "active" | "planned";
+  origin: "plan" | "retroactive";
+  facilityKey: string;
+  facilityName: string;
+  stats: FacilityStats;
+}
+
 export interface ColonyStatSplit {
   built: FacilityStats;
   plannedDelta: FacilityStats;
   projectedTotal: FacilityStats;
   builtCount: number;
+  retroactiveBuiltCount: number;
   plannedCount: number;
+  ledger: SystemAssetLedgerEntry[];
 }
 
 const ZERO_STATS: FacilityStats = {
@@ -116,6 +133,222 @@ const POSITIVE_STATES = new Set([
   "publicholiday",
   "public holiday",
 ]);
+
+export interface BgsStateInfo {
+  key: string;
+  label: string;
+  category: "Economy" | "Security" | "Conflict" | "Expansion" | "Hazard";
+  tone: "blue" | "teal" | "amber" | "crimson";
+  effect: string;
+  action: string;
+}
+
+export const BGS_STATE_CATALOG: readonly BgsStateInfo[] = [
+  {
+    key: "boom",
+    label: "Boom",
+    category: "Economy",
+    tone: "teal",
+    effect: "Doubles trade supply/demand & raises trade profit; unlocks high-paying trade missions.",
+    action: "Ideal window for hauling profit and pushing toward Investment.",
+  },
+  {
+    key: "investment",
+    label: "Investment",
+    category: "Economy",
+    tone: "teal",
+    effect: "Peak economic prosperity; extends Expansion range when triggered.",
+    action: "Maintain positive trade and mission flow to hold top market output.",
+  },
+  {
+    key: "civilliberty",
+    label: "Civil Liberty",
+    category: "Security",
+    tone: "teal",
+    effect: "Peak system security; boosts bounty payouts and trade stability.",
+    action: "Sustain with occasional bounty redemptions at controlling ports.",
+  },
+  {
+    key: "publicholiday",
+    label: "Public Holiday",
+    category: "Economy",
+    tone: "teal",
+    effect: "Boosts passenger/commodity prices and doubles influence from positive trade.",
+    action: "Capitalize on bonus market demand and happy-population boosts.",
+  },
+  {
+    key: "expansion",
+    label: "Expansion",
+    category: "Expansion",
+    tone: "blue",
+    effect: "Faction seeks to expand into a nearby system within 20 LY (or 30 LY in Investment).",
+    action: "Triggered above 75% INF; manage INF carefully if you want to stay focused in HIP 88323.",
+  },
+  {
+    key: "war",
+    label: "War",
+    category: "Conflict",
+    tone: "amber",
+    effect: "Best-of-7-day combat conflict over stations/assets; non-combat INF actions freeze.",
+    action: "Win Space & Ground Conflict Zones, hand in combat bonds, and log CZ victories daily.",
+  },
+  {
+    key: "civilwar",
+    label: "Civil War",
+    category: "Conflict",
+    tone: "amber",
+    effect: "Intra-system best-of-7-day combat conflict between two native/present factions.",
+    action: "Coordinate CZ victories (Low/Med/High/Ground) and combat bond turn-ins each tick.",
+  },
+  {
+    key: "election",
+    label: "Election",
+    category: "Conflict",
+    tone: "amber",
+    effect: "Non-combat best-of-7-day political contest over assets; combat bonds do not count.",
+    action: "Run INF+++++ non-combat courier, trade, and exploration missions for the target side.",
+  },
+  {
+    key: "retreat",
+    label: "Retreat",
+    category: "Hazard",
+    tone: "crimson",
+    effect: "Triggered below 2.5% INF; faction exits the system if still below 2.5% after 5 days.",
+    action: "Push faction back above 2.5% INF via missions/trade if you want them to remain.",
+  },
+  {
+    key: "lockdown",
+    label: "Lockdown",
+    category: "Hazard",
+    tone: "crimson",
+    effect: "Closes markets, missions, and most station services at controlled ports.",
+    action: "Redeem bounty vouchers at affected ports to clear Lockdown rapidly.",
+  },
+  {
+    key: "civilunrest",
+    label: "Civil Unrest",
+    category: "Hazard",
+    tone: "crimson",
+    effect: "Degrades security, raises pirate interdictions, and precedes Lockdown.",
+    action: "Turn in bounties and avoid criminal activity at controlling ports.",
+  },
+  {
+    key: "bust",
+    label: "Bust",
+    category: "Hazard",
+    tone: "crimson",
+    effect: "Depresses commodity supply and mission payouts across controlled markets.",
+    action: "Deliver profitable trade and supply missions to restore neutral/Boom economy.",
+  },
+  {
+    key: "famine",
+    label: "Famine",
+    category: "Hazard",
+    tone: "crimson",
+    effect: "Severe food shortage; suppresses economy and spawns Distribution Centres.",
+    action: "Sell Foods at controlled markets and run food-sourcing missions.",
+  },
+  {
+    key: "outbreak",
+    label: "Outbreak",
+    category: "Hazard",
+    tone: "crimson",
+    effect: "Medical crisis depressing trade and security; raises medicine demand.",
+    action: "Deliver Basic/Performance Medicines and run medical supply missions.",
+  },
+  {
+    key: "infrastructurefailure",
+    label: "Infrastructure Failure",
+    category: "Hazard",
+    tone: "crimson",
+    effect: "Slashes market production and mission availability at controlled stations.",
+    action: "Deliver Machinery, Food, and Industrial Materials to recover faster.",
+  },
+  {
+    key: "pirateattack",
+    label: "Pirate Attack",
+    category: "Hazard",
+    tone: "crimson",
+    effect: "High-value pirate activity; lowers security while boosting bounty payouts.",
+    action: "Farm bounties at RES/Nav Beacons and turn them in at YTEC ports.",
+  },
+  {
+    key: "drought",
+    label: "Drought",
+    category: "Hazard",
+    tone: "crimson",
+    effect: "Agricultural output drops sharply; high Water demand.",
+    action: "Deliver Water to affected stations to speed recovery.",
+  },
+  {
+    key: "blight",
+    label: "Blight",
+    category: "Hazard",
+    tone: "crimson",
+    effect: "Crop failure depressing agricultural exports.",
+    action: "Deliver Agronomic Treatment and Foods to affected ports.",
+  },
+];
+
+const BGS_STATE_MAP = new Map<string, BgsStateInfo>(
+  BGS_STATE_CATALOG.map((s) => [s.key, s])
+);
+
+export function describeBgsState(stateName: string): BgsStateInfo | null {
+  const norm = stateName.trim().toLowerCase().replace(/[\s_-]+/g, "");
+  return BGS_STATE_MAP.get(norm) ?? null;
+}
+
+export function summarizeSystemBgsStates(
+  bgs: SystemBgsSnapshot | null | undefined
+): {
+  controllingState: string;
+  controllingTone: "blue" | "teal" | "amber" | "crimson";
+  activeStates: string[];
+  pendingStates: string[];
+  activeConflictCount: number;
+} {
+  if (!bgs) {
+    return {
+      controllingState: "None",
+      controllingTone: "blue",
+      activeStates: [],
+      pendingStates: [],
+      activeConflictCount: 0,
+    };
+  }
+  const ctrl =
+    bgs.factions.find((f) => f.isControlling) ??
+    bgs.factions.find(
+      (f) =>
+        bgs.controllingFaction &&
+        f.name.toLowerCase() === bgs.controllingFaction.toLowerCase()
+    ) ??
+    bgs.factions[0];
+
+  const activeSet = new Set<string>();
+  const pendingSet = new Set<string>();
+  for (const f of bgs.factions) {
+    if (f.factionState && f.factionState.toLowerCase() !== "none") {
+      activeSet.add(f.factionState);
+    }
+    for (const s of f.activeStates ?? []) {
+      if (s && s.toLowerCase() !== "none") activeSet.add(s);
+    }
+    for (const p of f.pendingStates ?? []) {
+      if (p.state && p.state.toLowerCase() !== "none") pendingSet.add(p.state);
+    }
+  }
+
+  const controllingState = ctrl?.factionState || "None";
+  return {
+    controllingState,
+    controllingTone: classifyBgsStateTone(controllingState),
+    activeStates: [...activeSet],
+    pendingStates: [...pendingSet],
+    activeConflictCount: (bgs.conflicts ?? []).length,
+  };
+}
 
 export function classifyBgsStateTone(
   stateName: string
@@ -284,24 +517,87 @@ function addStats(target: FacilityStats, delta: FacilityStats): void {
 
 export function computeBuiltVsPlannedStats(
   plans: ConstructionPlanItem[],
-  catalog: TrailblazersCatalog | null
+  catalog: TrailblazersCatalog | null,
+  observed?: ObservedAssetsIndex | null,
+  retroactiveFacilityOverrides?: ReadonlyMap<string, string> | null
 ): ColonyStatSplit {
   const built: FacilityStats = { ...ZERO_STATS };
   const plannedDelta: FacilityStats = { ...ZERO_STATS };
   let builtCount = 0;
+  let retroactiveBuiltCount = 0;
   let plannedCount = 0;
+  const ledger: SystemAssetLedgerEntry[] = [];
 
   if (catalog) {
     const byKey = new Map(catalog.facilities.map((f) => [f.key, f]));
+    const seenNorm = new Set<string>();
+
     for (const item of plans) {
-      const fac = byKey.get(item.facilityKey);
+      const fac = resolveFacility(byKey, item.facilityKey);
       if (!fac) continue;
+      if (item.customName) {
+        const norm = `${item.bodyId}:${stripConstructionPrefix(item.customName).toLowerCase()}`;
+        seenNorm.add(norm);
+      }
       if (item.status === "built") {
         addStats(built, fac.stats);
         builtCount++;
       } else {
         addStats(plannedDelta, fac.stats);
         plannedCount++;
+      }
+      ledger.push({
+        key: `plan:${item.id}`,
+        name: item.customName || fac.name,
+        bodyId: item.bodyId,
+        slotKind: item.slotKind,
+        state: item.status,
+        origin: "plan",
+        facilityKey: fac.key,
+        facilityName: fac.name,
+        stats: fac.stats,
+      });
+    }
+
+    // Retroactively include observed built/active stations, settlements, installations & depots
+    // that were built without a plan or prior to AI-Relic's existence (deduplicated against plans).
+    if (observed) {
+      const allObserved = [
+        ...Array.from(observed.byBody.values()).flat(),
+        ...observed.unlinked,
+      ];
+      for (const asset of allObserved) {
+        const clean = stripConstructionPrefix(asset.cleanName).toLowerCase();
+        const norm = `${asset.bodyId ?? "u"}:${clean}`;
+        if (clean && seenNorm.has(norm)) continue;
+        if (clean) seenNorm.add(norm);
+
+        const overrideKey = retroactiveFacilityOverrides?.get(asset.key);
+        const fac = resolveFacility(
+          byKey,
+          overrideKey ?? asset.suggestedFacilityKey
+        );
+        if (!fac) continue;
+
+        if (asset.state === "built") {
+          addStats(built, fac.stats);
+          builtCount++;
+          retroactiveBuiltCount++;
+        } else {
+          addStats(plannedDelta, fac.stats);
+          plannedCount++;
+        }
+        ledger.push({
+          key: asset.key,
+          name: asset.cleanName,
+          bodyId: asset.bodyId,
+          slotKind: asset.slotKind,
+          state: asset.state,
+          origin: "retroactive",
+          facilityKey: fac.key,
+          facilityName: fac.name,
+          stats: fac.stats,
+        });
       }
     }
   }
@@ -315,5 +611,13 @@ export function computeBuiltVsPlannedStats(
     developmentLevel: built.developmentLevel + plannedDelta.developmentLevel,
   };
 
-  return { built, plannedDelta, projectedTotal, builtCount, plannedCount };
+  return {
+    built,
+    plannedDelta,
+    projectedTotal,
+    builtCount,
+    retroactiveBuiltCount,
+    plannedCount,
+    ledger,
+  };
 }

@@ -295,8 +295,8 @@ mod tests {
     #[test]
     fn rejects_empty_or_partial_market_json() {
         assert!(parse_market_json("").is_none());
-        assert!(parse_market_json("{ "timestamp": ").is_none());
-        assert!(parse_market_json("{"event":"Market"}").is_none());
+        assert!(parse_market_json(r#"{ "timestamp": "#).is_none());
+        assert!(parse_market_json(r#"{"event":"Market"}"#).is_none());
     }
 
     #[test]

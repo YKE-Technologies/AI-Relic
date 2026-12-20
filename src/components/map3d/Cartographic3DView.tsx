@@ -1,17 +1,29 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
   Box,
+  Flag,
   Flame,
   GitCommitVertical,
   Grid3x3,
   Layers,
+  Magnet,
   Maximize2,
   Minimize2,
   Navigation,
+  Swords,
   Tag,
 } from "lucide-react";
+import {
+  bodyMassKg,
+  computeLagrangePoints3D,
+  evaluateSpacetimeWell,
+  HIP_88323_LAGRANGE_PAIRS,
+  spacetimeDragColorRgb,
+  type GravityPotentialSource,
+} from "../../lib/orbital/gravity";
+import { summarizeSystemBgsStates } from "../../lib/status/factionsEconomy";
 import {
   kelvinToRgb,
   thermalRampRgb,
@@ -32,6 +44,11 @@ import {
   propagateCompressedPositions,
   sampleCompressedOrbit,
 } from "../../lib/orbital/projection";
+import {
+  buildObservedAssetsIndex,
+  stripConstructionPrefix,
+} from "../../lib/trailblazers/planner";
+import { reportRenderFps } from "../../lib/telemetry/appContext";
 import type { SystemBody } from "../../lib/types";
 import {
   useAppStore,
@@ -69,6 +86,7 @@ export function Cartographic3DView() {
   const labelsLayerRef = useRef<HTMLDivElement | null>(null);
 
   const snapshot = useAppStore((s) => s.snapshot);
+  const catalog = useAppStore((s) => s.catalog);
   const selectedBodyId = useAppStore((s) => s.selectedBodyId);
   const projectionMode = useAppStore((s) => s.projectionMode);
   const cameraMode = useAppStore((s) => s.cameraMode);
@@ -84,6 +102,7 @@ export function Cartographic3DView() {
   const activeLayer = useAppStore((s) => s.activeLayer);
 
   const setSelectedBodyId = useAppStore((s) => s.setSelectedBodyId);
+  const setActiveView = useAppStore((s) => s.setActiveView);
   const setProjectionMode = useAppStore((s) => s.setProjectionMode);
   const setCameraMode = useAppStore((s) => s.setCameraMode);
   const setShowDropStems = useAppStore((s) => s.setShowDropStems);
@@ -94,6 +113,15 @@ export function Cartographic3DView() {
   const setFollowingOwnShip = useAppStore((s) => s.setFollowingOwnShip);
   const setGridOpacity = useAppStore((s) => s.setGridOpacity);
   const requestCameraFocus = useAppStore((s) => s.requestCameraFocus);
+
+  const [showGravityWells, setShowGravityWells] = useState(false);
+  const showGravityWellsRef = useRef(showGravityWells);
+  showGravityWellsRef.current = showGravityWells;
+
+  const bgsSummary = useMemo(
+    () => summarizeSystemBgsStates(snapshot?.systemBgs),
+    [snapshot?.systemBgs]
+  );
 
   const bodies = snapshot?.bodies ?? [];
   const bodiesTopologyKey = useMemo(
@@ -119,21 +147,72 @@ export function Cartographic3DView() {
     [hipCarriers]
   );
 
-  const activeDepots = useMemo(
-    () =>
-      (snapshot?.depots ?? []).filter(
-        (d) => !d.complete && !d.failed && d.bodyId !== null
-      ),
-    [snapshot?.depots]
-  );
-  const depotsKey = useMemo(
-    () =>
-      activeDepots
-        .map((d) => `${d.marketId}:${d.bodyId}:${d.stationName}:${Math.round(d.progress * 100)}`)
-        .sort()
-        .join(","),
-    [activeDepots]
-  );
+  const bodyConstructions = useMemo(() => {
+    const observed = buildObservedAssetsIndex(
+      bodies,
+      snapshot?.stations ?? [],
+      snapshot?.depots ?? [],
+      snapshot?.signals ?? [],
+      snapshot?.surfacePois ?? [],
+      catalog
+    );
+    const out = new Map<
+      number,
+      Array<{
+        name: string;
+        slotKind: "orbital" | "surface";
+        state: "active" | "built";
+      }>
+    >();
+    const seenByBody = new Map<number, Set<string>>();
+    const push = (
+      bodyId: number,
+      name: string,
+      slotKind: "orbital" | "surface",
+      state: "active" | "built"
+    ) => {
+      const norm = stripConstructionPrefix(name).toLowerCase();
+      let seen = seenByBody.get(bodyId);
+      if (!seen) {
+        seen = new Set<string>();
+        seenByBody.set(bodyId, seen);
+      }
+      if (norm && seen.has(norm)) return;
+      if (norm) seen.add(norm);
+      const list = out.get(bodyId) ?? [];
+      list.push({ name, slotKind, state });
+      out.set(bodyId, list);
+    };
+
+    for (const [bodyId, assets] of observed.byBody.entries()) {
+      for (const a of assets) {
+        push(bodyId, a.cleanName, a.slotKind, a.state);
+      }
+    }
+    for (const p of snapshot?.plans ?? []) {
+      if (p.status !== "built" && p.status !== "active") continue;
+      push(p.bodyId, p.customName || p.facilityKey, p.slotKind, p.status);
+    }
+    return out;
+  }, [
+    bodies,
+    snapshot?.stations,
+    snapshot?.depots,
+    snapshot?.signals,
+    snapshot?.surfacePois,
+    snapshot?.plans,
+    catalog,
+  ]);
+
+  const constructionsKey = useMemo(() => {
+    const parts: string[] = [];
+    for (const [bodyId, list] of bodyConstructions.entries()) {
+      parts.push(
+        `${bodyId}:${list.map((c) => `${c.slotKind[0]}${c.state[0]}:${c.name}`).sort().join("|")}`
+      );
+    }
+    return parts.sort().join(";");
+  }, [bodyConstructions]);
 
   const compressedLayout = useMemo(
     () => buildCompressedLayout(bodies),
@@ -146,8 +225,8 @@ export function Cartographic3DView() {
   bodiesRef.current = bodies;
   const hipCarriersRef = useRef(hipCarriers);
   hipCarriersRef.current = hipCarriers;
-  const activeDepotsRef = useRef(activeDepots);
-  activeDepotsRef.current = activeDepots;
+  const bodyConstructionsRef = useRef(bodyConstructions);
+  bodyConstructionsRef.current = bodyConstructions;
 
   // Precompute normalized log orbital velocity [0..1] per body for thermal overlay
   const velocityNormMap = useMemo(() => {
@@ -248,60 +327,107 @@ export function Cartographic3DView() {
     }
   }, [carriersKey, bodiesTopologyKey, projectionMode]);
 
-  // Update active construction depot beacons in-place whenever depot telemetry changes (zero camera reset!)
+  // Update active & complete orbital + planetary construction markers in-place (zero camera reset!)
   useEffect(() => {
     const rt = runtimeRef.current;
     if (!rt) return;
-    const liveDepots = activeDepotsRef.current;
+    const allConstructions = bodyConstructionsRef.current;
 
     for (const handle of rt.handles.values()) {
       disposeObjectTree(handle.depotGroup);
       handle.depotGroup.clear();
 
-      const bodyDepots = liveDepots.filter(
-        (d) => d.bodyId === handle.body.bodyId
-      );
-      if (bodyDepots.length === 0) continue;
+      const items = allConstructions.get(handle.body.bodyId) ?? [];
+      if (items.length === 0) continue;
 
-      const orbitR = handle.hostExtent * (rt.isTrue ? 1.42 : 1.3);
-      const beaconSize = rt.isTrue
-        ? Math.max(0.16, handle.meshRadius * 0.13)
-        : Math.min(0.015, Math.max(0.0085, handle.meshRadius * 0.22));
+      const orbitalItems = items.filter((c) => c.slotKind === "orbital");
+      const surfaceItems = items.filter((c) => c.slotKind === "surface");
 
-      const depotRingPts: THREE.Vector3[] = [];
-      for (let seg = 0; seg <= 40; seg++) {
-        const ang = (seg / 40) * Math.PI * 2;
-        depotRingPts.push(
-          new THREE.Vector3(Math.cos(ang) * orbitR, 0, Math.sin(ang) * orbitR)
+      // Orbital constructions (active = amber cube, complete = emerald octahedron)
+      if (orbitalItems.length > 0) {
+        const orbitR = handle.hostExtent * (rt.isTrue ? 1.42 : 1.3);
+        const beaconSize = rt.isTrue
+          ? Math.max(0.16, handle.meshRadius * 0.13)
+          : Math.min(0.015, Math.max(0.0085, handle.meshRadius * 0.22));
+        const hasActiveOrb = orbitalItems.some((c) => c.state === "active");
+
+        const ringPts: THREE.Vector3[] = [];
+        for (let seg = 0; seg <= 72; seg++) {
+          const ang = (seg / 72) * Math.PI * 2;
+          ringPts.push(
+            new THREE.Vector3(Math.cos(ang) * orbitR, 0, Math.sin(ang) * orbitR)
+          );
+        }
+        handle.depotGroup.add(
+          new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints(ringPts),
+            new THREE.LineBasicMaterial({
+              color: hasActiveOrb ? 0xd99b38 : 0x4fb39a,
+              transparent: true,
+              opacity: hasActiveOrb ? 0.68 : 0.45,
+            })
+          )
         );
+
+        orbitalItems.forEach((item, idx) => {
+          const ang = (idx / orbitalItems.length) * Math.PI * 2 + 2.3;
+          const isAct = item.state === "active";
+          const geo = isAct
+            ? new THREE.BoxGeometry(beaconSize, beaconSize, beaconSize)
+            : new THREE.OctahedronGeometry(beaconSize * 0.72, 0);
+          const mesh = new THREE.Mesh(
+            geo,
+            new THREE.MeshBasicMaterial({
+              color: isAct ? 0xf5b841 : 0x4fb39a,
+            })
+          );
+          if (isAct) {
+            mesh.rotation.set(Math.PI / 4, Math.PI / 4, 0);
+          }
+          mesh.position.set(
+            Math.cos(ang) * orbitR,
+            beaconSize * 0.45,
+            Math.sin(ang) * orbitR
+          );
+          handle.depotGroup.add(mesh);
+        });
       }
-      handle.depotGroup.add(
-        new THREE.Line(
-          new THREE.BufferGeometry().setFromPoints(depotRingPts),
-          new THREE.LineBasicMaterial({
-            color: 0xd99b38,
-            transparent: true,
-            opacity: 0.72,
-          })
-        )
-      );
 
-      bodyDepots.forEach((_, idx) => {
-        const ang = (idx / bodyDepots.length) * Math.PI * 2 + 2.3;
-        const depotBeacon = new THREE.Mesh(
-          new THREE.BoxGeometry(beaconSize, beaconSize, beaconSize),
-          new THREE.MeshBasicMaterial({ color: 0xf5b841 })
-        );
-        depotBeacon.rotation.set(Math.PI / 4, Math.PI / 4, 0);
-        depotBeacon.position.set(
-          Math.cos(ang) * orbitR,
-          beaconSize * 0.45,
-          Math.sin(ang) * orbitR
-        );
-        handle.depotGroup.add(depotBeacon);
-      });
+      // Planetary surface constructions anchored radially on the upper hemisphere
+      if (surfaceItems.length > 0 && handle.body.bodyType === "Planet") {
+        const pinSize = rt.isTrue
+          ? Math.max(0.12, handle.meshRadius * 0.11)
+          : Math.min(0.013, Math.max(0.007, handle.meshRadius * 0.19));
+        const lat = 0.58; // ~33° N so surface markers stay readable from default angled/top views
+        const cosLat = Math.cos(lat);
+        const sinLat = Math.sin(lat);
+        const surfR = handle.meshRadius + pinSize * 0.55;
+        const upVec = new THREE.Vector3(0, 1, 0);
+
+        surfaceItems.forEach((item, idx) => {
+          const lon = (idx / surfaceItems.length) * Math.PI * 2 + 0.85;
+          const dir = new THREE.Vector3(
+            Math.cos(lon) * cosLat,
+            sinLat,
+            Math.sin(lon) * cosLat
+          ).normalize();
+          const isAct = item.state === "active";
+          const geo = isAct
+            ? new THREE.ConeGeometry(pinSize * 0.55, pinSize * 1.4, 6)
+            : new THREE.CylinderGeometry(pinSize * 0.48, pinSize * 0.62, pinSize * 0.9, 6);
+          const mesh = new THREE.Mesh(
+            geo,
+            new THREE.MeshBasicMaterial({
+              color: isAct ? 0xf5b841 : 0x4fb39a,
+            })
+          );
+          mesh.position.copy(dir).multiplyScalar(surfR);
+          mesh.quaternion.setFromUnitVectors(upVec, dir);
+          handle.depotGroup.add(mesh);
+        });
+      }
     }
-  }, [depotsKey, bodiesTopologyKey, projectionMode]);
+  }, [constructionsKey, bodiesTopologyKey, projectionMode]);
 
   // Seamless Perspective <-> Isometric (Orthographic) camera toggle without resetting view
   useEffect(() => {
@@ -569,8 +695,8 @@ export function Cartographic3DView() {
     starField.renderOrder = -2;
     scene.add(starField);
 
-    // Shared selection reticle (flat orbital diamond/ring)
-    const reticleGeo = new THREE.RingGeometry(1.38, 1.56, 32);
+    // Shared selection reticle (smooth high-segment orbital ring)
+    const reticleGeo = new THREE.RingGeometry(1.36, 1.48, 128);
     reticleGeo.rotateX(-Math.PI / 2);
     const reticleMat = new THREE.MeshBasicMaterial({
       color: 0x3b9eff,
@@ -584,7 +710,7 @@ export function Cartographic3DView() {
 
     // Elite-style camera focus / pan cursor tied directly to OrbitControls target
     const cameraCursorGroup = new THREE.Group();
-    const cursorRingGeo = new THREE.RingGeometry(0.88, 1.0, 48);
+    const cursorRingGeo = new THREE.RingGeometry(0.9, 0.98, 128);
     cursorRingGeo.rotateX(-Math.PI / 2);
     const cursorRingMat = new THREE.MeshBasicMaterial({
       color: 0x38d9f5,
@@ -612,11 +738,11 @@ export function Cartographic3DView() {
     );
     scene.add(cameraCursorGroup);
 
-    const sphereGeo = new THREE.SphereGeometry(1, 24, 18);
+    const sphereGeo = new THREE.SphereGeometry(1, 48, 32);
     const baryGeo = new THREE.OctahedronGeometry(0.055, 0);
     const pilotConeGeo = new THREE.ConeGeometry(0.42, 1.32, 4);
     pilotConeGeo.rotateX(Math.PI / 2); // Point forward along +Z so lookAt aims nose along velocity
-    const pilotHaloGeo = new THREE.RingGeometry(0.95, 1.18, 32);
+    const pilotHaloGeo = new THREE.RingGeometry(0.84, 0.94, 128);
     pilotHaloGeo.rotateX(-Math.PI / 2);
 
     interface PilotSceneHandle {
@@ -633,6 +759,78 @@ export function Cartographic3DView() {
     const pilotHandles = new Map<string, PilotSceneHandle>();
     const selfShipPickables: THREE.Object3D[] = [];
     const pilotLookTarget = new THREE.Vector3();
+
+    // NASA-style Warped Spacetime Gravitational Potential Fabric + Lagrange Points (L1-L5)
+    const SPACETIME_SEGMENTS = 88;
+    const spacetimeGeo = new THREE.PlaneGeometry(
+      1,
+      1,
+      SPACETIME_SEGMENTS,
+      SPACETIME_SEGMENTS
+    );
+    spacetimeGeo.rotateX(-Math.PI / 2);
+    const stVertCount = spacetimeGeo.attributes.position.count;
+    const stColors = new Float32Array(stVertCount * 3);
+    spacetimeGeo.setAttribute("color", new THREE.BufferAttribute(stColors, 3));
+    const spacetimeFillMat = new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.22,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const spacetimeWireMat = new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.56,
+      depthWrite: false,
+    });
+    const spacetimeGroup = new THREE.Group();
+    spacetimeGroup.add(new THREE.Mesh(spacetimeGeo, spacetimeFillMat));
+    spacetimeGroup.add(new THREE.Mesh(spacetimeGeo, spacetimeWireMat));
+    spacetimeGroup.visible = showGravityWellsRef.current;
+    scene.add(spacetimeGroup);
+    const spacetimeSources: GravityPotentialSource[] = [];
+    let lastStEpoch = Number.NaN;
+    let lastStCx = Number.NaN;
+    let lastStCz = Number.NaN;
+    let lastStSpan = Number.NaN;
+    const lagrangeGroup = new THREE.Group();
+    lagrangeGroup.visible = showGravityWellsRef.current;
+    scene.add(lagrangeGroup);
+    const lagrangeGeo = new THREE.OctahedronGeometry(1, 0);
+    const lagrangeSaddleMat = new THREE.MeshBasicMaterial({
+      color: 0xa78bfa,
+      transparent: true,
+      opacity: 0.9,
+    });
+    const lagrangeTrojanMat = new THREE.MeshBasicMaterial({
+      color: 0x4fb39a,
+      transparent: true,
+      opacity: 0.9,
+    });
+    const lagrangeUnstableTrojanMat = new THREE.MeshBasicMaterial({
+      color: 0xf5b841,
+      transparent: true,
+      opacity: 0.85,
+    });
+    const lagrangeMarkerPool: THREE.Mesh[] = [];
+    for (let i = 0; i < HIP_88323_LAGRANGE_PAIRS.length * 5; i++) {
+      const m = new THREE.Mesh(lagrangeGeo, lagrangeSaddleMat);
+      m.visible = false;
+      lagrangeGroup.add(m);
+      lagrangeMarkerPool.push(m);
+    }
+    const bodyMassMap = new Map<number, number>();
+    for (const b of bodies) {
+      bodyMassMap.set(b.bodyId, bodyMassKg(b));
+    }
+    // Barycentre #2 (B–C) combined mass for BC–BC 1 / BC–BC 2 Lagrange calculations
+    bodyMassMap.set(
+      2,
+      (bodyMassMap.get(3) ?? 0) + (bodyMassMap.get(4) ?? 0)
+    );
 
     const getOrCreatePilotHandle = (
       userId: string,
@@ -757,9 +955,9 @@ export function Cartographic3DView() {
         // Landable equator accent ring
         if (body.landable) {
           const landRingGeo = new THREE.RingGeometry(
-            meshRadius * 1.18,
-            meshRadius * 1.26,
-            24
+            meshRadius * 1.16,
+            meshRadius * 1.22,
+            96
           );
           landRingGeo.rotateX(-Math.PI / 2);
           const landRing = new THREE.Mesh(
@@ -1134,47 +1332,93 @@ export function Cartographic3DView() {
       });
     }
 
-    // Populate initial active construction depot beacons immediately on scene mount
+    // Populate initial active & complete orbital + planetary construction beacons on scene mount
     for (const handle of handles.values()) {
-      const bodyDepots = activeDepotsRef.current.filter(
-        (d) => d.bodyId === handle.body.bodyId
-      );
-      if (bodyDepots.length === 0) continue;
-      const orbitR = handle.hostExtent * (isTrue ? 1.42 : 1.3);
-      const beaconSize = isTrue
-        ? Math.max(0.16, handle.meshRadius * 0.13)
-        : Math.min(0.015, Math.max(0.0085, handle.meshRadius * 0.22));
-      const depotRingPts: THREE.Vector3[] = [];
-      for (let seg = 0; seg <= 40; seg++) {
-        const ang = (seg / 40) * Math.PI * 2;
-        depotRingPts.push(
-          new THREE.Vector3(Math.cos(ang) * orbitR, 0, Math.sin(ang) * orbitR)
+      const items = bodyConstructionsRef.current.get(handle.body.bodyId) ?? [];
+      if (items.length === 0) continue;
+
+      const orbitalItems = items.filter((c) => c.slotKind === "orbital");
+      const surfaceItems = items.filter((c) => c.slotKind === "surface");
+
+      if (orbitalItems.length > 0) {
+        const orbitR = handle.hostExtent * (isTrue ? 1.42 : 1.3);
+        const beaconSize = isTrue
+          ? Math.max(0.16, handle.meshRadius * 0.13)
+          : Math.min(0.015, Math.max(0.0085, handle.meshRadius * 0.22));
+        const hasActiveOrb = orbitalItems.some((c) => c.state === "active");
+        const ringPts: THREE.Vector3[] = [];
+        for (let seg = 0; seg <= 72; seg++) {
+          const ang = (seg / 72) * Math.PI * 2;
+          ringPts.push(
+            new THREE.Vector3(Math.cos(ang) * orbitR, 0, Math.sin(ang) * orbitR)
+          );
+        }
+        handle.depotGroup.add(
+          new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints(ringPts),
+            new THREE.LineBasicMaterial({
+              color: hasActiveOrb ? 0xd99b38 : 0x4fb39a,
+              transparent: true,
+              opacity: hasActiveOrb ? 0.68 : 0.45,
+            })
+          )
         );
+        orbitalItems.forEach((item, idx) => {
+          const ang = (idx / orbitalItems.length) * Math.PI * 2 + 2.3;
+          const isAct = item.state === "active";
+          const geo = isAct
+            ? new THREE.BoxGeometry(beaconSize, beaconSize, beaconSize)
+            : new THREE.OctahedronGeometry(beaconSize * 0.72, 0);
+          const mesh = new THREE.Mesh(
+            geo,
+            new THREE.MeshBasicMaterial({
+              color: isAct ? 0xf5b841 : 0x4fb39a,
+            })
+          );
+          if (isAct) {
+            mesh.rotation.set(Math.PI / 4, Math.PI / 4, 0);
+          }
+          mesh.position.set(
+            Math.cos(ang) * orbitR,
+            beaconSize * 0.45,
+            Math.sin(ang) * orbitR
+          );
+          handle.depotGroup.add(mesh);
+        });
       }
-      handle.depotGroup.add(
-        new THREE.Line(
-          new THREE.BufferGeometry().setFromPoints(depotRingPts),
-          new THREE.LineBasicMaterial({
-            color: 0xd99b38,
-            transparent: true,
-            opacity: 0.72,
-          })
-        )
-      );
-      bodyDepots.forEach((_, idx) => {
-        const ang = (idx / bodyDepots.length) * Math.PI * 2 + 2.3;
-        const depotBeacon = new THREE.Mesh(
-          new THREE.BoxGeometry(beaconSize, beaconSize, beaconSize),
-          new THREE.MeshBasicMaterial({ color: 0xf5b841 })
-        );
-        depotBeacon.rotation.set(Math.PI / 4, Math.PI / 4, 0);
-        depotBeacon.position.set(
-          Math.cos(ang) * orbitR,
-          beaconSize * 0.45,
-          Math.sin(ang) * orbitR
-        );
-        handle.depotGroup.add(depotBeacon);
-      });
+
+      if (surfaceItems.length > 0 && handle.body.bodyType === "Planet") {
+        const pinSize = isTrue
+          ? Math.max(0.12, handle.meshRadius * 0.11)
+          : Math.min(0.013, Math.max(0.007, handle.meshRadius * 0.19));
+        const lat = 0.58;
+        const cosLat = Math.cos(lat);
+        const sinLat = Math.sin(lat);
+        const surfR = handle.meshRadius + pinSize * 0.55;
+        const upVec = new THREE.Vector3(0, 1, 0);
+
+        surfaceItems.forEach((item, idx) => {
+          const lon = (idx / surfaceItems.length) * Math.PI * 2 + 0.85;
+          const dir = new THREE.Vector3(
+            Math.cos(lon) * cosLat,
+            sinLat,
+            Math.sin(lon) * cosLat
+          ).normalize();
+          const isAct = item.state === "active";
+          const geo = isAct
+            ? new THREE.ConeGeometry(pinSize * 0.55, pinSize * 1.4, 6)
+            : new THREE.CylinderGeometry(pinSize * 0.48, pinSize * 0.62, pinSize * 0.9, 6);
+          const mesh = new THREE.Mesh(
+            geo,
+            new THREE.MeshBasicMaterial({
+              color: isAct ? 0xf5b841 : 0x4fb39a,
+            })
+          );
+          mesh.position.copy(dir).multiplyScalar(surfR);
+          mesh.quaternion.setFromUnitVectors(upVec, dir);
+          handle.depotGroup.add(mesh);
+        });
+      }
     }
 
     // Raycasting for 3D click selection & double-click focus
@@ -1295,6 +1539,8 @@ export function Cartographic3DView() {
     // 60 FPS Animation & 4D Epoch Propagation Loop
     let rafId = 0;
     let lastTimeMs = performance.now();
+    let fpsFrames = 0;
+    let fpsWindowStartMs = lastTimeMs;
     const projVec = new THREE.Vector3();
     const camForward = new THREE.Vector3();
     const camRight = new THREE.Vector3();
@@ -1305,6 +1551,12 @@ export function Cartographic3DView() {
       rafId = requestAnimationFrame(animate);
       const dtSec = Math.min(0.1, (nowMs - lastTimeMs) / 1000);
       lastTimeMs = nowMs;
+      fpsFrames += 1;
+      if (nowMs - fpsWindowStartMs >= 1000) {
+        reportRenderFps((fpsFrames * 1000) / (nowMs - fpsWindowStartMs));
+        fpsFrames = 0;
+        fpsWindowStartMs = nowMs;
+      }
 
       const state = useAppStore.getState();
       state.advanceEpoch(dtSec);
@@ -1454,8 +1706,9 @@ export function Cartographic3DView() {
       starField.position.copy(controls.target);
       starField.scale.setScalar(Math.max(12, camDist * 2.1));
 
+      cameraCursorGroup.visible = !state.followingOwnShip;
       cameraCursorGroup.position.copy(controls.target);
-      cameraCursorGroup.scale.setScalar(Math.max(0.06, camDist * 0.02));
+      cameraCursorGroup.scale.setScalar(Math.max(0.025, camDist * 0.015));
       adaptiveGrid.mesh.visible = state.showGrid && state.gridOpacity > 0.005;
       if (adaptiveGrid.mesh.visible) {
         const anchorPos =
@@ -1488,6 +1741,123 @@ export function Cartographic3DView() {
           anchorPos.x - controls.target.x,
           anchorPos.z - controls.target.z
         );
+      }
+
+      // Update Warped Spacetime Potential Fabric & live f64 Lagrange Points (L1-L5)
+      const gravOn = showGravityWellsRef.current;
+      spacetimeGroup.visible = gravOn;
+      lagrangeGroup.visible = gravOn;
+      if (gravOn) {
+        const fabricSpan = isTrue
+          ? Math.max(20, Math.min(4_000_000, camDist * 2.5))
+          : Math.max(8, Math.min(130, camDist * 2.4));
+        const cx = controls.target.x;
+        const cz = controls.target.z;
+        const stDirty =
+          Math.abs(epoch - lastStEpoch) > 0.5 ||
+          Math.abs(cx - lastStCx) > fabricSpan * 0.002 ||
+          Math.abs(cz - lastStCz) > fabricSpan * 0.002 ||
+          Math.abs(fabricSpan - lastStSpan) > fabricSpan * 0.005;
+
+        if (stDirty) {
+          lastStEpoch = epoch;
+          lastStCx = cx;
+          lastStCz = cz;
+          lastStSpan = fabricSpan;
+
+          const maxWellDepth = fabricSpan * 0.125;
+          const baseY = -fabricSpan * 0.012;
+          const halfSpan = fabricSpan * 0.5;
+          const softBase = Math.max(
+            0.28,
+            (fabricSpan / SPACETIME_SEGMENTS) * 1.45
+          );
+
+          spacetimeSources.length = 0;
+          for (const [id, handle] of handles.entries()) {
+            if (handle.body.bodyType === "Barycentre") continue;
+            const pos = posMap.get(id);
+            if (!pos) continue;
+            if (
+              Math.abs(pos.x - cx) > halfSpan * 1.75 ||
+              Math.abs(pos.z - cz) > halfSpan * 1.75
+            ) {
+              continue;
+            }
+            const mKg = bodyMassMap.get(id) ?? 0;
+            const logM = mKg > 0 ? Math.log10(mKg) : 21.5;
+            const tMass = Math.max(0.08, Math.min(1, (logM - 20.5) / 10));
+            const isStar = handle.body.bodyType === "Star";
+            const weight =
+              (isStar ? 1.85 : 0.25 + tMass * tMass * 1.15) *
+              (fabricSpan * 0.065);
+            const softening = isStar
+              ? softBase * 1.5
+              : softBase * (0.75 + tMass * 0.5);
+            spacetimeSources.push({
+              x: pos.x,
+              z: pos.z,
+              weight,
+              softening,
+            });
+          }
+
+          const posAttr = spacetimeGeo.attributes
+            .position as THREE.BufferAttribute;
+          const colAttr = spacetimeGeo.attributes
+            .color as THREE.BufferAttribute;
+          const refPhi = fabricSpan * 0.095;
+          const step = fabricSpan / SPACETIME_SEGMENTS;
+          let idx = 0;
+          for (let iz = 0; iz <= SPACETIME_SEGMENTS; iz++) {
+            const wz = cz - halfSpan + iz * step;
+            for (let ix = 0; ix <= SPACETIME_SEGMENTS; ix++) {
+              const wx = cx - halfSpan + ix * step;
+              const { depth, dragNorm } = evaluateSpacetimeWell(
+                wx,
+                wz,
+                spacetimeSources,
+                maxWellDepth,
+                refPhi
+              );
+              posAttr.setXYZ(idx, wx, baseY + depth, wz);
+              const rgb = spacetimeDragColorRgb(dragNorm);
+              colAttr.setXYZ(idx, rgb.r, rgb.g, rgb.b);
+              idx += 1;
+            }
+          }
+          posAttr.needsUpdate = true;
+          colAttr.needsUpdate = true;
+        }
+
+        let poolIdx = 0;
+        const lMarkerScale = isTrue
+          ? Math.max(0.25, camDist * 0.008)
+          : Math.min(0.22, Math.max(0.02, camDist * 0.0065));
+        for (const pair of HIP_88323_LAGRANGE_PAIRS) {
+          const p1 = posMap.get(pair.primaryId);
+          const p2 = posMap.get(pair.secondaryId);
+          const m1 = bodyMassMap.get(pair.primaryId) ?? 0;
+          const m2 = bodyMassMap.get(pair.secondaryId) ?? 0;
+          if (!p1 || !p2 || m1 <= 0 || m2 <= 0) continue;
+          const pts = computeLagrangePoints3D(p1, p2, m1, m2);
+          for (const pt of pts) {
+            if (poolIdx >= lagrangeMarkerPool.length) break;
+            const marker = lagrangeMarkerPool[poolIdx++];
+            marker.visible = true;
+            marker.position.set(pt.pos.x, pt.pos.y, pt.pos.z);
+            marker.scale.setScalar(lMarkerScale);
+            marker.material =
+              pt.id === "L4" || pt.id === "L5"
+                ? pt.stable
+                  ? lagrangeTrojanMat
+                  : lagrangeUnstableTrojanMat
+                : lagrangeSaddleMat;
+          }
+        }
+        for (; poolIdx < lagrangeMarkerPool.length; poolIdx++) {
+          lagrangeMarkerPool[poolIdx].visible = false;
+        }
       }
 
       // Update selection reticle
@@ -1589,10 +1959,10 @@ export function Cartographic3DView() {
             }
           }
 
-          // Sleek view-mode-aware ship chevron scaling (stays ~0.9% of viewport height across 4D & 1:1)
+          // Sleek view-mode-aware ship chevron scaling (stays compact when zoomed in so halo never clips neighboring bodies)
           const shipScale = isTrue
-            ? Math.max(0.18, camDist * 0.0095)
-            : Math.min(0.42, Math.max(0.032, camDist * 0.0085));
+            ? Math.max(0.08, camDist * 0.0075)
+            : Math.min(0.32, Math.max(0.012, camDist * 0.0068));
           ph.chevron.visible = true;
           ph.chevron.position.set(px, py, pz);
           ph.chevron.scale.setScalar(shipScale);
@@ -1619,13 +1989,13 @@ export function Cartographic3DView() {
           ph.halo.position.set(px, py, pz);
           const haloMult =
             anchor.confidence === "exact"
-              ? 1.15
+              ? 1.06
               : anchor.confidence === "estimated"
-                ? 1.45 + 0.35 * pulse
-                : 2.2 + 0.65 * pulse;
+                ? 1.22 + 0.12 * pulse
+                : 1.38 + 0.16 * pulse;
           ph.halo.scale.setScalar(shipScale * haloMult);
           ph.haloMat.opacity =
-            anchor.confidence === "exact" ? 0.72 : 0.28 + 0.32 * pulse;
+            anchor.confidence === "exact" ? 0.65 : 0.28 + 0.25 * pulse;
 
           if (cStart && cEnd) {
             ph.corridorLine.visible = true;
@@ -1732,13 +2102,17 @@ export function Cartographic3DView() {
 
           const isSel = id === state.selectedBodyId;
           const isStar = handle.body.bodyType === "Star";
-          const bodyDepots = activeDepotsRef.current.filter(
-            (d) => d.bodyId === id
-          );
+          const bodySites = bodyConstructionsRef.current.get(id) ?? [];
+          const activeSitesCount = bodySites.filter(
+            (c) => c.state === "active"
+          ).length;
+          const builtSitesCount = bodySites.filter(
+            (c) => c.state === "built"
+          ).length;
           const bodyCarriers = hipCarriersRef.current.filter(
             (c) => c.parkedBodyId === id
           );
-          const hasActivity = bodyDepots.length > 0 || bodyCarriers.length > 0;
+          const hasActivity = bodySites.length > 0 || bodyCarriers.length > 0;
           const parentHandle = handles.get(handle.body.parentId);
           const isStarBarycentreChild =
             handle.body.bodyType === "Planet" &&
@@ -1773,11 +2147,13 @@ export function Cartographic3DView() {
           }
 
           const shortName = handle.body.name.replace("HIP 88323 ", "");
-          const depotSuffix =
-            bodyDepots.length > 0 ? ` · ⚒${bodyDepots.length}` : "";
+          const activeSuffix =
+            activeSitesCount > 0 ? ` · ⚒${activeSitesCount}` : "";
+          const builtSuffix =
+            builtSitesCount > 0 ? ` · ◆${builtSitesCount}` : "";
           const carrierSuffix =
             bodyCarriers.length > 0 ? ` · ⬦${bodyCarriers.length}` : "";
-          const nextLabel = `${shortName}${depotSuffix}${carrierSuffix}`;
+          const nextLabel = `${shortName}${activeSuffix}${builtSuffix}${carrierSuffix}`;
           if (el.textContent !== nextLabel) {
             el.textContent = nextLabel;
           }
@@ -1786,13 +2162,15 @@ export function Cartographic3DView() {
             ? 100
             : isStar
               ? 80
-              : bodyDepots.length > 0
+              : activeSitesCount > 0
                 ? 70
-                : bodyCarriers.length > 0
-                  ? 60
-                  : isMajor
-                    ? 40
-                    : 10;
+                : builtSitesCount > 0
+                  ? 65
+                  : bodyCarriers.length > 0
+                    ? 60
+                    : isMajor
+                      ? 40
+                      : 10;
 
           candidates.push({
             el,
@@ -1802,7 +2180,7 @@ export function Cartographic3DView() {
             priority,
             isSel,
             isStar,
-            depotsCount: bodyDepots.length,
+            depotsCount: activeSitesCount,
             carriersCount: bodyCarriers.length,
           });
         }
@@ -1881,6 +2259,13 @@ export function Cartographic3DView() {
       window.removeEventListener("blur", onWindowBlur);
       disposeObjectTree(scene);
       sphereGeo.dispose();
+      spacetimeGeo.dispose();
+      spacetimeFillMat.dispose();
+      spacetimeWireMat.dispose();
+      lagrangeGeo.dispose();
+      lagrangeSaddleMat.dispose();
+      lagrangeTrojanMat.dispose();
+      lagrangeUnstableTrojanMat.dispose();
       baryGeo.dispose();
       pilotConeGeo.dispose();
       pilotHaloGeo.dispose();
@@ -2073,6 +2458,19 @@ export function Cartographic3DView() {
               </button>
               <button
                 type="button"
+                aria-label="Toggle gravitational influence and Lagrange points"
+                onClick={() => setShowGravityWells((v) => !v)}
+                title="Warped Spacetime Gravity Wells & f64 Lagrange Points (L1–L5)"
+                className={`p-1.5 border-l border-[#242936] cursor-pointer ${
+                  showGravityWells
+                    ? "bg-[#8B5CF6]/20 text-[#A78BFA]"
+                    : "text-[#5A6275] hover:text-[#E6E8EE]"
+                }`}
+              >
+                <Magnet className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
                 aria-label="Toggle body labels"
                 onClick={() => setShowLabels(!showLabels)}
                 title="Body HUD Labels"
@@ -2134,11 +2532,63 @@ export function Cartographic3DView() {
             </div>
           </div>
 
-          {/* Bottom-Left Controls Hint & Scale Mode Telemetry */}
-          <div className="pointer-events-none hidden xl:block absolute bottom-3 left-3 px-2.5 py-1.5 bg-[#101218]/85 border border-[#242936] text-[10px] font-mono-tabular text-[#8B93A7] z-20">
-            {projectionMode === "compressed"
-              ? `COMPRESSED 4D · ${cameraMode.toUpperCase()} · WASD / Q-E FLY · DRAG ORBIT · SCROLL ZOOM · DBL-CLICK FOCUS`
-              : `1:1 FLOATING ORIGIN · ${cameraMode.toUpperCase()} · WASD / Q-E FLY · CLICK BODY TO RE-ANCHOR`}
+          {/* Bottom-Left BGS State Pill + Controls Hint (grouped so they never overlap) */}
+          <div className="absolute bottom-3 left-3 z-30 flex items-center gap-2 max-w-[calc(100%-22rem)]">
+            {snapshot?.systemBgs && (
+              <button
+                type="button"
+                onClick={() => setActiveView("factions")}
+                title="Open HIP 88323 Factions & Conflict Zone Coordinator"
+                className="shrink-0 flex items-center gap-2 px-2.5 py-1.5 bg-[#101218]/92 border border-[#242936] hover:border-[#3B9EFF] backdrop-blur-xs text-[10px] font-mono-tabular cursor-pointer transition-colors"
+              >
+                <Flag className="w-3 h-3 text-[#6CC6FF] shrink-0" />
+                <span className="text-[#8B93A7] uppercase">BGS:</span>
+                <span
+                  className={`px-1.5 py-0.25 text-[9px] uppercase border ${
+                    bgsSummary.controllingTone === "teal"
+                      ? "border-[#4FB39A]/50 bg-[#4FB39A]/15 text-[#4FB39A]"
+                      : bgsSummary.controllingTone === "amber"
+                        ? "border-[#D99B38]/50 bg-[#D99B38]/15 text-[#F5C97B]"
+                        : bgsSummary.controllingTone === "crimson"
+                          ? "border-[#D93848]/50 bg-[#D93848]/15 text-[#F04E5E]"
+                          : "border-[#3B9EFF]/45 bg-[#3B9EFF]/12 text-[#6CC6FF]"
+                  }`}
+                >
+                  {bgsSummary.controllingState}
+                </span>
+                {bgsSummary.activeConflictCount > 0 && (
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.25 text-[9px] uppercase border border-[#D93848]/60 bg-[#D93848]/20 text-[#FF8A95]">
+                    <Swords className="w-2.5 h-2.5" />
+                    <span>
+                      {bgsSummary.activeConflictCount} CONFLICT
+                      {bgsSummary.activeConflictCount > 1 ? "S" : ""}
+                    </span>
+                  </span>
+                )}
+              </button>
+            )}
+            {showGravityWells && (
+              <div className="shrink-0 flex items-center gap-2 px-2.5 py-1.5 bg-[#101218]/92 border border-[#A78BFA]/45 text-[10px] font-mono-tabular">
+                <span className="text-[#C4B5FD] uppercase">Spacetime</span>
+                <span className="inline-flex items-center gap-1 text-[#6CC6FF]">
+                  <span className="w-2 h-2 bg-[#3B9EFF]" />
+                  Fast
+                </span>
+                <span className="inline-flex items-center gap-1 text-[#F5C97B]">
+                  <span className="w-2 h-2 bg-[#D99B38]" />
+                  Drag
+                </span>
+                <span className="inline-flex items-center gap-1 text-[#F04E5E]">
+                  <span className="w-2 h-2 bg-[#F04E5E]" />
+                  Well
+                </span>
+              </div>
+            )}
+            <div className="pointer-events-none hidden xl:block px-2.5 py-1.5 bg-[#101218]/85 border border-[#242936] text-[10px] font-mono-tabular text-[#8B93A7] truncate">
+              {projectionMode === "compressed"
+                ? `COMPRESSED 4D · ${cameraMode.toUpperCase()} · WASD / Q-E FLY · DRAG ORBIT · SCROLL ZOOM · DBL-CLICK FOCUS`
+                : `1:1 FLOATING ORIGIN · ${cameraMode.toUpperCase()} · WASD / Q-E FLY · CLICK BODY TO RE-ANCHOR`}
+            </div>
           </div>
 
           {/* Bottom-Right Live Commander Flight Telemetry Pill */}

@@ -8,13 +8,38 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   clearScreen: false,
   build: {
+    chunkSizeWarningLimit: 600,
     rollupOptions: {
       output: {
-        manualChunks: {
-          three: ["three"],
-          react_vendor: ["react", "react-dom", "zustand"],
-          ui_icons: ["lucide-react"],
-          commodities_data: ["./data/ed_commodities.json"],
+        manualChunks(id) {
+          if (id.includes("node_modules/three/") || id.includes("node_modules\\three\\")) {
+            return "three";
+          }
+          if (
+            id.includes("node_modules/react/") ||
+            id.includes("node_modules/react-dom/") ||
+            id.includes("node_modules/scheduler/") ||
+            id.includes("node_modules/zustand/") ||
+            id.includes("node_modules\\react\\") ||
+            id.includes("node_modules\\react-dom\\") ||
+            id.includes("node_modules\\scheduler\\") ||
+            id.includes("node_modules\\zustand\\")
+          ) {
+            return "react_vendor";
+          }
+          if (id.includes("node_modules/lucide-react") || id.includes("node_modules\\lucide-react")) {
+            return "ui_icons";
+          }
+          if (id.includes("node_modules/@tauri-apps") || id.includes("node_modules\\@tauri-apps")) {
+            return "tauri_vendor";
+          }
+          if (id.includes("data/ed_commodities.json") || id.includes("data\\ed_commodities.json")) {
+            return "commodities_data";
+          }
+          if (id.includes("src/components/map3d/") || id.includes("src\\components\\map3d\\")) {
+            return "map3d";
+          }
+          return undefined;
         },
       },
     },

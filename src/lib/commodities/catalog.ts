@@ -105,12 +105,38 @@ export function classifyCommodity(
     id: 0,
     symbol: norm || "unknown",
     fdevSymbol: symbolOrToken,
-    name: fallbackName || symbolOrToken,
+    name: formatFallbackCommodityName(fallbackName || symbolOrToken),
     category: "Other",
     rare: false,
     producedBy: ["Market"],
     trailblazersUsed: false,
   };
+}
+
+function formatFallbackCommodityName(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .replace(/^\$/, "")
+    .replace(/;$/, "")
+    .replace(/_name$/i, "")
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ");
+  if (!cleaned) return raw;
+  // Preserve already mixed-case strings (e.g. "CMM Composite"); title-case all-lowercase tokens.
+  if (cleaned === cleaned.toLowerCase()) {
+    return cleaned.replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
+  }
+  return cleaned;
+}
+
+/** Returns the canonical capitalized ED display name for any commodity symbol or raw journal name. */
+export function formatCommodityDisplayName(
+  symbolOrToken: string,
+  fallbackName?: string
+): string {
+  const meta = classifyCommodity(symbolOrToken, fallbackName);
+  if (meta.id > 0) return meta.name;
+  return formatFallbackCommodityName(fallbackName || symbolOrToken);
 }
 
 export function getCategoryAccent(category: string): string {

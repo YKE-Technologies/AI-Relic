@@ -751,3 +751,103 @@ export async function getDockedStationMarket(): Promise<DockedStationMarket> {
   }
   return UNDOCKED_MARKET;
 }
+
+export interface EdScreenshotEntry {
+  path: string;
+  fileName: string;
+  modifiedEpochS: number;
+  sizeBytes: number;
+}
+
+export async function listRecentEdScreenshots(
+  limit = 12
+): Promise<EdScreenshotEntry[]> {
+  if (isTauriRuntime()) {
+    return invoke<EdScreenshotEntry[]>("list_recent_ed_screenshots", { limit });
+  }
+  return [];
+}
+
+export async function readEdScreenshotDataUrl(path: string): Promise<string> {
+  return invoke<string>("read_ed_screenshot_data_url", { path });
+}
+
+export interface PlanetCaptureRecord {
+  filePath: string;
+  fileName: string;
+  bodyId: number | null;
+  bodyName: string | null;
+  latitudeDeg: number | null;
+  longitudeDeg: number | null;
+  altitudeM: number | null;
+  headingDeg: number | null;
+  planetRadiusM: number | null;
+  capturedAt: string;
+}
+
+export async function getEdGraphicsFov(): Promise<number | null> {
+  if (isTauriRuntime()) {
+    return invoke<number | null>("get_ed_graphics_fov");
+  }
+  return null;
+}
+
+export async function listPlanetCaptures(
+  bodyId?: number | null,
+  limit = 32
+): Promise<PlanetCaptureRecord[]> {
+  if (isTauriRuntime()) {
+    return invoke<PlanetCaptureRecord[]>("list_planet_captures", {
+      bodyId: bodyId ?? null,
+      limit,
+    });
+  }
+  return [];
+}
+
+export async function deletePlanetCapture(filePath: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("delete_planet_capture", { filePath });
+  }
+}
+
+export async function deleteEdScreenshotFile(path: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("delete_ed_screenshot_file", { path });
+  }
+}
+
+export async function captureUiReviewSnapshot(
+  viewName: string,
+  telemetryJson?: string
+): Promise<string | null> {
+  if (isTauriRuntime()) {
+    return invoke<string>("capture_ui_review_snapshot", {
+      viewName,
+      telemetryJson: telemetryJson ?? null,
+    });
+  }
+  return null;
+}
+
+export async function sendWindowsToast(
+  title: string,
+  body: string
+): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("send_windows_toast", { title, body }).catch(() => {});
+  }
+}
+
+export async function subscribeScreenshotCaptured(
+  onCapture: (rec: PlanetCaptureRecord) => void
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  const unlisten = await listen<PlanetCaptureRecord>(
+    "screenshot://captured",
+    (ev) => {
+      if (ev.payload) onCapture(ev.payload);
+    }
+  );
+  return () => unlisten();
+}

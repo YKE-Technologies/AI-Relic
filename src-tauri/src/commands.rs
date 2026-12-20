@@ -1353,3 +1353,310 @@ pub async fn sync_live_presence(
         .map_err(|_| "Telemetry lock poisoned".to_string())?;
     Ok(rt.snapshot())
 }
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EdScreenshotEntry {
+    pub path: String,
+    pub file_name: String,
+    pub modified_epoch_s: i64,
+    pub size_bytes: u64,
+}
+
+fn default_ed_screenshots_dir() -> Option<std::path::PathBuf> {
+    let profile = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))?;
+    Some(
+        std::path::PathBuf::from(profile)
+            .join("Pictures")
+            .join("Frontier Developments")
+            .join("Elite Dangerous"),
+    )
+}
+
+#[tauri::command]
+pub fn list_recent_ed_screenshots(limit: Option<usize>) -> Result<Vec<EdScreenshotEntry>, String> {
+    let Some(dir) = default_ed_screenshots_dir() else {
+        return Ok(Vec::new());
+    };
+    if !dir.exists() {
+        return Ok(Vec::new());
+    }
+    let read_dir = std::fs::read_dir(&dir)
+        .map_err(|e| format!("Failed to read ED screenshots directory: {e}"))?;
+    let mut entries = Vec::new();
+    for item in read_dir.flatten() {
+        let path = item.path();
+        if !path.is_file() {
+            continue;
+        }
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default();
+        if !matches!(ext.as_str(), "bmp" | "png" | "jpg" | "jpeg" | "webp") {
+            continue;
+        }
+        let meta = match item.metadata() {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        let modified_epoch_s = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let file_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default()
+            .to_string();
+        entries.push(EdScreenshotEntry {
+            path: path.to_string_lossy().to_string(),
+            file_name,
+            modified_epoch_s,
+            size_bytes: meta.len(),
+        });
+    }
+    entries.sort_by(|a, b| b.modified_epoch_s.cmp(&a.modified_epoch_s));
+    entries.truncate(limit.unwrap_or(16).min(48));
+    Ok(entries)
+}
+
+#[tauri::command]
+pub fn read_ed_screenshot_data_url(path: String) -> Result<String, String> {
+    use base64::Engine as _;
+    let base_dir = default_ed_screenshots_dir()
+        .ok_or_else(|| "Unable to resolve Elite Dangerous screenshots folder".to_string())?;
+    let canon_base = std::fs::canonicalize(&base_dir)
+        .map_err(|e| format!("Screenshots folder unavailable: {e}"))?;
+    let canon_target = std::fs::canonicalize(&path)
+        .map_err(|e| format!("Screenshot file not found: {e}"))?;
+    if !canon_target.starts_with(&canon_base) {
+        return Err("Refused to read file outside Elite Dangerous screenshots folder".to_string());
+    }
+    let ext = canon_target
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    let mime = match ext.as_str() {
+        "bmp" => "image/bmp",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        _ => return Err("Unsupported image format".to_string()),
+    };
+    let bytes = std::fs::read(&canon_target)
+        .map_err(|e| format!("Failed to read screenshot: {e}"))?;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Ok(format!("data:{mime};base64,{encoded}"))
+}
+
+#[tauri::command]
+pub fn get_ed_graphics_fov() -> Option<f64> {
+    crate::journal::screenshots::read_ed_graphics_fov()
+}
+
+#[tauri::command]
+pub fn list_planet_captures(
+    state: State<'_, AppState>,
+    body_id: Option<i64>,
+    limit: Option<i64>,
+) -> Result<Vec<db::PlanetCaptureRecord>, String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    db::list_planet_captures(&conn, body_id, limit.unwrap_or(32).clamp(1, 100))
+}
+
+#[tauri::command]
+pub fn delete_planet_capture(
+    state: State<'_, AppState>,
+    file_path: String,
+) -> Result<(), String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    db::delete_planet_capture(&conn, &file_path)
+}
+
+#[tauri::command]
+pub fn delete_ed_screenshot_file(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<(), String> {
+    let base_dir = default_ed_screenshots_dir()
+        .ok_or_else(|| "Unable to resolve Elite Dangerous screenshots folder".to_string())?;
+    let canon_base = std::fs::canonicalize(&base_dir)
+        .map_err(|e| format!("Screenshots folder unavailable: {e}"))?;
+    let canon_target = std::fs::canonicalize(&path)
+        .map_err(|e| format!("Screenshot file not found: {e}"))?;
+    if !canon_target.starts_with(&canon_base) || !canon_target.is_file() {
+        return Err("Refused to delete file outside Elite Dangerous screenshots folder".to_string());
+    }
+    std::fs::remove_file(&canon_target)
+        .map_err(|e| format!("Failed to delete screenshot file: {e}"))?;
+    if let Ok(conn) = state.db.lock() {
+        let _ = db::delete_planet_capture(&conn, &path);
+        let _ = db::delete_planet_capture(&conn, &canon_target.to_string_lossy());
+    }
+    Ok(())
+}
+
+fn resolve_ui_captures_dir() -> std::path::PathBuf {
+    // Walk up from cwd or executable path to locate the project root (containing package.json)
+    let candidates = [
+        std::env::current_dir().ok(),
+        std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.to_path_buf())),
+    ];
+    for start in candidates.into_iter().flatten() {
+        let mut cur = Some(start.as_path());
+        while let Some(dir) = cur {
+            if dir.join("package.json").is_file() && dir.join("src-tauri").is_dir() {
+                return dir.join("ui-captures");
+            }
+            cur = dir.parent();
+        }
+    }
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        return std::path::PathBuf::from(appdata)
+            .join("YTEC")
+            .join("AI-Relic")
+            .join("ui-captures");
+    }
+    std::path::PathBuf::from("ui-captures")
+}
+
+#[tauri::command]
+pub fn capture_ui_review_snapshot(
+    app: AppHandle,
+    view_name: String,
+    telemetry_json: Option<String>,
+) -> Result<String, String> {
+    use tauri::Manager as _;
+    let win = app
+        .get_webview_window("main")
+        .ok_or_else(|| "Main window not found".to_string())?;
+    let pos = win
+        .outer_position()
+        .map_err(|e| format!("Failed to read window position: {e}"))?;
+    let size = win
+        .outer_size()
+        .map_err(|e| format!("Failed to read window size: {e}"))?;
+
+    let dir = resolve_ui_captures_dir();
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("Failed to create ui-captures folder: {e}"))?;
+
+    let clean_view: String = view_name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' })
+        .collect();
+    let stamp = chrono::Utc::now().format("%Y%m%d_%H%M%S");
+    let file_path = dir.join(format!("{clean_view}_{stamp}.png"));
+    let out_str = file_path.to_string_lossy().to_string();
+
+    if let Some(raw_json) = telemetry_json {
+        let meta_path = dir.join(format!("{clean_view}_{stamp}.json"));
+        let enriched = match serde_json::from_str::<serde_json::Value>(&raw_json) {
+            Ok(mut val) => {
+                if let Some(obj) = val.as_object_mut() {
+                    obj.insert(
+                        "nativeWindow".to_string(),
+                        serde_json::json!({
+                            "outerX": pos.x,
+                            "outerY": pos.y,
+                            "outerWidthPx": size.width,
+                            "outerHeightPx": size.height,
+                            "screenshotFile": file_path.file_name().and_then(|n| n.to_str()).unwrap_or("")
+                        }),
+                    );
+                }
+                serde_json::to_string_pretty(&val).unwrap_or(raw_json)
+            }
+            Err(_) => raw_json,
+        };
+        let _ = std::fs::write(&meta_path, enriched);
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let escaped = out_str.replace('\'', "''");
+        let ps_script = format!(
+            "Add-Type -AssemblyName System.Drawing; \
+             $bmp = New-Object System.Drawing.Bitmap({w}, {h}); \
+             $g = [System.Drawing.Graphics]::FromImage($bmp); \
+             $g.CopyFromScreen({x}, {y}, 0, 0, $bmp.Size); \
+             $bmp.Save('{path}', [System.Drawing.Imaging.ImageFormat]::Png); \
+             $g.Dispose(); $bmp.Dispose()",
+            w = size.width.max(1),
+            h = size.height.max(1),
+            x = pos.x,
+            y = pos.y,
+            path = escaped
+        );
+        let status = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &ps_script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .map_err(|e| format!("Failed to capture window snapshot: {e}"))?;
+        if !status.success() {
+            return Err("PowerShell screen capture exited with non-zero status".to_string());
+        }
+    }
+
+    Ok(out_str)
+}
+
+#[tauri::command]
+pub fn send_windows_toast(title: String, body: String) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+        let xml_escape = |s: &str| -> String {
+            s.replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+                .replace('"', "&quot;")
+                .replace('\'', "&apos;")
+        };
+        let safe_title = xml_escape(&title).replace('\'', "''");
+        let safe_body = xml_escape(&body).replace('\'', "''");
+
+        let ps_script = format!(
+            "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; \
+             [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null; \
+             $xml = New-Object Windows.Data.Xml.Dom.XmlDocument; \
+             $xml.LoadXml('<toast><visual><binding template=\"ToastGeneric\"><text>AI-Relic · {t}</text><text>{b}</text></binding></visual></toast>'); \
+             $toast = New-Object Windows.UI.Notifications.ToastNotification $xml; \
+             $notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}}\\WindowsPowerShell\\v1.0\\powershell.exe'); \
+             $notifier.Show($toast);",
+            t = safe_title,
+            b = safe_body
+        );
+
+        let _ = std::process::Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                &ps_script,
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn();
+    }
+    Ok(())
+}

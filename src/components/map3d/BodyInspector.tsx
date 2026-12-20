@@ -217,11 +217,21 @@ export function BodyInspector() {
         </div>
 
         {/* Status tags */}
-        <div className="flex flex-wrap gap-1.5 pt-1">
+        <div className="flex flex-wrap items-center gap-1.5 pt-1">
           {selectedBody.landable && (
-            <span className="px-1.5 py-0.5 text-[9px] font-mono-tabular uppercase bg-[#4FB39A]/15 text-[#4FB39A] border border-[#4FB39A]/40">
-              Landable
-            </span>
+            <>
+              <span className="px-1.5 py-0.5 text-[9px] font-mono-tabular uppercase bg-[#4FB39A]/15 text-[#4FB39A] border border-[#4FB39A]/40">
+                Landable
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveView("planetary")}
+                title="Open 3D Globe / 2D Coordinate Surface Map for this body"
+                className="px-1.5 py-0.5 text-[9px] font-mono-tabular uppercase bg-[#3B9EFF]/12 text-[#6CC6FF] border border-[#3B9EFF]/45 hover:bg-[#3B9EFF]/25 cursor-pointer"
+              >
+                Surface Map →
+              </button>
+            </>
           )}
           {selectedBody.rings.length > 0 && (
             <span className="px-1.5 py-0.5 text-[9px] font-mono-tabular uppercase bg-[#3B9EFF]/15 text-[#6CC6FF] border border-[#3B9EFF]/40">

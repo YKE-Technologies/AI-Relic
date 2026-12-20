@@ -62,23 +62,27 @@ export function ColonySlidersPanel({
   onToggleCollapse,
 }: Props) {
   return (
-    <section className="bg-[#101218] border border-[#242936]">
+    <section className="relic-panel">
       <button
         type="button"
         onClick={onToggleCollapse}
-        className="w-full px-4 py-2.5 flex items-center justify-between border-b border-[#242936] hover:bg-[#161922]/60 transition-colors cursor-pointer"
+        className="w-full px-4 py-3 flex items-center justify-between border-b border-[#262D3D] hover:bg-[#181D28]/60 transition-colors cursor-pointer"
       >
-        <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.16em] text-[#EDF2FA]">
+        <div className="flex items-center gap-2 text-xs font-display font-semibold tracking-wide text-[#EEF1F7]">
           {collapsed ? (
-            <ChevronRight className="w-3.5 h-3.5 text-[#8B93A7]" />
+            <ChevronRight className="w-3.5 h-3.5 text-[#9AA3B8]" />
           ) : (
-            <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7]" />
+            <ChevronDown className="w-3.5 h-3.5 text-[#9AA3B8]" />
           )}
           <Sliders className="w-3.5 h-3.5 text-[#3B9EFF]" />
           <span>Trailblazers 6-Stat Colony Sliders</span>
         </div>
         <span className="text-[10px] font-mono-tabular text-[#8B93A7]">
-          Built: {statSplit.builtCount} · Planned / Active: {statSplit.plannedCount}
+          Built: {statSplit.builtCount}
+          {statSplit.retroactiveBuiltCount > 0
+            ? ` (${statSplit.retroactiveBuiltCount} observed/retroactive)`
+            : ""}{" "}
+          · Planned / Active: {statSplit.plannedCount}
         </span>
       </button>
 
@@ -116,13 +120,13 @@ export function ColonySlidersPanel({
               return (
                 <div
                   key={row.key}
-                  className="bg-[#090A0D] border border-[#242936] p-3 space-y-2"
+                  className="relic-inset p-3.5 space-y-2"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs text-[#EDF2FA] font-semibold">
+                    <span className="text-xs font-display font-semibold text-[#EEF1F7]">
                       {row.label}
                     </span>
-                    <span className={`text-sm font-semibold ${totalTone}`}>
+                    <span className={`text-base font-mono-tabular font-semibold ${totalTone}`}>
                       {formatSigned(total)}
                     </span>
                   </div>

@@ -151,12 +151,16 @@ export function createAdaptiveGridMesh(): {
 
 export function getPlanetColorHex(body: SystemBody): number {
   const sub = (body.subType ?? "").toLowerCase();
-  if (sub.includes("water")) return 0x3f8bd4;
-  if (sub.includes("gas giant")) return 0x8a95ad;
-  if (sub.includes("metal-rich")) return 0xb48466;
-  if (sub.includes("icy")) return 0x9bc4de;
-  if (sub.includes("high metal")) return 0x828da0;
-  return 0x737c8c;
+  if (sub.includes("water")) return 0x2e86de;
+  if (sub.includes("earth")) return 0x3fa97e;
+  if (sub.includes("ammonia")) return 0xc49a45;
+  if (sub.includes("gas giant")) return 0x5d76b8;
+  if (sub.includes("metal-rich")) return 0xc97d56;
+  if (sub.includes("high metal")) return 0xb8936a;
+  if (sub.includes("rocky ice")) return 0x7fa9b8;
+  if (sub.includes("icy")) return 0x9ed8f5;
+  if (sub.includes("rocky")) return 0x9c8168;
+  return 0x7b8494;
 }
 
 export function disposeObjectTree(root: THREE.Object3D): void {

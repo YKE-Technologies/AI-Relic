@@ -7,6 +7,7 @@ import {
   Swords,
   TrendingUp,
 } from "lucide-react";
+import { formatGalacticDayKey } from "../../lib/orbital/galacticTime";
 import type { SystemBgsSnapshot } from "../../lib/types";
 import {
   analyzeFactions,
@@ -355,8 +356,9 @@ export function MinorFactionsPanel({
                 <div className="text-[10px] font-mono-tabular uppercase tracking-[0.15em] text-[#8B93A7] flex items-center gap-1.5">
                   <TrendingUp className="w-3.5 h-3.5 text-[#3B9EFF]" />
                   <span>
-                    Influence % Trend ({history[0].dayKey} to{" "}
-                    {history[history.length - 1].dayKey})
+                    Influence % Trend ({formatGalacticDayKey(history[0].dayKey)}{" "}
+                    to{" "}
+                    {formatGalacticDayKey(history[history.length - 1].dayKey)})
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-3 text-[9px] font-mono-tabular">
@@ -433,7 +435,7 @@ export function MinorFactionsPanel({
                         fontSize="9"
                         fontFamily="monospace"
                       >
-                        {history[idx].dayKey}
+                        {formatGalacticDayKey(history[idx].dayKey)}
                       </text>
                     );
                   })}
@@ -471,7 +473,7 @@ export function MinorFactionsPanel({
                             r={s.isControlling ? "3" : "2.3"}
                             fill={color}
                           >
-                            <title>{`${s.factionName} (${p.dayKey}): ${p.influencePct.toFixed(1)}%`}</title>
+                            <title>{`${s.factionName} (${formatGalacticDayKey(p.dayKey)}): ${p.influencePct.toFixed(1)}%`}</title>
                           </circle>
                         );
                       })}
@@ -485,7 +487,8 @@ export function MinorFactionsPanel({
               <div className="bg-[#090A0D] border border-[#242936] px-3 py-2 text-[10px] font-mono-tabular text-[#8B93A7] flex items-center gap-2">
                 <TrendingUp className="w-3.5 h-3.5 text-[#5A6275] shrink-0" />
                 <span>
-                  1 daily BGS tick recorded ({history[0].dayKey}). Multi-day
+                  1 daily BGS tick recorded (
+                  {formatGalacticDayKey(history[0].dayKey)}). Multi-day
                   Influence trend lines appear automatically once 2+ UTC days of
                   HIP 88323 jumps or logins are captured.
                 </span>
