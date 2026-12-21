@@ -413,7 +413,7 @@ export async function getAiCoreStatus(): Promise<AiCoreStatus> {
     pinnedBinarySha256:
       "623d1f00c4531e2bf5f23a54131297eb614f3c832444cf978b983caaf69c5f40",
     pinnedModelSha256:
-      "fe8365a93b9eb1d488ca4c8e2345473196930344b1ca05f56f33b346d71fad29",
+      "5e8d147a625fc003ab3ae89f7088477bdaa71d6e98d621920590452ee45af695",
   };
 }
 
@@ -1171,6 +1171,106 @@ export async function subscribeScreenshotCaptured(
   return () => unlisten();
 }
 
+export async function listTouristBeacons(
+  limit = 2000
+): Promise<import("./types").TouristBeacon[]> {
+  if (isTauriRuntime()) {
+    return invoke<import("./types").TouristBeacon[]>("list_tourist_beacons", {
+      limit,
+    });
+  }
+  return [];
+}
+
+export async function listCodexEntries(
+  limit = 2000
+): Promise<import("./types").CodexEntry[]> {
+  if (isTauriRuntime()) {
+    return invoke<import("./types").CodexEntry[]>("list_codex_entries", {
+      limit,
+    });
+  }
+  return [];
+}
+
+export async function searchLoreCrossRef(
+  query: string,
+  perSourceLimit = 80
+): Promise<import("./types").CrossRefSearchResult> {
+  if (isTauriRuntime()) {
+    return invoke<import("./types").CrossRefSearchResult>(
+      "search_lore_crossref",
+      {
+        query,
+        perSourceLimit,
+      }
+    );
+  }
+  return {
+    query,
+    codexCount: 0,
+    galnetCount: 0,
+    beaconCount: 0,
+    fieldLogCount: 0,
+    cgCount: 0,
+    registryCount: 0,
+    resolvedAlias: null,
+    hits: [],
+  };
+}
+
+export async function listFieldLogs(): Promise<
+  import("./types").FieldLogEntry[]
+> {
+  if (isTauriRuntime()) {
+    return invoke<import("./types").FieldLogEntry[]>("list_field_logs");
+  }
+  return [];
+}
+
+export async function listYtecTerritory(): Promise<
+  import("./types").YtecTerritorySystem[]
+> {
+  if (isTauriRuntime()) {
+    return invoke<import("./types").YtecTerritorySystem[]>(
+      "list_ytec_territory"
+    );
+  }
+  return [];
+}
+
+export async function syncYtecTerritory(): Promise<
+  import("./types").YtecTerritorySystem[]
+> {
+  if (isTauriRuntime()) {
+    return invoke<import("./types").YtecTerritorySystem[]>(
+      "sync_ytec_territory"
+    );
+  }
+  return [];
+}
+
+export async function listTimelineEvents(): Promise<
+  import("./types").TimelineEvent[]
+> {
+  if (isTauriRuntime()) {
+    return invoke<import("./types").TimelineEvent[]>("list_timeline_events");
+  }
+  return [];
+}
+
+export async function getLoreSourceRecord(
+  sourceRef: string
+): Promise<import("./types").CrossRefHit | null> {
+  if (isTauriRuntime()) {
+    return invoke<import("./types").CrossRefHit | null>(
+      "get_lore_source_record",
+      { sourceRef }
+    );
+  }
+  return null;
+}
+
 // Dev-Only Localhost MCP Server & 3-Way Relic Forum
 export async function getDevMcpStatus(): Promise<import("./types").DevMcpStatus> {
   if (import.meta.env.DEV && isTauriRuntime()) {
@@ -1242,4 +1342,29 @@ export async function subscribeDevForumMessages(
     }
   );
   return () => unlisten();
+}
+
+// Dev-Only Page-Scoped Quick Notes (ui-captures/DEV_NOTES.md)
+export async function appendDevNote(
+  page: string,
+  context: string,
+  text: string
+): Promise<string> {
+  if (import.meta.env.DEV && isTauriRuntime()) {
+    return invoke<string>("append_dev_note", { page, context, text });
+  }
+  return "";
+}
+
+export async function readDevNotes(): Promise<string> {
+  if (import.meta.env.DEV && isTauriRuntime()) {
+    return invoke<string>("read_dev_notes");
+  }
+  return "";
+}
+
+export async function clearDevNotes(): Promise<void> {
+  if (import.meta.env.DEV && isTauriRuntime()) {
+    await invoke("clear_dev_notes");
+  }
 }

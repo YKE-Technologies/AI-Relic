@@ -50,6 +50,33 @@ fn prune_bounded_tables(conn: &Connection) {
          )",
         [],
     );
+    let _ = conn.execute(
+        "DELETE FROM mining_yield_events
+         WHERE id NOT IN (
+           SELECT id FROM mining_yield_events
+           ORDER BY timestamp DESC, id DESC
+           LIMIT 5000
+         )",
+        [],
+    );
+    let _ = conn.execute(
+        "DELETE FROM pilot_finance_events
+         WHERE id NOT IN (
+           SELECT id FROM pilot_finance_events
+           ORDER BY timestamp DESC, id DESC
+           LIMIT 5000
+         )",
+        [],
+    );
+    let _ = conn.execute(
+        "DELETE FROM system_bgs_snapshots
+         WHERE id NOT IN (
+           SELECT id FROM system_bgs_snapshots
+           ORDER BY captured_at DESC, id DESC
+           LIMIT 1000
+         )",
+        [],
+    );
     let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA optimize;");
 }
 
@@ -354,6 +381,91 @@ pub fn initialize_schema_and_seed(conn: &Connection) -> Result<(), String> {
             galnet_date TEXT NOT NULL,
             body TEXT NOT NULL,
             fetched_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS tourist_beacons (
+            beacon_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            system_name TEXT NOT NULL,
+            distance_ls TEXT NOT NULL DEFAULT '',
+            beacon_set TEXT NOT NULL DEFAULT '',
+            body TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS codex_entries (
+            entry_id TEXT PRIMARY KEY,
+            category TEXT NOT NULL,
+            subcategory TEXT NOT NULL DEFAULT '',
+            canonical_ref TEXT NOT NULL DEFAULT '',
+            title TEXT NOT NULL,
+            year_galactic INTEGER,
+            body TEXT NOT NULL,
+            sort_order INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS lore_registry (
+            entry_id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL,
+            canonical_ref TEXT NOT NULL DEFAULT '',
+            title TEXT NOT NULL,
+            year_galactic INTEGER,
+            body TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS timeline_events (
+            event_id TEXT PRIMARY KEY,
+            year_start INTEGER NOT NULL,
+            month_num INTEGER NOT NULL DEFAULT 0,
+            day_num INTEGER NOT NULL DEFAULT 0,
+            date_label TEXT NOT NULL,
+            era TEXT NOT NULL,
+            significance TEXT NOT NULL,
+            title TEXT NOT NULL,
+            summary TEXT NOT NULL,
+            entities_json TEXT NOT NULL DEFAULT '{}',
+            sources_json TEXT NOT NULL DEFAULT '[]'
+        );
+
+        CREATE TABLE IF NOT EXISTS field_logs (
+            log_id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL,
+            series_id TEXT NOT NULL,
+            series_title TEXT NOT NULL,
+            part_num INTEGER NOT NULL DEFAULT 1,
+            system_name TEXT NOT NULL DEFAULT '',
+            date_label TEXT NOT NULL DEFAULT '',
+            title TEXT NOT NULL,
+            body TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS community_goals (
+            cg_id TEXT PRIMARY KEY,
+            year_galactic INTEGER NOT NULL DEFAULT 0,
+            date_label TEXT NOT NULL DEFAULT '',
+            title TEXT NOT NULL,
+            system_name TEXT NOT NULL DEFAULT '',
+            outcome TEXT NOT NULL DEFAULT '',
+            body TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS entity_aliases (
+            alias TEXT PRIMARY KEY,
+            canonical TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS ytec_systems (
+            system_address INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            x REAL NOT NULL DEFAULT 0.0,
+            y REAL NOT NULL DEFAULT 0.0,
+            z REAL NOT NULL DEFAULT 0.0,
+            population INTEGER NOT NULL DEFAULT 0,
+            controlling_faction TEXT NOT NULL DEFAULT '',
+            ytec_controlling INTEGER NOT NULL DEFAULT 0,
+            ytec_influence REAL NOT NULL DEFAULT 0.0,
+            active_state TEXT NOT NULL DEFAULT 'None',
+            conflict_state TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL DEFAULT ''
         );
 
         CREATE TABLE IF NOT EXISTS pilot_finance_events (
@@ -2119,18 +2231,49 @@ pub fn upsert_galnet_article(
     Ok(!exists)
 }
 
+fn parse_galnet_sort_key(date_str: &str) -> (i32, u8, u8) {
+    let mut parts = date_str.trim().split_whitespace();
+    let day = parts
+        .next()
+        .and_then(|s| s.parse::<u8>().ok())
+        .unwrap_or(0);
+    let mon = match parts
+        .next()
+        .unwrap_or("")
+        .to_ascii_uppercase()
+        .as_str()
+    {
+        "JAN" => 1,
+        "FEB" => 2,
+        "MAR" => 3,
+        "APR" => 4,
+        "MAY" => 5,
+        "JUN" => 6,
+        "JUL" => 7,
+        "AUG" => 8,
+        "SEP" => 9,
+        "OCT" => 10,
+        "NOV" => 11,
+        "DEC" => 12,
+        _ => 0,
+    };
+    let year = parts
+        .next()
+        .and_then(|s| s.parse::<i32>().ok())
+        .unwrap_or(0);
+    (year, mon, day)
+}
+
 pub fn load_galnet_articles(conn: &Connection, limit: usize) -> Result<Vec<GalnetArticle>, String> {
-    let cap = limit.clamp(1, 2000) as i64;
+    let cap = limit.clamp(1, 10_000);
     let mut stmt = conn
         .prepare(
             "SELECT uid, title, galnet_date, body, fetched_at
-             FROM galnet_articles
-             ORDER BY galnet_date DESC, uid DESC
-             LIMIT ?1",
+             FROM galnet_articles",
         )
         .map_err(|e| format!("query galnet_articles: {e}"))?;
     let rows = stmt
-        .query_map(params![cap], |r| {
+        .query_map([], |r| {
             Ok(GalnetArticle {
                 uid: r.get(0)?,
                 title: r.get(1)?,
@@ -2144,6 +2287,12 @@ pub fn load_galnet_articles(conn: &Connection, limit: usize) -> Result<Vec<Galne
     for r in rows {
         out.push(r.map_err(|e| format!("row galnet_articles: {e}"))?);
     }
+    out.sort_by(|a, b| {
+        parse_galnet_sort_key(&b.galnet_date)
+            .cmp(&parse_galnet_sort_key(&a.galnet_date))
+            .then_with(|| b.uid.cmp(&a.uid))
+    });
+    out.truncate(cap);
     Ok(out)
 }
 
@@ -2152,6 +2301,528 @@ pub fn count_galnet_articles(conn: &Connection) -> usize {
         r.get::<_, i64>(0)
     })
     .unwrap_or(0) as usize
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TouristBeacon {
+    pub beacon_id: String,
+    pub name: String,
+    pub system_name: String,
+    pub distance_ls: String,
+    pub beacon_set: String,
+    pub body: String,
+}
+
+pub fn load_tourist_beacons(conn: &Connection, limit: usize) -> Result<Vec<TouristBeacon>, String> {
+    let cap = limit.clamp(1, 5000) as i64;
+    let mut stmt = conn
+        .prepare(
+            "SELECT beacon_id, name, system_name, distance_ls, beacon_set, body
+             FROM tourist_beacons
+             ORDER BY beacon_id ASC
+             LIMIT ?1",
+        )
+        .map_err(|e| format!("query tourist_beacons: {e}"))?;
+    let rows = stmt
+        .query_map(params![cap], |r| {
+            Ok(TouristBeacon {
+                beacon_id: r.get(0)?,
+                name: r.get(1)?,
+                system_name: r.get(2)?,
+                distance_ls: r.get(3)?,
+                beacon_set: r.get(4)?,
+                body: r.get(5)?,
+            })
+        })
+        .map_err(|e| format!("map tourist_beacons: {e}"))?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r.map_err(|e| format!("row tourist_beacons: {e}"))?);
+    }
+    Ok(out)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodexEntry {
+    pub entry_id: String,
+    pub category: String,
+    pub subcategory: String,
+    pub canonical_ref: String,
+    pub title: String,
+    pub year_galactic: Option<i32>,
+    pub body: String,
+}
+
+pub fn load_codex_entries(conn: &Connection, limit: usize) -> Result<Vec<CodexEntry>, String> {
+    let _ = ensure_column(conn, "codex_entries", "subcategory", "TEXT NOT NULL DEFAULT ''");
+    let _ = ensure_column(conn, "codex_entries", "sort_order", "INTEGER NOT NULL DEFAULT 0");
+    let cap = limit.clamp(1, 5000) as i64;
+    let mut stmt = conn
+        .prepare(
+            "SELECT entry_id, category, subcategory, canonical_ref, title, year_galactic, body
+             FROM codex_entries
+             ORDER BY sort_order ASC, category ASC, subcategory ASC, title COLLATE NOCASE ASC
+             LIMIT ?1",
+        )
+        .map_err(|e| format!("query codex_entries: {e}"))?;
+    let rows = stmt
+        .query_map(params![cap], |r| {
+            Ok(CodexEntry {
+                entry_id: r.get(0)?,
+                category: r.get(1)?,
+                subcategory: r.get(2)?,
+                canonical_ref: r.get(3)?,
+                title: r.get(4)?,
+                year_galactic: r.get(5)?,
+                body: r.get(6)?,
+            })
+        })
+        .map_err(|e| format!("map codex_entries: {e}"))?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r.map_err(|e| format!("row codex_entries: {e}"))?);
+    }
+    Ok(out)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CrossRefHit {
+    pub id: String,
+    pub source: String, // "codex" | "galnet" | "beacon" | "registry"
+    pub title: String,
+    pub subtitle: String,
+    pub date_or_meta: String,
+    pub body: String,
+    pub title_match: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CrossRefSearchResult {
+    pub query: String,
+    pub codex_count: usize,
+    pub galnet_count: usize,
+    pub beacon_count: usize,
+    pub field_log_count: usize,
+    pub cg_count: usize,
+    pub registry_count: usize,
+    pub resolved_alias: Option<String>,
+    pub hits: Vec<CrossRefHit>,
+}
+
+pub fn search_lore_crossref(
+    conn: &Connection,
+    query: &str,
+    per_source_limit: usize,
+) -> Result<CrossRefSearchResult, String> {
+    let raw_q = query.trim();
+    let q_low = raw_q.to_lowercase();
+    let cap = per_source_limit.clamp(5, 250) as i64;
+
+    // Resolve alias if present (e.g. "salvation" -> "Caleb Wycherley")
+    let resolved_alias: Option<String> = if !q_low.is_empty() {
+        conn.query_row(
+            "SELECT canonical FROM entity_aliases WHERE alias = ?1",
+            params![&q_low],
+            |r| r.get::<_, String>(0),
+        )
+        .ok()
+    } else {
+        None
+    };
+
+    let has_fts: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='lore_fts')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(false);
+
+    let mut hits: Vec<CrossRefHit> = Vec::new();
+    let mut codex_count = 0usize;
+    let mut galnet_count = 0usize;
+    let mut beacon_count = 0usize;
+    let mut field_log_count = 0usize;
+    let mut cg_count = 0usize;
+    let mut registry_count = 0usize;
+
+    if has_fts && !q_low.is_empty() {
+        // Safe FTS5 phrase match (+ OR alias phrase if resolved)
+        let esc = |s: &str| format!("\"{}\"", s.replace('"', ""));
+        let match_expr = match &resolved_alias {
+            Some(al) if !al.eq_ignore_ascii_case(raw_q) => format!("{} OR {}", esc(raw_q), esc(al)),
+            _ => esc(raw_q),
+        };
+        let total_cap = (cap * 6).min(450);
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT ref_id, source, title, subtitle, date_or_meta, body
+             FROM lore_fts
+             WHERE lore_fts MATCH ?1
+             ORDER BY bm25(lore_fts, 4.0, 2.0, 1.0, 1.0)
+             LIMIT ?2",
+        ) {
+            if let Ok(rows) = stmt.query_map(params![&match_expr, total_cap], |r| {
+                let id: String = r.get(0)?;
+                let source: String = r.get(1)?;
+                let title: String = r.get(2)?;
+                let subtitle: String = r.get(3)?;
+                let date_or_meta: String = r.get(4)?;
+                let body: String = r.get(5)?;
+                let tm = title.to_lowercase().contains(&q_low);
+                Ok(CrossRefHit {
+                    id,
+                    source,
+                    title,
+                    subtitle,
+                    date_or_meta,
+                    body,
+                    title_match: tm,
+                })
+            }) {
+                for h in rows.flatten() {
+                    match h.source.as_str() {
+                        "codex" => codex_count += 1,
+                        "galnet" => galnet_count += 1,
+                        "beacon" => beacon_count += 1,
+                        "field_log" => field_log_count += 1,
+                        "cg" => cg_count += 1,
+                        "registry" => registry_count += 1,
+                        _ => {}
+                    }
+                    hits.push(h);
+                }
+            }
+        }
+        return Ok(CrossRefSearchResult {
+            query: raw_q.to_string(),
+            codex_count,
+            galnet_count,
+            beacon_count,
+            field_log_count,
+            cg_count,
+            registry_count,
+            resolved_alias,
+            hits,
+        });
+    }
+
+    // Fallback (empty query or no FTS): return recent/top sample across modalities
+    let like = format!("%{q_low}%");
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT entry_id, category, subcategory, title, body
+         FROM codex_entries
+         WHERE ?1 = '' OR LOWER(title) LIKE ?2 OR LOWER(body) LIKE ?2
+         ORDER BY sort_order ASC LIMIT ?3",
+    ) {
+        if let Ok(rows) = stmt.query_map(params![&q_low, &like, cap], |r| {
+            let id: String = r.get(0)?;
+            let cat: String = r.get(1)?;
+            let sub: String = r.get(2)?;
+            let title: String = r.get(3)?;
+            let body: String = r.get(4)?;
+            Ok(CrossRefHit {
+                id: format!("codex:{id}"),
+                source: "codex".to_string(),
+                title,
+                subtitle: if sub.is_empty() { cat.clone() } else { format!("{cat} // {sub}") },
+                date_or_meta: cat,
+                body,
+                title_match: false,
+            })
+        }) {
+            for r in rows.flatten() {
+                codex_count += 1;
+                hits.push(r);
+            }
+        }
+    }
+
+    Ok(CrossRefSearchResult {
+        query: raw_q.to_string(),
+        codex_count,
+        galnet_count,
+        beacon_count,
+        field_log_count,
+        cg_count,
+        registry_count,
+        resolved_alias,
+        hits,
+    })
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FieldLogEntry {
+    pub log_id: String,
+    pub kind: String,
+    pub series_id: String,
+    pub series_title: String,
+    pub part_num: i32,
+    pub system_name: String,
+    pub date_label: String,
+    pub title: String,
+    pub body: String,
+}
+
+pub fn load_field_logs(conn: &Connection) -> Result<Vec<FieldLogEntry>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT log_id, kind, series_id, series_title, part_num, system_name, date_label, title, body
+             FROM field_logs
+             ORDER BY kind ASC, series_title COLLATE NOCASE ASC, part_num ASC",
+        )
+        .map_err(|e| format!("query field_logs: {e}"))?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(FieldLogEntry {
+                log_id: r.get(0)?,
+                kind: r.get(1)?,
+                series_id: r.get(2)?,
+                series_title: r.get(3)?,
+                part_num: r.get(4)?,
+                system_name: r.get(5)?,
+                date_label: r.get(6)?,
+                title: r.get(7)?,
+                body: r.get(8)?,
+            })
+        })
+        .map_err(|e| format!("map field_logs: {e}"))?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r.map_err(|e| format!("row field_logs: {e}"))?);
+    }
+    Ok(out)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YtecTerritorySystem {
+    pub system_address: i64,
+    pub name: String,
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub population: i64,
+    pub controlling_faction: String,
+    pub ytec_controlling: bool,
+    pub ytec_influence: f64,
+    pub active_state: String,
+    pub conflict_state: String,
+    pub updated_at: String,
+}
+
+pub fn load_ytec_territory(conn: &Connection) -> Result<Vec<YtecTerritorySystem>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT system_address, name, x, y, z, population, controlling_faction, ytec_controlling, ytec_influence, active_state, conflict_state, updated_at
+             FROM ytec_systems
+             ORDER BY ytec_controlling DESC, ytec_influence DESC, population DESC",
+        )
+        .map_err(|e| format!("query ytec_systems: {e}"))?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(YtecTerritorySystem {
+                system_address: r.get(0)?,
+                name: r.get(1)?,
+                x: r.get(2)?,
+                y: r.get(3)?,
+                z: r.get(4)?,
+                population: r.get(5)?,
+                controlling_faction: r.get(6)?,
+                ytec_controlling: r.get::<_, i64>(7)? != 0,
+                ytec_influence: r.get(8)?,
+                active_state: r.get(9)?,
+                conflict_state: r.get(10)?,
+                updated_at: r.get(11)?,
+            })
+        })
+        .map_err(|e| format!("map ytec_systems: {e}"))?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r.map_err(|e| format!("row ytec_systems: {e}"))?);
+    }
+    Ok(out)
+}
+
+pub fn replace_ytec_territory(
+    conn: &Connection,
+    systems: &[YtecTerritorySystem],
+) -> Result<usize, String> {
+    conn.execute("DELETE FROM ytec_systems", [])
+        .map_err(|e| format!("clear ytec_systems: {e}"))?;
+    let mut stmt = conn
+        .prepare(
+            "INSERT OR REPLACE INTO ytec_systems
+             (system_address, name, x, y, z, population, controlling_faction, ytec_controlling, ytec_influence, active_state, conflict_state, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+        )
+        .map_err(|e| format!("prepare ytec_systems: {e}"))?;
+    for s in systems {
+        stmt.execute(params![
+            s.system_address,
+            &s.name,
+            s.x,
+            s.y,
+            s.z,
+            s.population,
+            &s.controlling_faction,
+            if s.ytec_controlling { 1i64 } else { 0i64 },
+            s.ytec_influence,
+            &s.active_state,
+            &s.conflict_state,
+            &s.updated_at,
+        ])
+        .map_err(|e| format!("insert ytec_system: {e}"))?;
+    }
+    Ok(systems.len())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineEntities {
+    pub persons: Vec<String>,
+    pub orgs: Vec<String>,
+    pub systems: Vec<String>,
+    pub artifacts: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineEvent {
+    pub event_id: String,
+    pub year_start: i32,
+    pub month_num: i32,
+    pub day_num: i32,
+    pub date_label: String,
+    pub era: String,
+    pub significance: String,
+    pub title: String,
+    pub summary: String,
+    pub entities: TimelineEntities,
+    pub sources: Vec<String>,
+}
+
+pub fn load_timeline_events(conn: &Connection) -> Result<Vec<TimelineEvent>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT event_id, year_start, month_num, day_num, date_label, era, significance, title, summary, entities_json, sources_json
+             FROM timeline_events
+             ORDER BY year_start ASC, month_num ASC, day_num ASC, event_id ASC",
+        )
+        .map_err(|e| format!("query timeline_events: {e}"))?;
+    let rows = stmt
+        .query_map([], |r| {
+            let ej: String = r.get(9)?;
+            let sj: String = r.get(10)?;
+            let entities: TimelineEntities = serde_json::from_str(&ej).unwrap_or(TimelineEntities {
+                persons: Vec::new(),
+                orgs: Vec::new(),
+                systems: Vec::new(),
+                artifacts: Vec::new(),
+            });
+            let sources: Vec<String> = serde_json::from_str(&sj).unwrap_or_default();
+            Ok(TimelineEvent {
+                event_id: r.get(0)?,
+                year_start: r.get(1)?,
+                month_num: r.get(2)?,
+                day_num: r.get(3)?,
+                date_label: r.get(4)?,
+                era: r.get(5)?,
+                significance: r.get(6)?,
+                title: r.get(7)?,
+                summary: r.get(8)?,
+                entities,
+                sources,
+            })
+        })
+        .map_err(|e| format!("map timeline_events: {e}"))?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r.map_err(|e| format!("row timeline_events: {e}"))?);
+    }
+    Ok(out)
+}
+
+pub fn load_lore_source_by_ref(conn: &Connection, source_ref: &str) -> Result<Option<CrossRefHit>, String> {
+    let Some((kind, raw_id)) = source_ref.split_once(':') else {
+        return Ok(None);
+    };
+    match kind {
+        "codex" => {
+            let res = conn.query_row(
+                "SELECT entry_id, category, subcategory, title, body FROM codex_entries WHERE entry_id = ?1",
+                params![raw_id],
+                |r| {
+                    let id: String = r.get(0)?;
+                    let cat: String = r.get(1)?;
+                    let sub: String = r.get(2)?;
+                    let title: String = r.get(3)?;
+                    let body: String = r.get(4)?;
+                    Ok(CrossRefHit {
+                        id: format!("codex:{id}"),
+                        source: "codex".to_string(),
+                        title,
+                        subtitle: if sub.is_empty() { cat.clone() } else { format!("{cat} // {sub}") },
+                        date_or_meta: cat,
+                        body,
+                        title_match: true,
+                    })
+                },
+            );
+            Ok(res.ok())
+        }
+        "beacon" => {
+            let res = conn.query_row(
+                "SELECT beacon_id, name, system_name, distance_ls, beacon_set, body FROM tourist_beacons WHERE beacon_id = ?1",
+                params![raw_id],
+                |r| {
+                    let bid: String = r.get(0)?;
+                    let name: String = r.get(1)?;
+                    let sys: String = r.get(2)?;
+                    let dist: String = r.get(3)?;
+                    let bset: String = r.get(4)?;
+                    let body: String = r.get(5)?;
+                    Ok(CrossRefHit {
+                        id: format!("beacon:{bid}"),
+                        source: "beacon".to_string(),
+                        title: format!("#{bid} · {name}"),
+                        subtitle: if dist.is_empty() { sys.clone() } else { format!("{sys} ({dist})") },
+                        date_or_meta: if bset.is_empty() { "Tourist Beacon".to_string() } else { bset },
+                        body,
+                        title_match: true,
+                    })
+                },
+            );
+            Ok(res.ok())
+        }
+        "galnet" => {
+            let res = conn.query_row(
+                "SELECT uid, title, galnet_date, body FROM galnet_articles WHERE uid = ?1",
+                params![raw_id],
+                |r| {
+                    let uid: String = r.get(0)?;
+                    let title: String = r.get(1)?;
+                    let gdate: String = r.get(2)?;
+                    let body: String = r.get(3)?;
+                    Ok(CrossRefHit {
+                        id: format!("galnet:{uid}"),
+                        source: "galnet".to_string(),
+                        title,
+                        subtitle: format!("GalNet Dispatch // {gdate}"),
+                        date_or_meta: gdate,
+                        body,
+                        title_match: true,
+                    })
+                },
+            );
+            Ok(res.ok())
+        }
+        _ => Ok(None),
+    }
 }
 
 pub fn record_finance_event(

@@ -23,10 +23,48 @@ pub struct AppState {
     pub dev_mcp: ai_core::dev_mcp::DevMcpMutex,
 }
 
+fn boot_log_path() -> std::path::PathBuf {
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        return std::path::PathBuf::from(appdata)
+            .join("YTEC")
+            .join("AI-Relic")
+            .join("boot.log");
+    }
+    std::path::PathBuf::from("boot.log")
+}
+
+fn reset_boot_log() {
+    let p = boot_log_path();
+    if let Some(parent) = p.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let header = format!(
+        "=== AI-Relic Boot Log ({}) ===\n",
+        chrono::Utc::now().to_rfc3339()
+    );
+    let _ = std::fs::write(&p, header);
+}
+
+pub fn log_boot_stage(t0: std::time::Instant, stage: &str) {
+    use std::io::Write;
+    let ms = t0.elapsed().as_millis();
+    let line = format!("[+{ms:>5} ms] {stage}\n");
+    #[cfg(debug_assertions)]
+    eprint!("[BOOT] {line}");
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(boot_log_path())
+    {
+        let _ = f.write_all(line.as_bytes());
+    }
+}
+
 /// Spawns a non-blocking worker thread to SHA-256 verify and start the local `llama-server`
 /// sidecar ONLY when the active account has explicitly opted in and artifacts exist on disk.
+/// Releases `AppState::ai_core` before hashing the 2.6 GB GGUF so the UI never freezes on boot.
 pub fn spawn_ai_core_autostart(app: tauri::AppHandle) {
-    {
+    let (compute_mode, bin_sha, mod_sha) = {
         let state = app.state::<AppState>();
         let Ok(mut ai) = state.ai_core.lock() else {
             return;
@@ -37,11 +75,40 @@ pub fn spawn_ai_core_autostart(app: tauri::AppHandle) {
         ai.starting = true;
         let st = ai.status();
         let _ = app.emit("ai-core://status", &st);
-    }
+        (
+            ai.compute_mode.clone(),
+            ai.pinned_binary_sha256.clone(),
+            ai.pinned_model_sha256.clone(),
+        )
+    };
+    let t_ai = std::time::Instant::now();
     std::thread::spawn(move || {
+        log_boot_stage(t_ai, "ai_core: hashing 2.6GB GGUF & spawning sidecar (unlocked)");
+        let spawned = ai_core::verify_and_spawn_sidecar_unlocked(&compute_mode, &bin_sha, &mod_sha);
         let state = app.state::<AppState>();
         let status = match state.ai_core.lock() {
-            Ok(mut ai) => ai.try_autostart_if_ready(),
+            Ok(mut ai) => {
+                match spawned {
+                    Ok((child, port, token)) => {
+                        ai.stop_sidecar();
+                        ai.child = Some(child);
+                        ai.port = Some(port);
+                        ai.bearer_token = Some(token);
+                        ai.binary_verified = true;
+                        ai.model_verified = true;
+                        ai.running_compute_mode = Some(compute_mode);
+                        ai.manually_stopped = false;
+                        ai.last_error = None;
+                        log_boot_stage(t_ai, &format!("ai_core: sidecar online on 127.0.0.1:{port}"));
+                    }
+                    Err(err) => {
+                        log_boot_stage(t_ai, &format!("ai_core: autostart failed ({err})"));
+                        ai.last_error = Some(err);
+                    }
+                }
+                ai.starting = false;
+                ai.status()
+            }
             Err(_) => return,
         };
         let _ = app.emit("ai-core://status", &status);
@@ -52,9 +119,13 @@ pub fn spawn_ai_core_autostart(app: tauri::AppHandle) {
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
+            let t0 = std::time::Instant::now();
+            reset_boot_log();
+            log_boot_stage(t0, "setup: start");
             let fallback_dir = app.path().app_data_dir().ok();
             let conn = db::open_and_initialize(fallback_dir)
                 .map_err(|e| format!("Failed to initialize SQLite database: {e}"))?;
+            log_boot_stage(t0, "setup: sqlite opened & pruned");
 
             // AI Core respects per-account persisted opt-in flag; strictly OFF by default for new accounts
             let pilot = db::load_pilot_state(&conn).unwrap_or_default();
@@ -82,11 +153,13 @@ pub fn run() {
 
             if should_autostart {
                 spawn_ai_core_autostart(app.handle().clone());
+                log_boot_stage(t0, "setup: ai_core autostart spawned (non-blocking)");
             }
 
             // Start read-only local ED journal & F10 screenshot watchers on background threads
             journal::start_watcher(app.handle().clone());
             journal::screenshots::start_screenshot_watcher(app.handle().clone());
+            log_boot_stage(t0, "setup: journal & screenshot watchers spawned (ready)");
 
             // Clean Ctrl+C terminal shutdown handler (works in both dev and release CLI launches)
             let ctrlc_handle = app.handle().clone();
@@ -175,11 +248,22 @@ pub fn run() {
             commands::get_finance_snapshot,
             commands::save_squadron_bank_state,
             commands::get_multi_discipline_stats,
+            commands::list_tourist_beacons,
+            commands::list_codex_entries,
+            commands::search_lore_crossref,
+            commands::list_timeline_events,
+            commands::get_lore_source_record,
+            commands::list_field_logs,
+            commands::list_ytec_territory,
+            commands::sync_ytec_territory,
             commands::get_dev_mcp_status,
             commands::set_dev_mcp_enabled,
             commands::list_dev_forum_messages,
             commands::post_dev_forum_message,
             commands::clear_dev_forum_messages,
+            commands::append_dev_note,
+            commands::read_dev_notes,
+            commands::clear_dev_notes,
         ])
         .build(tauri::generate_context!())
         .expect("error while building AI-Relic Tauri application")

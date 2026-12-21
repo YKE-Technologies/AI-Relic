@@ -361,6 +361,25 @@ async fn handle_http_connection(
                             },
                             "required": ["text"]
                         }
+                    },
+                    {
+                        "name": "navigate_view",
+                        "description": "Switch the live AI-Relic dev window to a specific workspace view (dashboard, map3d, orrery2d, planetary, construction, mining, carriers, economy, factions, archive, commodities, comms, roster, profile, relic, settings).",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "view": { "type": "string", "description": "Target view ID." }
+                            },
+                            "required": ["view"]
+                        }
+                    },
+                    {
+                        "name": "capture_view",
+                        "description": "Trigger a clean UI screenshot + Layout X-Ray JSON capture of the current AI-Relic dev window into ui-captures/.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {}
+                        }
                     }
                 ]
             }
@@ -491,6 +510,18 @@ async fn handle_tool_call(app: &AppHandle, id: Value, tool_name: &str, args: &Va
                 }
                 Err(e) => mcp_text_err(id, &e),
             }
+        }
+        "navigate_view" => {
+            let view = args.get("view").and_then(|v| v.as_str()).unwrap_or("").trim();
+            if view.is_empty() {
+                return mcp_text_err(id, "view is required");
+            }
+            let _ = app.emit("dev-mcp-navigate", json!({ "view": view }));
+            mcp_text_ok(id, &json!({ "navigated": view }).to_string())
+        }
+        "capture_view" => {
+            let _ = app.emit("dev-mcp-capture", json!({ "includeXray": true }));
+            mcp_text_ok(id, &json!({ "captureRequested": true }).to_string())
         }
         _ => mcp_text_err(id, &format!("Unknown tool: {tool_name}")),
     }

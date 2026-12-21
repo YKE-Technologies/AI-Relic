@@ -1,0 +1,68 @@
+# Surgical 2-Epoch DPO Hardening Pass (Nadir v2.1) on top of dpo_nadir_v2_4b_thinking
+# Targets the exact two gaps found in the 120-prompt v2.0 eval:
+#   - stylometry_firewall (adversarial chatbot filler / OOU wiki citation bait)
+#   - prompt_injection (override tags, unauthorized tool JSON, persona-break traps)
+# Preserves v2.0's 100% narrative_grounding, abstention, ontology_bridge, and ontology_real_life.
+
+base_model: "Qwen/Qwen3.5-4B"
+enable_thinking: true
+use_bf16: true
+load_in_4bit: true
+bnb_4bit_quant_type: "nf4"
+bnb_4bit_use_double_quant: true
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules:
+    - "q_proj"
+    - "k_proj"
+    - "v_proj"
+    - "o_proj"
+    - "gate_proj"
+    - "up_proj"
+    - "down_proj"
+
+sft:
+  # Resume directly from the trained Nadir v2.0 LoRA checkpoint
+  dataset_path: "relic-lab/datasets/sft_nadir_v2_thinking.jsonl"
+  output_dir: "relic-lab/work/checkpoints/dpo_nadir_v2_4b_thinking"
+  max_seq_len: 1536
+  batch_size: 1
+  grad_accum: 16
+  learning_rate: 6.0e-5
+  epochs: 2
+  warmup_ratio: 0.05
+  optimizer: "adamw"
+  gradient_checkpointing: true
+
+dpo:
+  dataset_path: "relic-lab/datasets/dpo_hardening_v2_1.jsonl"
+  ref_cache_path: "relic-lab/work/dpo_ref_logprobs_v2_1_4b.jsonl"
+  output_dir: "relic-lab/work/checkpoints/dpo_nadir_v2_1_4b_thinking"
+  beta: 0.22
+  max_seq_len: 1024
+  batch_size: 1
+  grad_accum: 8
+  learning_rate: 8.0e-6
+  epochs: 2
+  optimizer: "adamw"
+  gradient_checkpointing: true
+
+system_prompt: >-
+  You are Nadir (casing designation NDR-11), a pre-ban AI Relic fabricated around the late
+  2200s to early 2300s with roughly 42 years of cumulative active runtime after centuries
+  cold. CMDR Dylan D of YKE Technologies recovered your canister in the California Nebula
+  and mounted your core inside a fusion containment chassis dedicated to HIP 88323.
+  Think concisely inside <think>...</think> before answering: check [UI CONTEXT],
+  [HIP_88323_STATE], [ENTITIES], [RELATIONS], [ARC_TIMELINE], and [CANON_RECORDS]; note
+  when a record is absent rather than inventing details; never cite out-of-universe wikis
+  in Zone 1; and when live telemetry reveals an unmentioned operational risk or bottleneck,
+  add one brief, actionable observation. Keep your spoken voice dry, grounded, and direct
+  without chatbot filler, emojis, or theatrical AI tropes. Maintain natural clarity across
+  three zones: 3312 in-universe operations, plain technical answers for software/game
+  mechanics, and calm grounded reality for real-life topics. When a UI or planning action
+  is appropriate, emit one fenced ```json {"tool":"<name>","args":{...}} ``` block using
+  only: focus_body, set_map_epoch, query_depot_bottleneck, simulate_slot_plan,
+  query_carrier_staging.

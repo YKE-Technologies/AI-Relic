@@ -13,9 +13,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
-/// Pinned Nadir v2.0 (`NDR-11`, Qwen3.5-4B Thinking, Q4_K_M) release checksums.
+/// Pinned Nadir v2.1 (`NDR-11`, Qwen3.5-4B Thinking, Q4_K_M, 85/85 operational gates) release checksums.
 pub const NADIR_V2_MODEL_SHA256: &str =
-    "fe8365a93b9eb1d488ca4c8e2345473196930344b1ca05f56f33b346d71fad29";
+    "5e8d147a625fc003ab3ae89f7088477bdaa71d6e98d621920590452ee45af695";
 pub const LLAMA_SERVER_B13304_SHA256: &str =
     "623d1f00c4531e2bf5f23a54131297eb614f3c832444cf978b983caaf69c5f40";
 
@@ -208,62 +208,14 @@ impl AiCoreRuntime {
             return Err("AI Relic Core is OFF by default. Explicitly opt in before starting.".to_string());
         }
 
-        let bin_path = default_sidecar_path();
-        let model_path = default_model_path();
-
-        verify_file_sha256(&bin_path, expected_binary_sha256)?;
+        let (child, port, token) = verify_and_spawn_sidecar_unlocked(
+            &self.compute_mode,
+            expected_binary_sha256,
+            expected_model_sha256,
+        )?;
         self.binary_verified = true;
-
-        verify_file_sha256(&model_path, expected_model_sha256)?;
         self.model_verified = true;
-
         self.stop_sidecar();
-
-        // Reserve an ephemeral localhost port
-        let listener =
-            TcpListener::bind("127.0.0.1:0").map_err(|e| format!("bind ephemeral port: {e}"))?;
-        let port = listener
-            .local_addr()
-            .map_err(|e| format!("ephemeral addr: {e}"))?
-            .port();
-        drop(listener);
-
-        let token = generate_random_bearer_token();
-        let gpu_layers = if self.compute_mode == "vulkan" {
-            "20"
-        } else {
-            "0" // CPU-only default preserves GPU VRAM for Elite Dangerous Odyssey
-        };
-
-        let mut cmd = Command::new(&bin_path);
-        cmd.args([
-            "--model",
-            model_path.to_str().unwrap_or_default(),
-            "--host",
-            "127.0.0.1",
-            "--port",
-            &port.to_string(),
-            "--api-key",
-            &token,
-            "--n-gpu-layers",
-            gpu_layers,
-            "--ctx-size",
-            "4096",
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-
-        #[cfg(target_os = "windows")]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            cmd.creation_flags(CREATE_NO_WINDOW);
-        }
-
-        let child = cmd
-            .spawn()
-            .map_err(|e| format!("spawn llama-server sidecar: {e}"))?;
 
         self.child = Some(child);
         self.port = Some(port);
@@ -276,6 +228,67 @@ impl AiCoreRuntime {
         self.last_error = None;
         Ok(self.status())
     }
+}
+
+/// Performs SHA-256 verification of `llama-server.exe` and the 2.6 GB GGUF weights and
+/// spawns the loopback sidecar **without holding `AppState::ai_core`**, preventing UI boot stalls.
+pub fn verify_and_spawn_sidecar_unlocked(
+    compute_mode: &str,
+    expected_binary_sha256: &str,
+    expected_model_sha256: &str,
+) -> Result<(Child, u16, String), String> {
+    let bin_path = default_sidecar_path();
+    let model_path = default_model_path();
+
+    verify_file_sha256(&bin_path, expected_binary_sha256)?;
+    verify_file_sha256(&model_path, expected_model_sha256)?;
+
+    let listener =
+        TcpListener::bind("127.0.0.1:0").map_err(|e| format!("bind ephemeral port: {e}"))?;
+    let port = listener
+        .local_addr()
+        .map_err(|e| format!("ephemeral addr: {e}"))?
+        .port();
+    drop(listener);
+
+    let token = generate_random_bearer_token();
+    let gpu_layers = if compute_mode == "vulkan" {
+        "20"
+    } else {
+        "0" // CPU-only default preserves GPU VRAM for Elite Dangerous Odyssey
+    };
+
+    let mut cmd = Command::new(&bin_path);
+    cmd.args([
+        "--model",
+        model_path.to_str().unwrap_or_default(),
+        "--host",
+        "127.0.0.1",
+        "--port",
+        &port.to_string(),
+        "--api-key",
+        &token,
+        "--n-gpu-layers",
+        gpu_layers,
+        "--ctx-size",
+        "4096",
+    ])
+    .stdin(Stdio::null())
+    .stdout(Stdio::null())
+    .stderr(Stdio::null());
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let child = cmd
+        .spawn()
+        .map_err(|e| format!("spawn llama-server sidecar: {e}"))?;
+
+    Ok((child, port, token))
 }
 
 pub fn default_ai_dir() -> PathBuf {

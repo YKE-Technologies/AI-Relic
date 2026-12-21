@@ -12,7 +12,9 @@ import { applyUiPaletteToDocument, loadAccountUiPrefs } from "./lib/uiPrefs";
 import { TitleBar } from "./components/shell/TitleBar";
 import { NavRail } from "./components/shell/NavRail";
 import { ToastViewport } from "./components/shell/ToastViewport";
+import { NativeChromeOverride } from "./components/shell/NativeChromeOverride";
 import { Cartographic3DView } from "./components/map3d/Cartographic3DView";
+import { DashboardPage } from "./components/dashboard/DashboardPage";
 import { useAppStore } from "./store/appStore";
 import { useToastStore } from "./store/toastStore";
 
@@ -59,6 +61,21 @@ const EconomyPage = lazy(() =>
 const GalnetPage = lazy(() =>
   import("./components/status/GalnetPage").then((m) => ({
     default: m.GalnetPage,
+  }))
+);
+const TouristBeaconsPage = lazy(() =>
+  import("./components/status/TouristBeaconsPage").then((m) => ({
+    default: m.TouristBeaconsPage,
+  }))
+);
+const CodexPage = lazy(() =>
+  import("./components/status/CodexPage").then((m) => ({
+    default: m.CodexPage,
+  }))
+);
+const LoreArchivePage = lazy(() =>
+  import("./components/status/LoreArchivePage").then((m) => ({
+    default: m.LoreArchivePage,
   }))
 );
 const CommsPage = lazy(() =>
@@ -240,6 +257,7 @@ export function App() {
     <div className="h-screen w-screen flex flex-col bg-[#090A0D] text-[#E6E8EE] overflow-hidden border border-[#242936]">
       <TitleBar />
       <ToastViewport />
+      <NativeChromeOverride />
       {import.meta.env.DEV && DevFloatingWidget && (
         <Suspense fallback={null}>
           <DevFloatingWidget />
@@ -257,8 +275,9 @@ export function App() {
           )}
 
           {/* Active Subsystem View */}
+          {activeView === "dashboard" && <DashboardPage />}
           {activeView === "map3d" && <Cartographic3DView />}
-          {activeView !== "map3d" && (
+          {activeView !== "map3d" && activeView !== "dashboard" && (
             <Suspense fallback={<ViewFallback />}>
               {activeView === "orrery2d" && <Orrery2DView />}
               {activeView === "planetary" && <PlanetaryMapView />}
@@ -269,6 +288,9 @@ export function App() {
               {activeView === "factions" && <FactionsPage />}
               {activeView === "economy" && <EconomyPage />}
               {activeView === "galnet" && <GalnetPage />}
+              {activeView === "beacons" && <TouristBeaconsPage />}
+              {activeView === "codex" && <CodexPage />}
+              {activeView === "archive" && <LoreArchivePage />}
               {activeView === "relic" && aiCoreEnabled && <RelicChatPage />}
               {activeView === "comms" && <CommsPage />}
               {activeView === "roster" && <ProfileRosterPage mode="roster" />}

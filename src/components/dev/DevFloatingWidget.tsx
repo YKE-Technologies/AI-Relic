@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import {
   Bell,
   Camera,
@@ -8,10 +9,18 @@ import {
   LayoutGrid,
   Pencil,
   RotateCw,
+  StickyNote,
+  Trash2,
   Wrench,
   X,
 } from "lucide-react";
-import { captureUiReviewSnapshot, isTauriRuntime } from "../../lib/ipc";
+import {
+  appendDevNote,
+  captureUiReviewSnapshot,
+  clearDevNotes,
+  isTauriRuntime,
+  readDevNotes,
+} from "../../lib/ipc";
 import {
   isLayoutXrayEnabled,
   measureVisibleLayoutBoxes,
@@ -51,6 +60,12 @@ export function DevFloatingWidget() {
   const [annotatorOpen, setAnnotatorOpen] = useState(false);
   const [annotatorStem, setAnnotatorStem] = useState<string | null>(null);
   const [xrayOn, setXrayOn] = useState(() => isLayoutXrayEnabled());
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [noteDraft, setNoteDraft] = useState("");
+  const [noteSaving, setNoteSaving] = useState(false);
+  const [notesPreviewOpen, setNotesPreviewOpen] = useState(false);
+  const [savedNotesText, setSavedNotesText] = useState("");
+  const noteInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Draggable floating position (bottom-right offset by default, safely above footer)
   const [pos, setPos] = useState<{ x: number; y: number }>(() => {
@@ -70,6 +85,50 @@ export function DevFloatingWidget() {
   useEffect(() => {
     return subscribeLayoutXray(() => setXrayOn(isLayoutXrayEnabled()));
   }, []);
+
+  // Dev MCP Server remote navigation & visual capture hooks (dev-only)
+  useEffect(() => {
+    if (!import.meta.env.DEV || !inTauri) return;
+    let unNav: (() => void) | null = null;
+    let unCap: (() => void) | null = null;
+    void listen<{ view: string }>("dev-mcp-navigate", (ev) => {
+      const target = ev.payload?.view?.trim();
+      if (!target) return;
+      const store = useAppStore.getState();
+      if (target === "settings") {
+        store.setSettingsOpen(true);
+      } else {
+        store.setSettingsOpen(false);
+        store.setActiveView(target as import("../../lib/types").NavSection);
+      }
+    }).then((fn) => {
+      unNav = fn;
+    });
+    void listen<{ includeXray?: boolean }>("dev-mcp-capture", async () => {
+      const store = useAppStore.getState();
+      setExpanded(false);
+      setNoteOpen(false);
+      setCapturingHide(true);
+      await new Promise((r) => window.setTimeout(r, 120));
+      try {
+        const ctx = {
+          ...getAppContextSnapshot(),
+          layoutXray: measureVisibleLayoutBoxes(),
+        };
+        await captureUiReviewSnapshot(store.activeView, JSON.stringify(ctx));
+      } catch {
+        // ignore
+      } finally {
+        setCapturingHide(false);
+      }
+    }).then((fn) => {
+      unCap = fn;
+    });
+    return () => {
+      if (unNav) unNav();
+      if (unCap) unCap();
+    };
+  }, [inTauri]);
 
   const handleUiSnapshot = async (openAnnotatorAfter = false): Promise<string | null> => {
     if (!inTauri || snapBusy) return null;
@@ -107,6 +166,42 @@ export function DevFloatingWidget() {
     }
   };
 
+  const openNoteComposer = () => {
+    setExpanded(false);
+    setNoteOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        window.setTimeout(() => noteInputRef.current?.focus(), 20);
+        void readDevNotes().then(setSavedNotesText).catch(() => {});
+      }
+      return next;
+    });
+  };
+
+  const handleSaveNote = async () => {
+    const clean = noteDraft.trim();
+    if (!clean || noteSaving) return;
+    setNoteSaving(true);
+    try {
+      const ctx = getAppContextSnapshot();
+      const ctxLine = `Layer: ${ctx.navigation.activeLayer.toUpperCase()} · Scale: ${Math.round(ctx.viewport.uiScale * 100)}% · Viewport: ${ctx.viewport.innerWidth}×${ctx.viewport.innerHeight}${ctx.navigation.selectedBodyName ? ` · Body: ${ctx.navigation.selectedBodyName}` : ""}`;
+      await appendDevNote(activeView, ctxLine, clean);
+      setNoteDraft("");
+      const updated = await readDevNotes();
+      setSavedNotesText(updated);
+      useToastStore.getState().pushSimpleToast({
+        title: "Dev Note Saved",
+        detail: `Logged for "${activeView}" in ui-captures/DEV_NOTES.md`,
+        severity: "success",
+        durationMs: 2600,
+      });
+    } catch {
+      // ignore
+    } finally {
+      setNoteSaving(false);
+    }
+  };
+
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
       if ((ev.ctrlKey || ev.metaKey) && ev.shiftKey && ev.key.toLowerCase() === "s") {
@@ -115,6 +210,9 @@ export function DevFloatingWidget() {
       } else if ((ev.ctrlKey || ev.metaKey) && ev.shiftKey && ev.key.toLowerCase() === "x") {
         ev.preventDefault();
         toggleLayoutXray();
+      } else if ((ev.ctrlKey || ev.metaKey) && ev.shiftKey && ev.key.toLowerCase() === "n") {
+        ev.preventDefault();
+        openNoteComposer();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -156,6 +254,80 @@ export function DevFloatingWidget() {
           style={{ left: pos.x, top: pos.y }}
           className="fixed z-[72] select-none font-mono-tabular"
         >
+          {noteOpen && (
+            <div className="mb-1.5 w-80 bg-[#101218]/98 border border-[#F5C97B]/60 shadow-2xl p-3 space-y-2 text-[11px]">
+              <div className="flex items-center justify-between gap-2 text-[10px] uppercase tracking-[0.14em]">
+                <span className="text-[#F5C97B] inline-flex items-center gap-1.5">
+                  <StickyNote className="w-3.5 h-3.5" />
+                  <span>Note · {activeView}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setNoteOpen(false)}
+                  className="text-[#8B93A7] hover:text-[#EDF2FA] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <textarea
+                ref={noteInputRef}
+                rows={3}
+                value={noteDraft}
+                onChange={(e) => setNoteDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                    e.preventDefault();
+                    void handleSaveNote();
+                  } else if (e.key === "Escape") {
+                    setNoteOpen(false);
+                  }
+                }}
+                placeholder={`Quick note for "${activeView}"... (Ctrl+Enter to save)`}
+                className="w-full resize-none bg-[#090A0D] border border-[#242936] px-2.5 py-2 text-[11px] text-[#E6E8EE] placeholder:text-[#5A6275] focus:outline-none focus:border-[#F5C97B]"
+              />
+              <div className="flex items-center justify-between gap-2 text-[10px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotesPreviewOpen((v) => !v);
+                    void readDevNotes().then(setSavedNotesText).catch(() => {});
+                  }}
+                  className="text-[#8B93A7] hover:text-[#6CC6FF] uppercase cursor-pointer"
+                >
+                  {notesPreviewOpen ? "Hide Log" : "View Log"}
+                </button>
+                <div className="flex items-center gap-1.5">
+                  {savedNotesText.trim().length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void clearDevNotes().then(() => setSavedNotesText(""));
+                      }}
+                      title="Clear ui-captures/DEV_NOTES.md"
+                      className="px-2 py-1 border border-[#D93848]/40 text-[#F04E5E] hover:bg-[#D93848]/15 uppercase inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>Clear</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={noteSaving || !noteDraft.trim()}
+                    onClick={() => void handleSaveNote()}
+                    className="px-2.5 py-1 border border-[#F5C97B]/60 bg-[#F5C97B]/15 text-[#F5C97B] hover:bg-[#F5C97B]/25 uppercase cursor-pointer disabled:opacity-40"
+                  >
+                    {noteSaving ? "Saving..." : "Save Note"}
+                  </button>
+                </div>
+              </div>
+              {notesPreviewOpen && (
+                <pre className="max-h-40 overflow-y-auto p-2 bg-[#090A0D] border border-[#242936] text-[10px] text-[#9AA3B5] whitespace-pre-wrap leading-relaxed">
+                  {savedNotesText.trim() || "No dev notes logged yet."}
+                </pre>
+              )}
+            </div>
+          )}
+
           {expanded && (
             <div className="mb-1.5 w-56 bg-[#101218] border border-[#242936] shadow-2xl py-1 text-[11px]">
               <div className="px-2.5 py-1 flex items-center justify-between text-[9px] uppercase tracking-[0.14em] text-[#F5C97B] border-b border-[#242936]/80">
@@ -269,23 +441,37 @@ export function DevFloatingWidget() {
               {xrayOn && <span className="w-1.5 h-1.5 rounded-full bg-[#F5C97B]" />}
             </button>
             {inTauri && (
-              <button
-                type="button"
-                disabled={snapBusy}
-                onClick={() => void handleUiSnapshot(false)}
-                title="Quick Capture (Ctrl+Shift+S)"
-                className={`px-2 py-1.5 border-l border-[#242936] cursor-pointer ${
-                  snapSaved
-                    ? "text-[#4FB39A]"
-                    : "text-[#8B93A7] hover:text-[#6CC6FF]"
-                }`}
-              >
-                {snapSaved ? (
-                  <Check className="w-3 h-3" />
-                ) : (
-                  <Camera className="w-3 h-3" />
-                )}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={openNoteComposer}
+                  title="Quick Page Note (Ctrl+Shift+N)"
+                  className={`px-2 py-1.5 border-l border-[#242936] cursor-pointer ${
+                    noteOpen
+                      ? "text-[#F5C97B] bg-[#F5C97B]/15"
+                      : "text-[#8B93A7] hover:text-[#F5C97B]"
+                  }`}
+                >
+                  <StickyNote className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  disabled={snapBusy}
+                  onClick={() => void handleUiSnapshot(false)}
+                  title="Quick Capture (Ctrl+Shift+S)"
+                  className={`px-2 py-1.5 border-l border-[#242936] cursor-pointer ${
+                    snapSaved
+                      ? "text-[#4FB39A]"
+                      : "text-[#8B93A7] hover:text-[#6CC6FF]"
+                  }`}
+                >
+                  {snapSaved ? (
+                    <Check className="w-3 h-3" />
+                  ) : (
+                    <Camera className="w-3 h-3" />
+                  )}
+                </button>
+              </>
             )}
           </div>
         </div>

@@ -78,7 +78,7 @@ export function SettingsPage() {
   );
   const [modelSha, setModelSha] = useState(
     aiCoreStatus?.pinnedModelSha256 ??
-      "fe8365a93b9eb1d488ca4c8e2345473196930344b1ca05f56f33b346d71fad29"
+      "5e8d147a625fc003ab3ae89f7088477bdaa71d6e98d621920590452ee45af695"
   );
   const [aiMsg, setAiMsg] = useState<string | null>(null);
   const [aiErr, setAiErr] = useState<string | null>(null);

@@ -23,6 +23,7 @@ import { useCollapsibleSet } from "../../lib/useCollapsible";
 import { useAppStore } from "../../store/appStore";
 import { ConflictZoneTrackerPanel } from "./ConflictZoneTrackerPanel";
 import { MinorFactionsPanel } from "./MinorFactionsPanel";
+import { YtecTerritoryPanel } from "./YtecTerritoryPanel";
 
 const BGS_BUCKETS = [
   {
@@ -57,7 +58,7 @@ export function FactionsPage() {
   const triggerJournalRescan = useAppStore((s) => s.triggerJournalRescan);
   const sec = useCollapsibleSet("factions_page_sections", ["states_atlas"]);
   const [factionsTab, setFactionsTab] = useState<
-    "roster" | "conflicts" | "states"
+    "roster" | "conflicts" | "states" | "territory"
   >("roster");
 
   useEffect(() => {
@@ -176,6 +177,11 @@ export function FactionsPage() {
                   label: "BGS States & Buckets",
                   count: bgsStateSummary.activeStates.length,
                 },
+                {
+                  id: "territory",
+                  label: "YTEC Territory",
+                  count: null as number | null,
+                },
               ] as const
             ).map((t) => {
               const active = factionsTab === t.id;
@@ -191,9 +197,11 @@ export function FactionsPage() {
                   }`}
                 >
                   <span>{t.label}</span>
-                  <span className="px-1.5 py-0.25 text-[9px] border border-[#242936] bg-[#090A0D] text-[#8B93A7]">
-                    {t.count}
-                  </span>
+                  {t.count !== null && (
+                    <span className="px-1.5 py-0.25 text-[9px] border border-[#242936] bg-[#090A0D] text-[#8B93A7]">
+                      {t.count}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -481,6 +489,8 @@ export function FactionsPage() {
         </section>
         </>
         )}
+
+        {factionsTab === "territory" && <YtecTerritoryPanel />}
       </div>
     </div>
   );

@@ -175,7 +175,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   liveTelemetry: null,
   showPilots: true,
   followingOwnShip: false,
-  activeView: "map3d",
+  activeView: "dashboard",
   activeLayer: "local",
   selectedBodyId: 1,
   compareBodyId: 3, // HIP 88323 B default pair comparison

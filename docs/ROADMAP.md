@@ -48,8 +48,9 @@ All core phases are built, tested (`36` Rust + `50` Vitest), and tagged locally:
 - [x] **Role Posture Clarity & Multi-Discipline Career Stats (`Social -> Roster`)** — clear Local vs Global role indicator plus polite Colony Hauling, Mining/Rhino, Trade, and Exploration/Exobiology counters + Per-User Commodity Wishlist chips.
 - [x] **Automatic SQLite WAL Checkpointing & Table Pruning** — caps `mining_prospector_log` and runs `PRAGMA wal_checkpoint(TRUNCATE)` on startup so `relic.db` stays compact over months.
 
-## Queued Follow-Up — `v1.1.2` (Map Reuse, Media & Cloud Gate — Parked)
+## Queued Follow-Up — `v1.2.x` (Integration Seams, Lore Seed & Cloud Gate)
 
+- **Full Integration & Hardening Blueprint:** See [17-integration-seams-and-v1-2-plan.md](plans/17-integration-seams-and-v1-2-plan.md) (Milestones A–E: `v1.2.0` commit/tag, `Share to Comms` + `Dist LY` + Dashboard Territory Pulse, bundled offline `lore_seed.sqlite` for fresh installs, 2D Orrery & visual harmonization sweep, and 2-user Supabase/E2EE + Frontier cAPI live gate).
 - [ ] **Reusable 3D / Bird's-Eye System Map in Planning** — extract `Cartographic3DView` into a shared prop-driven `SystemMapCanvas` so Planning lets you click orbiting bodies directly.
 - [ ] **Unified `F10` Screenshot -> Comms Sharing** — attach live HIP 88323 telemetry to recent `F10` captures for 1-click WebP sharing in Comms.
 - [ ] **Live YTEC Cloud Gate (Phase 6B — Connected, Pending Multi-User Test)** — verify 2-user `architect`/`hauler` RLS + E2EE DM + live Frontier cAPI carrier pull.
@@ -64,6 +65,8 @@ All core phases are built, tested (`36` Rust + `50` Vitest), and tagged locally:
 - [ ] **Astronomical Skybox Around HIP 88323** — plot real nearby star coordinates and apparent magnitudes to compare against Elite's in-game skybox.
 - [ ] **Multi-Colony Architecture Brainstorm** — written spec in `docs/plans/` exploring dynamic multi-system support without breaking HIP 88323 focus.
 - [ ] **Universal E2EE Social, Live Realtime Push & Native VOIP** — see [13-social-e2ee-realtime-voip.md](plans/13-social-e2ee-realtime-voip.md) (wrapped Squadron Channel Key, Supabase Realtime push + unread badges, `F10` screenshot sharing, P2P WebRTC voice wing -> future rack LiveKit/Mumble).
+- [ ] **Startup Landing Dashboard** — lightweight HIP 88323 Operations Overview / Status screen on app launch instead of booting directly into the WebGL 3D System Map, eliminating startup GPU hitching and giving immediate colony/fleet situational awareness.
+- [ ] **Cross-Platform Builds (Windows, Linux, Raspberry Pi / ARM64)** — future packaging track leveraging Tauri 2's cross-platform stack (abstracting Windows Credential Manager -> Linux `secret-service` keyring, Steam/Proton ED journal path discovery on Linux, and WebKitGTK WebGL tuning for Raspberry Pi).
 - [ ] **Colleague Onboarding & Private Auto-Updater** — 60-second first-run wizard (`.ytec-invite` import) and private Tauri updater manifest.
 
 ---

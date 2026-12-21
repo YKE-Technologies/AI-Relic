@@ -1,9 +1,12 @@
 # Nadir (`NDR-11`) — AI Core Documentation
 
+> **Status: PAUSED (Dec 2026).** Nadir `v2.1` (`Qwen3.5-4B` Thinking, `85/85` on all 5 operational gates) is complete and installed as an opt-in local sidecar, and further AI core R&D is parked until dedicated hardware is available. See **[ARCHITECTURE_RETROSPECTIVE.md](ARCHITECTURE_RETROSPECTIVE.md)** for full lessons learned, the 10-project benchmark, and the untampered-model + FTS5-tool-calling resume blueprint.
+
 Dedicated home for **Nadir** research, training strategy, Lore Vault architecture, and future self-hosted rack plans. Kept intentionally separate from the main AI-Relic desktop app docs (`docs/PLAN.md`, `docs/ROADMAP.md`, `docs/HIP_88323_SURVEY.md`) so R&D on the AI core never muddies the app's release scope.
 
 ## Technical & Architecture Docs (`docs/nadir/`)
 
+0. **[ARCHITECTURE_RETROSPECTIVE.md](ARCHITECTURE_RETROSPECTIVE.md)** — Pause summary, honest v2.1 post-mortem, 10-project gold-standard benchmark, and the untampered-model + live SQLite tool-calling blueprint for resuming later.
 1. **[AI_RESEARCH_AND_GLOSSARY.md](AI_RESEARCH_AND_GLOSSARY.md)** — Plain-English guide to modern (2025–2026) small-model AI research, decoded without jargon, explaining *why* we make each design choice for Nadir.
 2. **[TECHNICAL_DEEP_DIVE.md](TECHNICAL_DEEP_DIVE.md)** — Full mathematical and engineering reference: LoRA/QLoRA, SVD rank diagnostics, Gated DeltaNet vs Softmax attention, ChatML/`<think>` wire syntax & `logits_to_keep` masking, exact equations for CPT/SFT/RAFT/DPO/SimPO/ORPO/GRPO, full comparative matrix, `imatrix` quantization, KV-cache math, and 8 GB vs 24 GB+ rack scaling.
 3. **[NADIR_V2_PLAN.md](NADIR_V2_PLAN.md)** — Concrete Stage 1 (Lore Vault & Archive) -> Stage 2 (4B Thinking Core) -> Stage 3 (Future Home Server Rack) plan and v2.1 improvement checklist.

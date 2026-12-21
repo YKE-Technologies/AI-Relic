@@ -2275,6 +2275,206 @@ pub fn get_multi_discipline_stats(
     db::load_multi_discipline_stats(&conn)
 }
 
+#[tauri::command]
+pub fn list_tourist_beacons(
+    state: State<'_, AppState>,
+    limit: Option<usize>,
+) -> Result<Vec<db::TouristBeacon>, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::load_tourist_beacons(&conn, limit.unwrap_or(2000))
+}
+
+#[tauri::command]
+pub fn list_codex_entries(
+    state: State<'_, AppState>,
+    limit: Option<usize>,
+) -> Result<Vec<db::CodexEntry>, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::load_codex_entries(&conn, limit.unwrap_or(2000))
+}
+
+#[tauri::command]
+pub fn search_lore_crossref(
+    state: State<'_, AppState>,
+    query: String,
+    per_source_limit: Option<usize>,
+) -> Result<db::CrossRefSearchResult, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::search_lore_crossref(&conn, &query, per_source_limit.unwrap_or(80))
+}
+
+#[tauri::command]
+pub fn list_timeline_events(
+    state: State<'_, AppState>,
+) -> Result<Vec<db::TimelineEvent>, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::load_timeline_events(&conn)
+}
+
+#[tauri::command]
+pub fn get_lore_source_record(
+    state: State<'_, AppState>,
+    source_ref: String,
+) -> Result<Option<db::CrossRefHit>, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::load_lore_source_by_ref(&conn, &source_ref)
+}
+
+#[tauri::command]
+pub fn list_field_logs(state: State<'_, AppState>) -> Result<Vec<db::FieldLogEntry>, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::load_field_logs(&conn)
+}
+
+#[tauri::command]
+pub fn list_ytec_territory(
+    state: State<'_, AppState>,
+) -> Result<Vec<db::YtecTerritorySystem>, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::load_ytec_territory(&conn)
+}
+
+/// Strictly one-way read-only Spansh lookup for all star systems where YKE Technologies is present.
+#[tauri::command]
+pub async fn sync_ytec_territory(
+    state: State<'_, AppState>,
+) -> Result<Vec<db::YtecTerritorySystem>, String> {
+    let local_only = {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        db::get_setting_bool(&conn, "local_only_mode").unwrap_or(false)
+    };
+    if local_only {
+        return Err("Skipped Spansh territory lookup (Hard Local-Only Mode enabled).".to_string());
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .user_agent("AI-Relic/1.1 (YKE Technologies Read-Only Territory Sync)")
+        .build()
+        .map_err(|e| format!("http client: {e}"))?;
+
+    let mut all_systems: Vec<db::YtecTerritorySystem> = Vec::new();
+    let now = chrono::Utc::now().to_rfc3339();
+
+    for page in 0..8usize {
+        let body = serde_json::json!({
+            "filters": {
+                "minor_faction_presences": [
+                    { "name": { "value": ["YKE Technologies"] } }
+                ]
+            },
+            "sort": [{ "population": { "direction": "desc" } }],
+            "size": 100,
+            "page": page
+        });
+        let resp = client
+            .post("https://spansh.co.uk/api/systems/search")
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| format!("Spansh request failed: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Spansh returned HTTP {}", resp.status()));
+        }
+        let payload: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("Spansh JSON parse: {e}"))?;
+        let results = payload
+            .get("results")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        if results.is_empty() {
+            break;
+        }
+        for item in &results {
+            let sys_addr = item.get("id64").and_then(|v| v.as_i64()).unwrap_or(0);
+            let name = item.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            if sys_addr == 0 || name.is_empty() {
+                continue;
+            }
+            let x = item.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let y = item.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let z = item.get("z").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let population = item.get("population").and_then(|v| v.as_i64()).unwrap_or(0);
+            let ctrl = item
+                .get("controlling_minor_faction")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let ytec_ctrl = ctrl.eq_ignore_ascii_case("YKE Technologies");
+
+            let mut ytec_inf = 0.0f64;
+            let mut active_state = "None".to_string();
+            let mut conflict_state = String::new();
+            if let Some(factions) = item.get("minor_faction_presences").and_then(|v| v.as_array()) {
+                for f in factions {
+                    if f.get("name")
+                        .and_then(|v| v.as_str())
+                        .map(|n| n.eq_ignore_ascii_case("YKE Technologies"))
+                        .unwrap_or(false)
+                    {
+                        ytec_inf = f.get("influence").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                        let mut states_list: Vec<String> = Vec::new();
+                        if let Some(arr) = f.get("active_states").and_then(|v| v.as_array()) {
+                            for s in arr {
+                                if let Some(txt) = s.as_str() {
+                                    if !txt.eq_ignore_ascii_case("None") && !txt.is_empty() {
+                                        states_list.push(txt.to_string());
+                                    }
+                                }
+                            }
+                        }
+                        if states_list.is_empty() {
+                            if let Some(st) = f.get("state").and_then(|v| v.as_str()) {
+                                if !st.is_empty() {
+                                    states_list.push(st.to_string());
+                                }
+                            }
+                        }
+                        if !states_list.is_empty() {
+                            active_state = states_list.join(", ");
+                            for st in &states_list {
+                                let low = st.to_lowercase();
+                                if low.contains("war")
+                                    || low.contains("election")
+                                    || low.contains("retreat")
+                                {
+                                    conflict_state = st.clone();
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            all_systems.push(db::YtecTerritorySystem {
+                system_address: sys_addr,
+                name,
+                x,
+                y,
+                z,
+                population,
+                controlling_faction: ctrl,
+                ytec_controlling: ytec_ctrl,
+                ytec_influence: ytec_inf,
+                active_state,
+                conflict_state,
+                updated_at: now.clone(),
+            });
+        }
+        if results.len() < 100 {
+            break;
+        }
+    }
+
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::replace_ytec_territory(&conn, &all_systems)?;
+    db::load_ytec_territory(&conn)
+}
+
 // ---------------------------------------------------------------------------
 // Dev-Only Localhost MCP Server & 3-Way Relic Forum (stripped in release)
 // ---------------------------------------------------------------------------
@@ -2399,5 +2599,73 @@ pub fn clear_dev_forum_messages(state: State<'_, AppState>) -> Result<(), String
 #[cfg(not(debug_assertions))]
 #[tauri::command]
 pub fn clear_dev_forum_messages() -> Result<(), String> {
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Dev-Only Page-Scoped Quick Notes (ui-captures/DEV_NOTES.md)
+// ---------------------------------------------------------------------------
+
+#[cfg(debug_assertions)]
+#[tauri::command]
+pub fn append_dev_note(page: String, context: String, text: String) -> Result<String, String> {
+    use std::io::Write;
+    let clean = text.trim();
+    if clean.is_empty() {
+        return Err("Note text is empty.".to_string());
+    }
+    let dir = resolve_ui_captures_dir();
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("Failed to create ui-captures dir: {e}"))?;
+    let path = dir.join("DEV_NOTES.md");
+    let now = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S UTC");
+    let entry = format!(
+        "## [{now}] Page: `{page}`\n> {context}\n\n{clean}\n\n---\n\n"
+    );
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .map_err(|e| format!("Failed to open DEV_NOTES.md: {e}"))?;
+    file.write_all(entry.as_bytes())
+        .map_err(|e| format!("Failed to write DEV_NOTES.md: {e}"))?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+pub fn append_dev_note(_page: String, _context: String, _text: String) -> Result<String, String> {
+    Err("Dev Notes are disabled in release builds.".to_string())
+}
+
+#[cfg(debug_assertions)]
+#[tauri::command]
+pub fn read_dev_notes() -> Result<String, String> {
+    let path = resolve_ui_captures_dir().join("DEV_NOTES.md");
+    if !path.is_file() {
+        return Ok(String::new());
+    }
+    std::fs::read_to_string(&path).map_err(|e| format!("Failed to read DEV_NOTES.md: {e}"))
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+pub fn read_dev_notes() -> Result<String, String> {
+    Ok(String::new())
+}
+
+#[cfg(debug_assertions)]
+#[tauri::command]
+pub fn clear_dev_notes() -> Result<(), String> {
+    let path = resolve_ui_captures_dir().join("DEV_NOTES.md");
+    if path.is_file() {
+        std::fs::write(&path, "").map_err(|e| format!("Failed to clear DEV_NOTES.md: {e}"))?;
+    }
+    Ok(())
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+pub fn clear_dev_notes() -> Result<(), String> {
     Ok(())
 }

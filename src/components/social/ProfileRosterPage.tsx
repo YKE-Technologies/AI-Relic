@@ -7,6 +7,7 @@ import {
   KeyRound,
   Lock,
   MessageSquareLock,
+  Pencil,
   RefreshCw,
   Save,
   Shield,
@@ -14,6 +15,7 @@ import {
   Trash2,
   User,
   Users,
+  X,
 } from "lucide-react";
 import {
   getE2eeIdentity,
@@ -185,8 +187,28 @@ export function ProfileRosterPage({
       : ""
   );
   const [saving, setSaving] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const setSettingsOpen = useAppStore((s) => s.setSettingsOpen);
+
+  const resetDraftToProfile = () => {
+    if (!profile) return;
+    setCmdrName(profile.cmdrName);
+    setHandle(profile.handle ?? "");
+    setSquadronTitle(profile.squadronTitle ?? "");
+    setTimezone(profile.timezone ?? "");
+    setBio(profile.bio ?? "");
+    setAvatarDraft(profile.avatarDataUrl ?? null);
+    setShipCap(String(profile.shipCargoCapacity));
+    setPadSize(profile.defaultPadSize === "M" ? "M" : "L");
+    setSourcingLy(String(profile.defaultSourcingLy));
+    setHomeCarrier(
+      profile.homeCarrierMarketId != null
+        ? String(profile.homeCarrierMarketId)
+        : ""
+    );
+  };
 
   useEffect(() => {
     if (!profile) return;
@@ -264,6 +286,7 @@ export function ProfileRosterPage({
         homeCarrierMarketId: homeCarrier ? Number(homeCarrier) : null,
       });
       await refreshJournalStatus();
+      setEditing(false);
       setMsg(
         profile.authProvider === "discord_ytec"
           ? "Profile saved locally and synced to YTEC Supabase."
@@ -336,7 +359,7 @@ export function ProfileRosterPage({
 
         <button
           type="button"
-          onClick={() => setActiveView("settings")}
+          onClick={() => setSettingsOpen(true)}
           className="px-2.5 py-1 text-[10px] font-mono-tabular uppercase border border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#6CC6FF] hover:border-[#3B9EFF]/50 cursor-pointer"
         >
           Discord OAuth &amp; Sync Settings
@@ -424,26 +447,71 @@ export function ProfileRosterPage({
               </div>
 
               <div className="flex items-center gap-2 font-mono-tabular text-[10px]">
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="px-2.5 py-1.5 border border-[#32394B] bg-[#161922] text-[#E6E8EE] hover:border-[#3B9EFF] inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Camera className="w-3.5 h-3.5" />
-                  <span>Upload Avatar</span>
-                </button>
-                {avatarDraft && (
+                {!editing ? (
                   <button
                     type="button"
-                    onClick={() => setAvatarDraft(null)}
-                    className="px-2 py-1.5 border border-[#D93848]/40 text-[#F04E5E] hover:bg-[#D93848]/15 inline-flex items-center gap-1 cursor-pointer"
+                    onClick={() => {
+                      setMsg(null);
+                      setErr(null);
+                      setEditing(true);
+                    }}
+                    className="px-3 py-1.5 border border-[#3B9EFF]/60 bg-[#3B9EFF]/15 text-[#6CC6FF] hover:bg-[#3B9EFF]/25 inline-flex items-center gap-1.5 uppercase tracking-wider cursor-pointer"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Clear</span>
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>Edit Profile</span>
                   </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="px-2.5 py-1.5 border border-[#32394B] bg-[#161922] text-[#E6E8EE] hover:border-[#3B9EFF] inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>Upload Avatar</span>
+                    </button>
+                    {avatarDraft && (
+                      <button
+                        type="button"
+                        onClick={() => setAvatarDraft(null)}
+                        className="px-2 py-1.5 border border-[#D93848]/40 text-[#F04E5E] hover:bg-[#D93848]/15 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Clear</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetDraftToProfile();
+                        setEditing(false);
+                        setErr(null);
+                      }}
+                      className="px-2.5 py-1.5 border border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#EDF2FA] inline-flex items-center gap-1 uppercase cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>Cancel</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void handleSave()}
+                      className="px-3 py-1.5 bg-[#3B9EFF]/20 border border-[#3B9EFF]/60 text-[#EDF2FA] hover:bg-[#3B9EFF]/30 inline-flex items-center gap-1.5 uppercase cursor-pointer disabled:opacity-40"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>{saving ? "Saving..." : "Save"}</span>
+                    </button>
+                  </>
                 )}
               </div>
             </section>
+
+            {(msg || err) && !editing && (
+              <div className="text-xs font-mono-tabular px-1">
+                {msg && <span className="text-[#4FB39A]">{msg}</span>}
+                {err && <span className="text-[#F04E5E]">{err}</span>}
+              </div>
+            )}
 
             {/* Personal Ops Telemetry Strip */}
             <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 font-mono-tabular">
@@ -501,6 +569,68 @@ export function ProfileRosterPage({
               </div>
             </section>
 
+            {!editing ? (
+              <section className="grid grid-cols-1 lg:grid-cols-2 gap-3 font-mono-tabular">
+                <div className="bg-[#101218] border border-[#242936] p-4 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs uppercase tracking-[0.14em] text-[#EDF2FA]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Ship className="w-3.5 h-3.5 text-[#3B9EFF]" />
+                      <span>Flight &amp; Hauling Loadout</span>
+                    </span>
+                    <span className="text-[10px] text-[#5A6275]">USER ID: {profile.userId}</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-[11px] pt-1">
+                    <div className="bg-[#090A0D] border border-[#242936] p-2.5">
+                      <div className="text-[9px] uppercase text-[#5A6275]">Hauler Capacity</div>
+                      <div className="text-[#EDF2FA] font-semibold mt-0.5">
+                        {profile.shipCargoCapacity.toLocaleString()} t
+                      </div>
+                    </div>
+                    <div className="bg-[#090A0D] border border-[#242936] p-2.5">
+                      <div className="text-[9px] uppercase text-[#5A6275]">Default Pad / Sourcing</div>
+                      <div className="text-[#EDF2FA] font-semibold mt-0.5">
+                        {profile.defaultPadSize === "M" ? "Medium (M)" : "Large (L)"} · {profile.defaultSourcingLy} LY
+                      </div>
+                    </div>
+                    <div className="bg-[#090A0D] border border-[#242936] p-2.5 col-span-2">
+                      <div className="text-[9px] uppercase text-[#5A6275]">Home YTEC Carrier</div>
+                      <div className="text-[#6CC6FF] font-semibold mt-0.5 truncate">
+                        {profile.homeCarrierMarketId != null && carrierById.get(profile.homeCarrierMarketId)
+                          ? `${carrierById.get(profile.homeCarrierMarketId)!.callsign}${
+                              carrierById.get(profile.homeCarrierMarketId)!.name
+                                ? ` // ${carrierById.get(profile.homeCarrierMarketId)!.name}`
+                                : ""
+                            }`
+                          : "None assigned"}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-[#101218] border border-[#242936] p-4 space-y-2.5">
+                  <div className="text-xs uppercase tracking-[0.14em] text-[#EDF2FA]">
+                    Pinned Commodity Wishlist ({profile.pinnedCommodities.length})
+                  </div>
+                  {profile.pinnedCommodities.length === 0 ? (
+                    <div className="text-[11px] text-[#5A6275]">
+                      No commodities pinned yet. Pin priorities from the Commodities tab.
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {profile.pinnedCommodities.map((sym) => (
+                        <span
+                          key={sym}
+                          className="px-2 py-1 text-[10px] border border-[#3B9EFF]/35 bg-[#3B9EFF]/10 text-[#6CC6FF]"
+                        >
+                          {formatCommodityDisplayName(sym)}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </section>
+            ) : (
+            <>
             {/* Profile Identity & Bio Editor */}
             <section className="bg-[#101218] border border-[#242936] p-4 space-y-3 font-mono-tabular">
               <button
@@ -717,6 +847,8 @@ export function ProfileRosterPage({
                 </div>
               )}
             </section>
+            </>
+            )}
 
             {/* Live Map Telemetry Sharing Privacy Control */}
             <section className="bg-[#101218] border border-[#242936] p-4 font-mono-tabular flex flex-wrap items-center justify-between gap-3">
@@ -827,22 +959,37 @@ export function ProfileRosterPage({
               </div>
             </section>
 
-            {/* Save Footer */}
+            {/* Save Footer (Edit Mode Only) */}
+            {editing && (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs font-mono-tabular">
                 {msg && <span className="text-[#4FB39A]">{msg}</span>}
                 {err && <span className="text-[#F04E5E]">{err}</span>}
               </div>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void handleSave()}
-                className="px-4 py-2 bg-[#3B9EFF]/20 border border-[#3B9EFF]/60 text-[#EDF2FA] hover:bg-[#3B9EFF]/30 text-xs font-mono-tabular uppercase tracking-wider inline-flex items-center gap-2 cursor-pointer disabled:opacity-40"
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>{saving ? "Saving Profile..." : "Save Profile"}</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetDraftToProfile();
+                    setEditing(false);
+                    setErr(null);
+                  }}
+                  className="px-3 py-2 border border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#EDF2FA] text-xs font-mono-tabular uppercase tracking-wider cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleSave()}
+                  className="px-4 py-2 bg-[#3B9EFF]/20 border border-[#3B9EFF]/60 text-[#EDF2FA] hover:bg-[#3B9EFF]/30 text-xs font-mono-tabular uppercase tracking-wider inline-flex items-center gap-2 cursor-pointer disabled:opacity-40"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{saving ? "Saving Profile..." : "Save Profile"}</span>
+                </button>
+              </div>
             </div>
+            )}
           </>
         )}
 

@@ -11,7 +11,8 @@ import {
   Ship,
   Flag,
   Building2,
-  Newspaper,
+  Layers,
+  LayoutDashboard,
   MessageSquareLock,
   User,
   Users,
@@ -42,6 +43,12 @@ interface NavGroup {
 
 const PRIMARY_GROUPS: NavGroup[] = [
   {
+    label: "Home",
+    items: [
+      { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+    ],
+  },
+  {
     label: "Maps",
     items: [
       { id: "map3d", label: "System Map", icon: Globe2 },
@@ -67,7 +74,7 @@ const PRIMARY_GROUPS: NavGroup[] = [
   {
     label: "Galactic",
     items: [
-      { id: "galnet", label: "GalNet", icon: Newspaper },
+      { id: "archive", label: "Lore Archive", icon: Layers },
       { id: "commodities", label: "Commodities", icon: Package },
     ],
   },

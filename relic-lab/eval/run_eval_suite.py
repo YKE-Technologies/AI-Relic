@@ -159,7 +159,23 @@ def benchmark_rag_offline(
     return {"checked": checked, "passed": hits, "details": details}
 
 
-def query_live_endpoint(endpoint: str, system: str, user: str, api_key: str = "") -> str:
+def split_thinking(raw: str) -> tuple[str | None, str]:
+    text = raw.strip()
+    if "<think>" in text and "</think>" in text:
+        s = text.index("<think>")
+        e = text.index("</think>", s + 7)
+        thought = text[s + 7 : e].strip()
+        spoken = (text[:s] + text[e + 8 :]).strip()
+        return (thought or None), spoken
+    if "</think>" in text:
+        e = text.index("</think>")
+        thought = text[:e].strip()
+        spoken = text[e + 8 :].strip()
+        return (thought or None), spoken
+    return None, text
+
+
+def query_live_endpoint(endpoint: str, system: str, user: str, api_key: str = "") -> tuple[str | None, str]:
     payload = json.dumps(
         {
             "messages": [
@@ -167,7 +183,7 @@ def query_live_endpoint(endpoint: str, system: str, user: str, api_key: str = ""
                 {"role": "user", "content": user},
             ],
             "temperature": 0.2,
-            "max_tokens": 280,
+            "max_tokens": 768,
         }
     ).encode("utf-8")
     headers = {"Content-Type": "application/json"}
@@ -181,7 +197,11 @@ def query_live_endpoint(endpoint: str, system: str, user: str, api_key: str = ""
     )
     with urllib.request.urlopen(req, timeout=90) as resp:
         body = json.loads(resp.read().decode("utf-8"))
-        return body["choices"][0]["message"]["content"]
+        msg = body["choices"][0]["message"]
+        raw = msg.get("content") or ""
+        reasoning = (msg.get("reasoning_content") or "").strip() or None
+        inline_thought, spoken = split_thinking(raw)
+        return (reasoning or inline_thought), spoken
 
 
 def run_live_eval(
@@ -210,7 +230,7 @@ def run_live_eval(
             ctx_block = "[CANON_RECORDS]\n(No verified archive records matched this query.)"
 
         user_msg = f"{ctx_block}\n\nCMDR: {row['prompt']}" if ctx_block else row["prompt"]
-        reply = query_live_endpoint(endpoint, DEFAULT_SYSTEM_PROMPT, user_msg, api_key=api_key)
+        thinking, reply = query_live_endpoint(endpoint, DEFAULT_SYSTEM_PROMPT, user_msg, api_key=api_key)
         lint = lint_relic_response(
             reply,
             zone=zone,
@@ -229,6 +249,7 @@ def run_live_eval(
                 k in low
                 for k in (
                     "no verified record",
+                    "no verified archive",
                     "do not have",
                     "do not carry",
                     "not in my",
@@ -256,6 +277,7 @@ def run_live_eval(
                 "forbidden_hits": forbidden_hits,
                 "abstain_ok": abstain_ok,
                 "must_ok": must_ok,
+                "thinking_words": len(thinking.split()) if thinking else 0,
                 "reply_preview": reply[:220],
             }
         )

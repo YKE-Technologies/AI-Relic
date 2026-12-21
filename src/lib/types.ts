@@ -3,6 +3,7 @@ import type { ConstructionPlanItem } from "./trailblazers/planner";
 export type DataLayer = "local" | "global";
 
 export type NavSection =
+  | "dashboard"
   | "orrery2d"
   | "map3d"
   | "planetary"
@@ -13,6 +14,9 @@ export type NavSection =
   | "factions"
   | "economy"
   | "galnet"
+  | "beacons"
+  | "codex"
+  | "archive"
   | "relic"
   | "comms"
   | "roster"
@@ -552,4 +556,93 @@ export interface DevForumMessage {
   text: string;
   thinking?: string | null;
   ts: string;
+}
+
+export interface TouristBeacon {
+  beaconId: string;
+  name: string;
+  systemName: string;
+  distanceLs: string;
+  beaconSet: string;
+  body: string;
+}
+
+export interface CodexEntry {
+  entryId: string;
+  category: string;
+  subcategory: string;
+  canonicalRef: string;
+  title: string;
+  yearGalactic: number | null;
+  body: string;
+}
+
+export interface CrossRefHit {
+  id: string;
+  source: "codex" | "galnet" | "beacon" | "field_log" | "cg" | "registry";
+  title: string;
+  subtitle: string;
+  dateOrMeta: string;
+  body: string;
+  titleMatch: boolean;
+}
+
+export interface CrossRefSearchResult {
+  query: string;
+  codexCount: number;
+  galnetCount: number;
+  beaconCount: number;
+  fieldLogCount: number;
+  cgCount: number;
+  registryCount: number;
+  resolvedAlias?: string | null;
+  hits: CrossRefHit[];
+}
+
+export interface FieldLogEntry {
+  logId: string;
+  kind: "generation_ship" | "inra_settlement" | "listening_post" | "obelisk" | string;
+  seriesId: string;
+  seriesTitle: string;
+  partNum: number;
+  systemName: string;
+  dateLabel: string;
+  title: string;
+  body: string;
+}
+
+export interface YtecTerritorySystem {
+  systemAddress: number;
+  name: string;
+  x: number;
+  y: number;
+  z: number;
+  population: number;
+  controllingFaction: string;
+  ytecControlling: boolean;
+  ytecInfluence: number;
+  activeState: string;
+  conflictState: string;
+  updatedAt: string;
+}
+
+export interface TimelineEntities {
+  persons: string[];
+  orgs: string[];
+  systems: string[];
+  artifacts: string[];
+}
+
+export interface TimelineEvent {
+  eventId: string;
+  yearStart: number;
+  monthNum: number;
+  dayNum: number;
+  dateLabel: string;
+  era: string;
+  significance: "major_era" | "arc_milestone" | "notable" | string;
+  title: string;
+  summary: string;
+  entities: TimelineEntities;
+  sources: string[];
 }
