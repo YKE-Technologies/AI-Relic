@@ -10,9 +10,11 @@ import {
   Newspaper,
   Radio,
   Search,
+  Send,
   Trophy,
 } from "lucide-react";
 import { searchLoreCrossRef } from "../../lib/ipc";
+import { shareOpsCardToComms } from "../../lib/comms/shareCard";
 import type { CrossRefHit, CrossRefSearchResult } from "../../lib/types";
 
 const TimelineView = lazy(() =>
@@ -394,6 +396,22 @@ export function LoreArchivePage() {
                               <span>Copy Citation</span>
                             </>
                           )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void shareOpsCardToComms({
+                              roomId: "general",
+                              tag: badge.label,
+                              title: active.title,
+                              summary: `${active.subtitle} — ${active.body.slice(0, 180)}${active.body.length > 180 ? "..." : ""}`,
+                              jumpView: "archive",
+                            })
+                          }
+                          className="px-2 py-0.5 border border-[#3B9EFF]/50 bg-[#3B9EFF]/12 text-[#6CC6FF] hover:bg-[#3B9EFF]/25 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Send className="w-3 h-3" />
+                          <span>Share to Comms</span>
                         </button>
                         <span className={`px-2 py-0.5 border ${badge.border} ${badge.color}`}>
                           {badge.label}

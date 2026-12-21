@@ -7,9 +7,11 @@ import {
   Globe2,
   RefreshCw,
   Search,
+  Send,
   ShieldCheck,
 } from "lucide-react";
 import { listYtecTerritory, syncYtecTerritory } from "../../lib/ipc";
+import { shareOpsCardToComms } from "../../lib/comms/shareCard";
 import type { YtecTerritorySystem } from "../../lib/types";
 import { useAppStore } from "../../store/appStore";
 
@@ -18,13 +20,22 @@ type SortCol =
   | "name"
   | "status"
   | "influence"
+  | "distance"
   | "state"
   | "controlling"
   | "population";
 
 export function YtecTerritoryPanel() {
   const localOnlyMode = useAppStore((s) => s.snapshot?.localOnlyMode ?? false);
+  const hipPos = useAppStore((s) => s.snapshot?.starPosLy ?? [0, 0, 0]);
   const [systems, setSystems] = useState<YtecTerritorySystem[]>([]);
+
+  const distFromHip = (s: YtecTerritorySystem): number => {
+    const dx = s.x - hipPos[0];
+    const dy = s.y - hipPos[1];
+    const dz = s.z - hipPos[2];
+    return Math.sqrt(dx * dx + dy * dy + dz * dz);
+  };
   const [filter, setFilter] = useState<TerritoryFilter>("all");
   const [query, setQuery] = useState("");
   const [sortCol, setSortCol] = useState<SortCol>("influence");
@@ -114,6 +125,9 @@ export function YtecTerritoryPanel() {
           break;
         case "influence":
           cmp = a.ytecInfluence - b.ytecInfluence;
+          break;
+        case "distance":
+          cmp = distFromHip(a) - distFromHip(b);
           break;
         case "state":
           cmp = (a.conflictState || a.activeState).localeCompare(
@@ -230,6 +244,7 @@ export function YtecTerritoryPanel() {
                     ["name", "System", "left"],
                     ["status", "Status", "left"],
                     ["influence", "YTEC Inf", "right"],
+                    ["distance", "Dist LY", "right"],
                     ["state", "Active State", "left"],
                     ["controlling", "Controlling Faction", "left"],
                     ["population", "Population", "right"],
@@ -248,12 +263,14 @@ export function YtecTerritoryPanel() {
                     </button>
                   </th>
                 ))}
+                <th className="py-2 px-2 text-right">Share</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#1A202D]">
               {filtered.map((s) => {
                 const lowInf = s.ytecInfluence > 0 && s.ytecInfluence < 0.1;
                 const infPct = (s.ytecInfluence * 100).toFixed(1);
+                const distLy = distFromHip(s);
                 return (
                   <tr
                     key={s.systemAddress}
@@ -285,6 +302,9 @@ export function YtecTerritoryPanel() {
                     >
                       {s.ytecInfluence > 0 ? `${infPct}%` : "--"}
                     </td>
+                    <td className="py-2 px-3 text-right text-[#8B93A7]">
+                      {distLy < 0.1 ? "0.0" : distLy.toFixed(1)}
+                    </td>
                     <td className="py-2 px-3">
                       {s.conflictState ? (
                         <span className="text-[#F04E5E] inline-flex items-center gap-1">
@@ -295,11 +315,29 @@ export function YtecTerritoryPanel() {
                         <span className="text-[#C5CCD9]">{s.activeState}</span>
                       )}
                     </td>
-                    <td className="py-2 px-3 text-[#8B93A7] truncate max-w-[240px]">
+                    <td className="py-2 px-3 text-[#8B93A7] truncate max-w-[220px]">
                       {s.controllingFaction || "--"}
                     </td>
                     <td className="py-2 px-3 text-right text-[#8B93A7]">
                       {s.population > 0 ? s.population.toLocaleString() : "--"}
+                    </td>
+                    <td className="py-2 px-2 text-right">
+                      <button
+                        type="button"
+                        title="Share system BGS status to Comms #general"
+                        onClick={() =>
+                          void shareOpsCardToComms({
+                            roomId: "general",
+                            tag: s.conflictState ? "BGS ALERT" : "TERRITORY",
+                            title: `${s.name} (${distLy.toFixed(1)} LY from HIP 88323)`,
+                            summary: `YTEC ${s.ytecControlling ? "Controlling" : "Present"} · INF ${infPct}% · State: ${s.conflictState || s.activeState} · Ctrl: ${s.controllingFaction || "--"}`,
+                            jumpView: "factions",
+                          })
+                        }
+                        className="p-1 border border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#6CC6FF] hover:border-[#3B9EFF] cursor-pointer"
+                      >
+                        <Send className="w-3 h-3" />
+                      </button>
                     </td>
                   </tr>
                 );

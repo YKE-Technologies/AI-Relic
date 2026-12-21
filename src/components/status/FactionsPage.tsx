@@ -141,11 +141,16 @@ export function FactionsPage() {
             <div>
               <h1 className="text-base font-display font-semibold text-[#EEF1F7] flex items-center gap-2.5">
                 <Flag className="w-4 h-4 text-[#3B9EFF]" />
-                <span>HIP 88323 System Factions</span>
+                <span>
+                  {factionsTab === "territory"
+                    ? "YKE Technologies Galactic Territory"
+                    : "HIP 88323 Focus Colony BGS"}
+                </span>
               </h1>
               <p className="text-xs text-[#9AA3B8] mt-0.5">
-                Daily Background Simulation (BGS) political control, influence
-                thresholds, active/pending states, and conflict tracking.
+                {factionsTab === "territory"
+                  ? "Squadron-wide BGS watchlist across all YTEC-controlled and YTEC-present star systems."
+                  : "Daily Background Simulation (BGS) political control, influence thresholds, active/pending states, and conflict tracking."}
               </p>
             </div>
 

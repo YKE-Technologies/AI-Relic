@@ -35,8 +35,94 @@ pub fn open_and_initialize(fallback_dir: Option<PathBuf>) -> Result<Connection, 
     conn.pragma_update(None, "journal_mode", "WAL")
         .map_err(|e| format!("wal pragma: {e}"))?;
     initialize_schema_and_seed(&conn)?;
+    hydrate_lore_seed_if_empty(&conn);
     prune_bounded_tables(&conn);
     Ok(conn)
+}
+
+fn locate_lore_seed_path() -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("resources").join("lore_seed.sqlite"));
+            candidates.push(dir.join("lore_seed.sqlite"));
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        candidates.push(cwd.join("src-tauri").join("resources").join("lore_seed.sqlite"));
+        candidates.push(cwd.join("resources").join("lore_seed.sqlite"));
+    }
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+/// Hydrates fresh installs with the bundled offline lore seed (`lore_seed.sqlite`)
+/// whenever Codex, Beacons, or Timeline tables are empty, then rebuilds `lore_fts`.
+pub fn hydrate_lore_seed_if_empty(conn: &Connection) {
+    let codex_cnt: i64 = conn
+        .query_row("SELECT COUNT(*) FROM codex_entries", [], |r| r.get(0))
+        .unwrap_or(0);
+    let beacon_cnt: i64 = conn
+        .query_row("SELECT COUNT(*) FROM tourist_beacons", [], |r| r.get(0))
+        .unwrap_or(0);
+    let timeline_cnt: i64 = conn
+        .query_row("SELECT COUNT(*) FROM timeline_events", [], |r| r.get(0))
+        .unwrap_or(0);
+    if codex_cnt > 0 && beacon_cnt > 0 && timeline_cnt > 0 {
+        return;
+    }
+
+    let Some(seed_path) = locate_lore_seed_path() else {
+        return;
+    };
+    let escaped = seed_path.to_string_lossy().replace('\'', "''");
+    if conn
+        .execute_batch(&format!("ATTACH DATABASE '{escaped}' AS lore_seed;"))
+        .is_err()
+    {
+        return;
+    }
+
+    let copy_sql = "
+        INSERT OR IGNORE INTO galnet_articles SELECT * FROM lore_seed.galnet_articles;
+        INSERT OR IGNORE INTO tourist_beacons SELECT * FROM lore_seed.tourist_beacons;
+        INSERT OR IGNORE INTO codex_entries SELECT * FROM lore_seed.codex_entries;
+        INSERT OR IGNORE INTO lore_registry SELECT * FROM lore_seed.lore_registry;
+        INSERT OR IGNORE INTO timeline_events SELECT * FROM lore_seed.timeline_events;
+        INSERT OR IGNORE INTO field_logs SELECT * FROM lore_seed.field_logs;
+        INSERT OR IGNORE INTO community_goals SELECT * FROM lore_seed.community_goals;
+        INSERT OR IGNORE INTO entity_aliases SELECT * FROM lore_seed.entity_aliases;
+        DROP TABLE IF EXISTS lore_fts;
+        CREATE VIRTUAL TABLE lore_fts USING fts5(
+            ref_id UNINDEXED,
+            source UNINDEXED,
+            title,
+            subtitle,
+            date_or_meta,
+            body,
+            tokenize='porter unicode61'
+        );
+        INSERT INTO lore_fts (ref_id, source, title, subtitle, date_or_meta, body)
+        SELECT 'codex:' || entry_id, 'codex', title,
+               CASE WHEN subcategory = '' THEN category ELSE category || ' // ' || subcategory END,
+               category, body FROM codex_entries;
+        INSERT INTO lore_fts (ref_id, source, title, subtitle, date_or_meta, body)
+        SELECT 'beacon:' || beacon_id, 'beacon', '#' || beacon_id || ' · ' || name,
+               CASE WHEN distance_ls = '' THEN system_name ELSE system_name || ' (' || distance_ls || ')' END,
+               CASE WHEN beacon_set = '' THEN 'Tourist Beacon' ELSE beacon_set END, body FROM tourist_beacons;
+        INSERT INTO lore_fts (ref_id, source, title, subtitle, date_or_meta, body)
+        SELECT 'galnet:' || uid, 'galnet', title, 'GalNet Dispatch // ' || galnet_date, galnet_date, body FROM galnet_articles;
+        INSERT INTO lore_fts (ref_id, source, title, subtitle, date_or_meta, body)
+        SELECT 'registry:' || entry_id, 'registry', title, 'Galactic Registry // ' || kind,
+               COALESCE(CAST(year_galactic AS TEXT), kind), body FROM lore_registry;
+        INSERT INTO lore_fts (ref_id, source, title, subtitle, date_or_meta, body)
+        SELECT 'field_log:' || log_id, 'field_log', series_title || ' — ' || title,
+               CASE WHEN system_name = '' THEN kind ELSE system_name || ' // ' || kind END,
+               CASE WHEN date_label = '' THEN 'Part ' || part_num ELSE date_label END, body FROM field_logs;
+        INSERT INTO lore_fts (ref_id, source, title, subtitle, date_or_meta, body)
+        SELECT 'cg:' || cg_id, 'cg', title, 'Community Goal // ' || date_label, outcome, body FROM community_goals;
+    ";
+    let _ = conn.execute_batch(copy_sql);
+    let _ = conn.execute_batch("DETACH DATABASE lore_seed;");
 }
 
 /// Keeps high-frequency log tables and the SQLite WAL bounded over months of operation.

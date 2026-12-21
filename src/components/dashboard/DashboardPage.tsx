@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Activity,
+  AlertTriangle,
   ArrowRight,
   Compass,
   Cpu,
   Flag,
+  Globe2,
   Hammer,
   Layers,
   LayoutDashboard,
@@ -15,8 +17,14 @@ import {
   Ship,
   Users,
 } from "lucide-react";
-import { listGalnetArticles, type GalnetArticle } from "../../lib/ipc";
+import {
+  listGalnetArticles,
+  listYtecTerritory,
+  type GalnetArticle,
+} from "../../lib/ipc";
+import { formatCommodityDisplayName } from "../../lib/commodities/catalog";
 import { aggregateActiveDepots } from "../../lib/trailblazers/planner";
+import type { YtecTerritorySystem } from "../../lib/types";
 import { useAppStore } from "../../store/appStore";
 
 export function DashboardPage() {
@@ -25,12 +33,28 @@ export function DashboardPage() {
   const journalStatus = useAppStore((s) => s.journalStatus);
   const setActiveView = useAppStore((s) => s.setActiveView);
   const [recentGalnet, setRecentGalnet] = useState<GalnetArticle[]>([]);
+  const [territory, setTerritory] = useState<YtecTerritorySystem[]>([]);
 
   useEffect(() => {
     void listGalnetArticles(4)
       .then(setRecentGalnet)
       .catch(() => {});
+    void listYtecTerritory()
+      .then(setTerritory)
+      .catch(() => {});
   }, []);
+
+  const territoryPulse = useMemo(() => {
+    let controlled = 0;
+    const alerts: YtecTerritorySystem[] = [];
+    for (const s of territory) {
+      if (s.ytecControlling) controlled++;
+      if (s.conflictState || (s.ytecInfluence > 0 && s.ytecInfluence < 0.1)) {
+        alerts.push(s);
+      }
+    }
+    return { total: territory.length, controlled, alerts };
+  }, [territory]);
 
   const shipCargoMap = useMemo(() => {
     const m = new Map<string, number>();
@@ -321,6 +345,84 @@ export function DashboardPage() {
                 </div>
               )}
             </div>
+            {/* Squadron Territory Pulse (387+ Systems) */}
+            <div className="bg-[#101218]/92 border border-[#242936] p-4 space-y-3 font-mono-tabular">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs uppercase tracking-[0.14em] text-[#EDF2FA] inline-flex items-center gap-2">
+                  <Globe2 className="w-3.5 h-3.5 text-[#4FB39A]" />
+                  <span>
+                    Squadron Territory Pulse ({territoryPulse.controlled} Ctrl /{" "}
+                    {territoryPulse.total} Total)
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveView("factions")}
+                  className="text-[10px] uppercase text-[#6CC6FF] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <span>Open Watchlist</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              </div>
+
+              {territoryPulse.total === 0 ? (
+                <div className="p-3 bg-[#090A0D] border border-[#242936] text-xs text-[#8B93A7]">
+                  Open System &gt; Factions &gt; YTEC Territory and click Sync Territory to populate live squadron-wide BGS alerts.
+                </div>
+              ) : territoryPulse.alerts.length === 0 ? (
+                <div className="p-3 bg-[#090A0D] border border-[#242936] text-xs text-[#4FB39A]">
+                  All {territoryPulse.total} YKE Technologies star systems nominal — zero active conflicts or low-influence alerts.
+                </div>
+              ) : (
+                <div className="divide-y divide-[#1A202D] border border-[#242936] bg-[#090A0D]">
+                  {territoryPulse.alerts.slice(0, 5).map((s) => (
+                    <div
+                      key={s.systemAddress}
+                      className="px-3.5 py-2 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <span className="text-[#EDF2FA] truncate inline-flex items-center gap-1.5">
+                        <AlertTriangle className="w-3 h-3 text-[#F04E5E] shrink-0" />
+                        <span>{s.name}</span>
+                      </span>
+                      <span className="text-[#F04E5E] shrink-0">
+                        {(s.ytecInfluence * 100).toFixed(1)}% ·{" "}
+                        {s.conflictState || "Low INF"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {(profile?.pinnedCommodities?.length ?? 0) > 0 && (
+              <div className="bg-[#101218]/92 border border-[#242936] p-4 space-y-2.5 font-mono-tabular">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs uppercase tracking-[0.14em] text-[#EDF2FA]">
+                    Pinned Commodity Wishlist ({profile!.pinnedCommodities.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveView("commodities")}
+                    className="text-[10px] uppercase text-[#6CC6FF] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>Commodities</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {profile!.pinnedCommodities.map((sym) => (
+                    <button
+                      key={sym}
+                      type="button"
+                      onClick={() => setActiveView("commodities")}
+                      className="px-2 py-1 text-[10px] border border-[#3B9EFF]/40 bg-[#3B9EFF]/10 text-[#6CC6FF] hover:border-[#6CC6FF] cursor-pointer"
+                    >
+                      {formatCommodityDisplayName(sym)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Right Column: Latest GalNet + Squadron & Subsystem Quick Links */}

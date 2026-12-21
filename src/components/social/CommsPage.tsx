@@ -25,6 +25,7 @@ import {
   syncGlobalState,
 } from "../../lib/ipc";
 import { inferDepotBuildType } from "../../lib/trailblazers/planner";
+import { extractJumpTag, labelForJumpView } from "../../lib/comms/shareCard";
 import type {
   CommsAttachment,
   CommsMessageDto,
@@ -651,15 +652,29 @@ export function CommsPage() {
                     </div>
                   </div>
 
-                  {m.text && (
-                    <div
-                      className={`mt-1.5 text-xs font-sans leading-relaxed whitespace-pre-wrap ${
-                        m.decryptionFailed ? "text-[#F04E5E] italic" : "text-[#D4DAE6]"
-                      }`}
-                    >
-                      {m.text}
-                    </div>
-                  )}
+                  {m.text && (() => {
+                    const { cleanText, jumpView } = extractJumpTag(m.text);
+                    return (
+                      <div className="mt-1.5 space-y-2">
+                        <div
+                          className={`text-xs font-sans leading-relaxed whitespace-pre-wrap ${
+                            m.decryptionFailed ? "text-[#F04E5E] italic" : "text-[#D4DAE6]"
+                          }`}
+                        >
+                          {cleanText}
+                        </div>
+                        {jumpView && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveView(jumpView)}
+                            className="px-2.5 py-1 border border-[#3B9EFF]/55 bg-[#3B9EFF]/12 text-[10px] font-mono-tabular uppercase text-[#6CC6FF] hover:bg-[#3B9EFF]/25 cursor-pointer"
+                          >
+                            Open {labelForJumpView(jumpView)} →
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {m.attachment && (
                     <button
