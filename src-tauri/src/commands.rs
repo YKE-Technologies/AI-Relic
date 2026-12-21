@@ -1,6 +1,6 @@
 use crate::ai_core::{self, AiCoreStatus, RelicQueryReply};
 use crate::auth::{
-    discord_ytec::{self, YtecAuthStatus},
+    discord_ytec::{self, YtecAuthStatus, YtecEmailSignUpResult},
     frontier_capi::{self, FrontierAuthStatus},
 };
 use crate::crypto::e2ee::{self, E2eeIdentityInfo};
@@ -576,32 +576,77 @@ pub fn set_ytec_supabase_config(
     Ok(())
 }
 
+fn load_ytec_supabase_config(state: &State<'_, AppState>) -> Result<(String, String), String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    Ok((
+        db::get_setting_str(&conn, "ytec_supabase_url").unwrap_or_default(),
+        db::get_setting_str(&conn, "ytec_supabase_anon_key").unwrap_or_default(),
+    ))
+}
+
 #[tauri::command]
 pub async fn sign_in_discord_ytec(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<YtecAuthStatus, String> {
-    let (url, anon) = {
-        let conn = state
-            .db
-            .lock()
-            .map_err(|_| "Database lock poisoned".to_string())?;
-        (
-            db::get_setting_str(&conn, "ytec_supabase_url").unwrap_or_default(),
-            db::get_setting_str(&conn, "ytec_supabase_anon_key").unwrap_or_default(),
-        )
-    };
+    let (url, anon) = load_ytec_supabase_config(&state)?;
     let session = discord_ytec::run_discord_oauth_login(&url, &anon).await?;
     sync_ai_core_to_active_account(&app, &state);
-    Ok(YtecAuthStatus {
-        signed_in: true,
-        configured: true,
-        approved: session.approved,
-        role: session.role,
-        cmdr_name: session.cmdr_name,
-        discord_handle: session.discord_handle,
-        supabase_url: Some(session.supabase_url),
-    })
+    Ok(session.to_auth_status())
+}
+
+#[tauri::command]
+pub async fn sign_in_email_ytec(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    email: String,
+    password: String,
+) -> Result<YtecAuthStatus, String> {
+    let (url, anon) = load_ytec_supabase_config(&state)?;
+    let session =
+        discord_ytec::sign_in_with_email_password(&url, &anon, &email, &password).await?;
+    sync_ai_core_to_active_account(&app, &state);
+    Ok(session.to_auth_status())
+}
+
+#[tauri::command]
+pub async fn sign_up_email_ytec(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    email: String,
+    password: String,
+    cmdr_name: Option<String>,
+) -> Result<YtecEmailSignUpResult, String> {
+    let (url, anon) = load_ytec_supabase_config(&state)?;
+    let result = discord_ytec::sign_up_with_email_password(
+        &url,
+        &anon,
+        &email,
+        &password,
+        cmdr_name.as_deref(),
+    )
+    .await?;
+    if result.status == "signed_in" {
+        sync_ai_core_to_active_account(&app, &state);
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn reset_password_ytec(
+    state: State<'_, AppState>,
+    email: String,
+) -> Result<String, String> {
+    let (url, anon) = load_ytec_supabase_config(&state)?;
+    discord_ytec::send_password_reset_email(&url, &anon, &email).await
+}
+
+#[tauri::command]
+pub async fn update_ytec_password(new_password: String) -> Result<String, String> {
+    discord_ytec::update_account_password(&new_password).await
 }
 
 #[tauri::command]
@@ -2332,6 +2377,33 @@ pub fn list_ytec_territory(
 ) -> Result<Vec<db::YtecTerritorySystem>, String> {
     let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
     db::load_ytec_territory(&conn)
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RealtimeAuthTicket {
+    pub supabase_url: String,
+    pub anon_key: String,
+    pub access_token: String,
+    pub user_id: String,
+}
+
+/// Returns a short-lived Realtime WebSocket ticket for approved YTEC accounts.
+/// Refresh tokens remain strictly inside Windows Credential Manager.
+#[tauri::command]
+pub async fn get_realtime_auth_ticket() -> Result<Option<RealtimeAuthTicket>, String> {
+    let Some(session) = crate::auth::discord_ytec::ensure_fresh_session().await else {
+        return Ok(None);
+    };
+    if !session.approved || session.supabase_url.trim().is_empty() || session.access_token.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(RealtimeAuthTicket {
+        supabase_url: session.supabase_url,
+        anon_key: session.anon_key,
+        access_token: session.access_token,
+        user_id: session.user_id,
+    }))
 }
 
 /// Strictly one-way read-only Spansh lookup for all star systems where YKE Technologies is present.

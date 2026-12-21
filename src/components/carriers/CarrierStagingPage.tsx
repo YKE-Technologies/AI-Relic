@@ -70,6 +70,9 @@ export function CarrierStagingPage() {
   );
   const [windowDays, setWindowDays] = useState<number>(14);
   const [carrierCapTons, setCarrierCapTons] = useState<number>(25_000);
+  const [carrierTab, setCarrierTab] = useState<"fleet" | "loadout" | "transit">(
+    "fleet"
+  );
 
   const transitAnalysis = useMemo(
     () =>
@@ -172,9 +175,63 @@ export function CarrierStagingPage() {
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto bg-[#07080B] relic-page-pad">
-      <div className="max-w-[1440px] mx-auto w-full space-y-4">
+      <div className="w-full space-y-4">
+      {/* Page Header + Focused Sub-Tab Bar */}
+      <div className="border-b border-[#262D3D] space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-base font-display font-semibold text-[#EEF1F7] flex items-center gap-2.5">
+              <Ship className="w-4 h-4 text-[#3B9EFF]" />
+              <span>YTEC Fleet &amp; Squadron Carriers</span>
+            </h1>
+            <p className="text-xs text-[#9AA3B8] mt-0.5">
+              Live carrier manifests, standing Trailblazers backfill reserves, shopping loadouts, and 4D supercruise transit windows.
+            </p>
+          </div>
+          <span
+            className={`px-2 py-0.5 text-[10px] font-mono-tabular uppercase border ${
+              frontier?.linked
+                ? "border-[#4FB39A]/50 bg-[#4FB39A]/15 text-[#4FB39A]"
+                : "border-[#8B93A7]/40 bg-[#161922] text-[#8B93A7]"
+            }`}
+          >
+            {frontier?.linked ? "cAPI LINKED" : "JOURNAL / MARKET.JSON"}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1 font-mono-tabular text-[11px] uppercase tracking-wider">
+          {(
+            [
+              { id: "fleet", label: `Fleet & Manifests (${carriers.length})`, icon: Ship },
+              { id: "loadout", label: "Loadout & Backfill", icon: Boxes },
+              { id: "transit", label: "4D Transit Windows", icon: TrendingDown },
+            ] as const
+          ).map((t) => {
+            const Icon = t.icon;
+            const active = carrierTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setCarrierTab(t.id)}
+                className={`px-3.5 py-2 border-b-2 inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  active
+                    ? "border-b-[#3B9EFF] text-[#EDF2FA]"
+                    : "border-b-transparent text-[#8B93A7] hover:text-[#E6E8EE]"
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{t.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {carrierTab === "fleet" && (
+      <>
       {/* Frontier cAPI PKCE Link Bar */}
-      <section className="relic-panel p-4 space-y-3">
+      <section className="relic-panel p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
@@ -284,9 +341,6 @@ export function CarrierStagingPage() {
         )}
       </section>
 
-      {/* Carrier Category Roles & Standing Trailblazers Backfill Reserve */}
-      <CarrierBackfillPanel carriers={carriers} depots={depots} />
-
       {/* Staged Carriers Grid */}
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2">
@@ -314,7 +368,7 @@ export function CarrierStagingPage() {
             Management or dock at your carrier, or link Frontier cAPI above.
           </div>
         ) : (
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
             {carriers.map((c) => {
               const inHip = c.currentSystem?.toUpperCase() === "HIP 88323";
               const pctUsed =
@@ -559,8 +613,11 @@ export function CarrierStagingPage() {
           </div>
         )}
       </section>
+      </>
+      )}
 
-      {/* Phase 9: 4D Supercruise Transit Window Predictor */}
+      {carrierTab === "transit" && (
+      /* Phase 9: 4D Supercruise Transit Window Predictor */
       <section className="bg-[#101218] border border-[#242936] p-4 space-y-3 font-mono-tabular">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
@@ -595,8 +652,7 @@ export function CarrierStagingPage() {
           </div>
         </div>
 
-        {!sections.isCollapsed("transit_4d") && (
-          <div className="border-t border-[#242936] pt-3 space-y-3">
+        <div className="border-t border-[#242936] pt-3 space-y-3">
             <p className="text-[11px] font-sans text-[#9AA3B8]">
               Predicts when two orbiting HIP 88323 bodies pass closest together
               over the next {windowDays} days so carrier staging jumps and
@@ -760,8 +816,13 @@ export function CarrierStagingPage() {
               </div>
             )}
           </div>
-        )}
       </section>
+      )}
+
+      {carrierTab === "loadout" && (
+      <div className="space-y-4">
+      {/* Carrier Category Roles & Standing Trailblazers Backfill Reserve */}
+      <CarrierBackfillPanel carriers={carriers} depots={depots} />
 
       {/* Phase 9: Economy-Grouped Carrier Loadout Manifest */}
       <section className="relic-panel p-4 space-y-3">
@@ -805,8 +866,7 @@ export function CarrierStagingPage() {
           </div>
         </div>
 
-        {!sections.isCollapsed("loadout_plan") && (
-          <div className="border-t border-[#242936] pt-3 space-y-3">
+        <div className="border-t border-[#242936] pt-3 space-y-3">
             {loadoutPlan.groups.length === 0 ? (
               <div className="text-[11px] text-[#8B93A7]">
                 All active HIP 88323 depot deficits are covered by staged carrier holds (or no active depots are open).
@@ -865,9 +925,10 @@ export function CarrierStagingPage() {
                 </div>
               </>
             )}
-          </div>
-        )}
+        </div>
       </section>
+      </div>
+      )}
       </div>
     </div>
   );

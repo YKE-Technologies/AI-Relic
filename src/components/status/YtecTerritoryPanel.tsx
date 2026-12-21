@@ -331,7 +331,7 @@ export function YtecTerritoryPanel() {
                             tag: s.conflictState ? "BGS ALERT" : "TERRITORY",
                             title: `${s.name} (${distLy.toFixed(1)} LY from HIP 88323)`,
                             summary: `YTEC ${s.ytecControlling ? "Controlling" : "Present"} · INF ${infPct}% · State: ${s.conflictState || s.activeState} · Ctrl: ${s.controllingFaction || "--"}`,
-                            jumpView: "factions",
+                            jumpView: "territory",
                           })
                         }
                         className="p-1 border border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#6CC6FF] hover:border-[#3B9EFF] cursor-pointer"

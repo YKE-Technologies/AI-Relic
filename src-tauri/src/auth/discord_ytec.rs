@@ -34,6 +34,30 @@ pub struct YtecAuthStatus {
     pub supabase_url: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YtecEmailSignUpResult {
+    /// "signed_in" | "pending_approval" | "confirm_email"
+    pub status: String,
+    pub user_id: Option<String>,
+    pub message: String,
+    pub auth_status: Option<YtecAuthStatus>,
+}
+
+impl YtecSession {
+    pub fn to_auth_status(&self) -> YtecAuthStatus {
+        YtecAuthStatus {
+            signed_in: true,
+            configured: true,
+            approved: self.approved,
+            role: self.role.clone(),
+            cmdr_name: self.cmdr_name.clone(),
+            discord_handle: self.discord_handle.clone(),
+            supabase_url: Some(self.supabase_url.clone()),
+        }
+    }
+}
+
 pub fn load_session() -> Option<YtecSession> {
     let raw = cred::load_secret(KEYRING_ACCOUNT)?;
     serde_json::from_str(&raw).ok()
@@ -153,6 +177,107 @@ pub async fn push_user_profile_to_supabase(
     Ok(())
 }
 
+fn extract_supabase_error(status: reqwest::StatusCode, body_txt: &str, context: &str) -> String {
+    if let Ok(val) = serde_json::from_str::<Value>(body_txt) {
+        for key in ["error_description", "msg", "message", "error"] {
+            if let Some(msg) = val.get(key).and_then(Value::as_str) {
+                let trimmed = msg.trim();
+                if !trimmed.is_empty() {
+                    return format!("{context}: {trimmed}");
+                }
+            }
+        }
+    }
+    let trimmed = body_txt.trim();
+    if trimmed.is_empty() {
+        format!("{context} (HTTP {status})")
+    } else {
+        format!("{context} (HTTP {status}): {trimmed}")
+    }
+}
+
+/// Parses a Supabase auth token response and checks `public.ytec_members` under RLS.
+async fn verify_membership_and_build_session(
+    client: &reqwest::Client,
+    base: &str,
+    key: &str,
+    body: &Value,
+) -> Result<YtecSession, String> {
+    let access_token = body
+        .get("access_token")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "Missing access_token in Supabase response".to_string())?
+        .to_string();
+    let refresh_token = body
+        .get("refresh_token")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let user = body.get("user");
+    let user_id = user
+        .and_then(|u| u.get("id"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| "Missing user.id in Supabase response".to_string())?
+        .to_string();
+    let discord_handle = user
+        .and_then(|u| u.get("user_metadata"))
+        .and_then(|m| {
+            m.get("full_name")
+                .or_else(|| m.get("name"))
+                .or_else(|| m.get("cmdr_name"))
+        })
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    // Verify YTEC allowlist membership & role via PostgREST under RLS
+    let member_resp = client
+        .get(format!(
+            "{base}/rest/v1/ytec_members?user_id=eq.{user_id}&select=cmdr_name,role,approved"
+        ))
+        .header("apikey", key)
+        .bearer_auth(&access_token)
+        .send()
+        .await
+        .map_err(|e| format!("verify YTEC membership: {e}"))?;
+
+    let mut role = "pending".to_string();
+    let mut approved = false;
+    let mut cmdr_name = None;
+
+    if member_resp.status().is_success() {
+        if let Ok(rows) = member_resp.json::<Vec<Value>>().await {
+            if let Some(row) = rows.first() {
+                approved = row
+                    .get("approved")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                role = row
+                    .get("role")
+                    .and_then(Value::as_str)
+                    .unwrap_or("hauler")
+                    .to_string();
+                cmdr_name = row
+                    .get("cmdr_name")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+            }
+        }
+    }
+
+    Ok(YtecSession {
+        supabase_url: base.to_string(),
+        anon_key: key.to_string(),
+        access_token,
+        refresh_token,
+        user_id,
+        discord_handle,
+        cmdr_name,
+        role,
+        approved,
+    })
+}
+
 /// Runs Supabase Discord OAuth PKCE sign-in via local loopback callback and checks
 /// the user's membership & role in `public.ytec_members` under RLS.
 pub async fn run_discord_oauth_login(
@@ -205,86 +330,284 @@ pub async fn run_discord_oauth_login(
     if !resp.status().is_success() {
         let status = resp.status();
         let body_txt = resp.text().await.unwrap_or_default();
-        return Err(format!("Supabase Discord auth HTTP {status}: {body_txt}"));
+        return Err(extract_supabase_error(
+            status,
+            &body_txt,
+            "Supabase Discord auth failed",
+        ));
     }
 
     let body: Value = resp.json().await.map_err(|e| format!("parse session: {e}"))?;
-    let access_token = body
-        .get("access_token")
-        .and_then(Value::as_str)
-        .ok_or_else(|| "Missing access_token in Supabase response".to_string())?
-        .to_string();
-    let refresh_token = body
-        .get("refresh_token")
-        .and_then(Value::as_str)
-        .map(str::to_string);
-    let user = body.get("user");
-    let user_id = user
-        .and_then(|u| u.get("id"))
-        .and_then(Value::as_str)
-        .ok_or_else(|| "Missing user.id in Supabase response".to_string())?
-        .to_string();
-    let discord_handle = user
-        .and_then(|u| u.get("user_metadata"))
-        .and_then(|m| m.get("full_name").or_else(|| m.get("name")))
-        .and_then(Value::as_str)
-        .map(str::to_string);
-
-    // Verify YTEC allowlist membership & role via PostgREST under RLS
-    let member_resp = client
-        .get(format!(
-            "{base}/rest/v1/ytec_members?user_id=eq.{user_id}&select=cmdr_name,role,approved"
-        ))
-        .header("apikey", key)
-        .bearer_auth(&access_token)
-        .send()
-        .await
-        .map_err(|e| format!("verify YTEC membership: {e}"))?;
-
-    let mut role = "pending".to_string();
-    let mut approved = false;
-    let mut cmdr_name = None;
-
-    if member_resp.status().is_success() {
-        if let Ok(rows) = member_resp.json::<Vec<Value>>().await {
-            if let Some(row) = rows.first() {
-                approved = row
-                    .get("approved")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                role = row
-                    .get("role")
-                    .and_then(Value::as_str)
-                    .unwrap_or("hauler")
-                    .to_string();
-                cmdr_name = row
-                    .get("cmdr_name")
-                    .and_then(Value::as_str)
-                    .map(str::to_string);
-            }
-        }
-    }
-
-    let session = YtecSession {
-        supabase_url: base.to_string(),
-        anon_key: key.to_string(),
-        access_token,
-        refresh_token,
-        user_id,
-        discord_handle,
-        cmdr_name,
-        role,
-        approved,
-    };
+    let session = verify_membership_and_build_session(&client, base, key, &body).await?;
     if !session.approved {
         // Do not overwrite/hijack the user's established local Architect profile with an unapproved pending session.
         let _ = sign_out();
-        return Err(
-            "Discord account authenticated on Supabase, but is not yet approved on the YTEC member allowlist. Run supabase/bootstrap_all.sql in Supabase SQL Editor, then click Sign in with Discord again."
-                .to_string(),
-        );
+        return Err(format!(
+            "Discord account authenticated on Supabase (user_id: {}), but is not yet approved on the YTEC member allowlist. Ask a YTEC Architect to approve your account in public.ytec_members, then sign in again.",
+            session.user_id
+        ));
     }
 
     save_session(&session)?;
     Ok(session)
+}
+
+/// Signs in with Email + Password via Supabase Auth (`/auth/v1/token?grant_type=password`)
+/// and verifies YTEC allowlist membership under RLS.
+pub async fn sign_in_with_email_password(
+    supabase_url: &str,
+    anon_key: &str,
+    email: &str,
+    password: &str,
+) -> Result<YtecSession, String> {
+    let base = supabase_url.trim().trim_end_matches('/');
+    let key = anon_key.trim();
+    if base.is_empty() || key.is_empty() {
+        return Err(
+            "Configure your private YTEC Supabase URL and Anon Key before signing in.".to_string(),
+        );
+    }
+    let clean_email = email.trim();
+    if clean_email.is_empty() || !clean_email.contains('@') {
+        return Err("Enter a valid email address.".to_string());
+    }
+    if password.is_empty() {
+        return Err("Enter your password.".to_string());
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| format!("http client: {e}"))?;
+
+    let resp = client
+        .post(format!("{base}/auth/v1/token?grant_type=password"))
+        .header("apikey", key)
+        .json(&json!({
+            "email": clean_email,
+            "password": password
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("Supabase email sign-in failed: {e}"))?;
+
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body_txt = resp.text().await.unwrap_or_default();
+        return Err(extract_supabase_error(status, &body_txt, "Sign-in failed"));
+    }
+
+    let body: Value = resp.json().await.map_err(|e| format!("parse session: {e}"))?;
+    let session = verify_membership_and_build_session(&client, base, key, &body).await?;
+    if !session.approved {
+        let _ = sign_out();
+        return Err(format!(
+            "Account authenticated on Supabase (user_id: {}), but is not yet approved on the YTEC member allowlist. Ask a YTEC Architect to approve your account in public.ytec_members, then sign in again.",
+            session.user_id
+        ));
+    }
+
+    save_session(&session)?;
+    Ok(session)
+}
+
+/// Creates a new Supabase Auth account via `/auth/v1/signup`.
+/// If email confirmation is disabled and the user is already approved in `ytec_members`,
+/// signs them in immediately; otherwise returns a clear status for confirmation or Architect approval.
+pub async fn sign_up_with_email_password(
+    supabase_url: &str,
+    anon_key: &str,
+    email: &str,
+    password: &str,
+    cmdr_name: Option<&str>,
+) -> Result<YtecEmailSignUpResult, String> {
+    let base = supabase_url.trim().trim_end_matches('/');
+    let key = anon_key.trim();
+    if base.is_empty() || key.is_empty() {
+        return Err(
+            "Configure your private YTEC Supabase URL and Anon Key before creating an account."
+                .to_string(),
+        );
+    }
+    let clean_email = email.trim();
+    if clean_email.is_empty() || !clean_email.contains('@') {
+        return Err("Enter a valid email address.".to_string());
+    }
+    if password.len() < 6 {
+        return Err("Password must be at least 6 characters.".to_string());
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| format!("http client: {e}"))?;
+
+    let trimmed_cmdr = cmdr_name.map(str::trim).filter(|s| !s.is_empty());
+    let payload = if let Some(cmdr) = trimmed_cmdr {
+        json!({
+            "email": clean_email,
+            "password": password,
+            "data": { "cmdr_name": cmdr }
+        })
+    } else {
+        json!({
+            "email": clean_email,
+            "password": password
+        })
+    };
+
+    let resp = client
+        .post(format!("{base}/auth/v1/signup"))
+        .header("apikey", key)
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|e| format!("Supabase account creation failed: {e}"))?;
+
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body_txt = resp.text().await.unwrap_or_default();
+        return Err(extract_supabase_error(
+            status,
+            &body_txt,
+            "Account creation failed",
+        ));
+    }
+
+    let body: Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("parse signup response: {e}"))?;
+
+    // If Supabase issued a session immediately (email confirmation disabled), check ytec_members.
+    if body.get("access_token").and_then(Value::as_str).is_some() {
+        let session = verify_membership_and_build_session(&client, base, key, &body).await?;
+        if session.approved {
+            save_session(&session)?;
+            let auth_status = session.to_auth_status();
+            return Ok(YtecEmailSignUpResult {
+                status: "signed_in".to_string(),
+                user_id: Some(session.user_id),
+                message: "Account created and signed in as an approved YTEC member.".to_string(),
+                auth_status: Some(auth_status),
+            });
+        }
+        let _ = sign_out();
+        let uid = session.user_id;
+        return Ok(YtecEmailSignUpResult {
+            status: "pending_approval".to_string(),
+            user_id: Some(uid.clone()),
+            message: format!(
+                "Account created (user_id: {uid}). Ask a YTEC Architect to approve your account in public.ytec_members, then sign in."
+            ),
+            auth_status: None,
+        });
+    }
+
+    // Email confirmation enabled: no access_token yet.
+    let user_id = body
+        .get("id")
+        .or_else(|| body.get("user").and_then(|u| u.get("id")))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+
+    let uid_note = user_id
+        .as_deref()
+        .map(|id| format!(" (user_id: {id})"))
+        .unwrap_or_default();
+
+    Ok(YtecEmailSignUpResult {
+        status: "confirm_email".to_string(),
+        user_id,
+        message: format!(
+            "Account created{uid_note}. Check your email to confirm your address, then ask a YTEC Architect to approve your account in public.ytec_members before signing in."
+        ),
+        auth_status: None,
+    })
+}
+
+/// Sends a password recovery email via Supabase Auth (`/auth/v1/recover`).
+pub async fn send_password_reset_email(
+    supabase_url: &str,
+    anon_key: &str,
+    email: &str,
+) -> Result<String, String> {
+    let base = supabase_url.trim().trim_end_matches('/');
+    let key = anon_key.trim();
+    if base.is_empty() || key.is_empty() {
+        return Err(
+            "Configure your private YTEC Supabase URL and Anon Key first.".to_string(),
+        );
+    }
+    let clean_email = email.trim();
+    if clean_email.is_empty() || !clean_email.contains('@') {
+        return Err("Enter a valid email address.".to_string());
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| format!("http client: {e}"))?;
+
+    let resp = client
+        .post(format!("{base}/auth/v1/recover"))
+        .header("apikey", key)
+        .json(&json!({ "email": clean_email }))
+        .send()
+        .await
+        .map_err(|e| format!("Supabase password reset request failed: {e}"))?;
+
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body_txt = resp.text().await.unwrap_or_default();
+        return Err(extract_supabase_error(
+            status,
+            &body_txt,
+            "Password reset failed",
+        ));
+    }
+
+    Ok(
+        "If an account exists for that email, a password reset link has been sent. Check your inbox and spam folder."
+            .to_string(),
+    )
+}
+
+/// Sets or updates the password on the currently signed-in Supabase account (`PUT /auth/v1/user`).
+/// Works for both Discord-created accounts (attaching a password to the same `user_id`) and
+/// Email + Password accounts.
+pub async fn update_account_password(new_password: &str) -> Result<String, String> {
+    if new_password.len() < 6 {
+        return Err("Password must be at least 6 characters.".to_string());
+    }
+    let session = ensure_fresh_session()
+        .await
+        .ok_or_else(|| "Sign in to your YTEC account before setting a password.".to_string())?;
+
+    let base = session.supabase_url.trim().trim_end_matches('/');
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| format!("http client: {e}"))?;
+
+    let resp = client
+        .put(format!("{base}/auth/v1/user"))
+        .header("apikey", &session.anon_key)
+        .bearer_auth(&session.access_token)
+        .json(&json!({ "password": new_password }))
+        .send()
+        .await
+        .map_err(|e| format!("Supabase password update failed: {e}"))?;
+
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body_txt = resp.text().await.unwrap_or_default();
+        return Err(extract_supabase_error(
+            status,
+            &body_txt,
+            "Password update failed",
+        ));
+    }
+
+    Ok("Password saved on your YTEC account. You can now sign in with Email + Password as well as Discord.".to_string())
 }

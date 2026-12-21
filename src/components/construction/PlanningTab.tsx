@@ -6,11 +6,13 @@ import {
   ChevronDown,
   ChevronRight,
   Crosshair,
+  Globe2,
   Plus,
   Search,
   ShieldCheck,
   Trash2,
 } from "lucide-react";
+import { Cartographic3DView } from "../map3d/Cartographic3DView";
 import {
   BodyObservedAssetsPanel,
   ObservedAssetsBar,
@@ -122,6 +124,7 @@ export function PlanningTab({
   const [customName, setCustomName] = useState<string>("");
   const [status, setStatus] = useState<"planned" | "active" | "built">("planned");
   const [showSystemQueue, setShowSystemQueue] = useState<boolean>(false);
+  const [showEmbeddedMap, setShowEmbeddedMap] = useState<boolean>(false);
   const [saving, setSaving] = useState(false);
   const [planError, setPlanError] = useState<string | null>(null);
   const [syncingPublic, setSyncingPublic] = useState(false);
@@ -765,6 +768,29 @@ export function PlanningTab({
         {/* Right Pane: Selected Body Architect Inspector */}
         {selectedBody && (
           <div className="min-w-0 space-y-3">
+            {showEmbeddedMap && (
+              <section className="bg-[#07080B] border border-[#3B9EFF]/40 overflow-hidden flex flex-col">
+                <div className="px-3 py-1.5 bg-[#101218] border-b border-[#242936] flex items-center justify-between text-[10px] font-mono-tabular">
+                  <span className="text-[#6CC6FF] uppercase tracking-wider inline-flex items-center gap-1.5">
+                    <Globe2 className="w-3 h-3" />
+                    <span>Interactive 3D System Map — Click any orbiting body to select for slot planning</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowEmbeddedMap(false)}
+                    className="text-[#8B93A7] hover:text-[#EDF2FA] uppercase cursor-pointer"
+                  >
+                    Close
+                  </button>
+                </div>
+                <div className="h-[360px] flex flex-col min-h-0">
+                  <Cartographic3DView
+                    embedded
+                    onSelectBody={(id) => setSelectedBodyId(id)}
+                  />
+                </div>
+              </section>
+            )}
             {/* Selected Body Header + Slot Cap Controls */}
             <section className="bg-[#101218] border border-[#242936] p-3.5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -780,6 +806,19 @@ export function PlanningTab({
                     >
                       <Crosshair className="w-3 h-3" />
                       <span>Focus 3D</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowEmbeddedMap((v) => !v)}
+                      title="Toggle embedded interactive 3D System Map (click any orbiting body to plan slots)"
+                      className={`px-2 py-0.5 text-[10px] font-mono-tabular border inline-flex items-center gap-1 cursor-pointer ${
+                        showEmbeddedMap
+                          ? "bg-[#3B9EFF]/20 border-[#3B9EFF]/70 text-[#EDF2FA]"
+                          : "bg-[#161922] border-[#242936] text-[#8B93A7] hover:text-[#6CC6FF] hover:border-[#3B9EFF]"
+                      }`}
+                    >
+                      <Globe2 className="w-3 h-3" />
+                      <span>{showEmbeddedMap ? "Hide 3D Picker" : "3D Map Picker"}</span>
                     </button>
                   </div>
                   <div className="text-[11px] font-mono-tabular text-[#8B93A7] mt-0.5">

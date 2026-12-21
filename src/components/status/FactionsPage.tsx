@@ -23,7 +23,6 @@ import { useCollapsibleSet } from "../../lib/useCollapsible";
 import { useAppStore } from "../../store/appStore";
 import { ConflictZoneTrackerPanel } from "./ConflictZoneTrackerPanel";
 import { MinorFactionsPanel } from "./MinorFactionsPanel";
-import { YtecTerritoryPanel } from "./YtecTerritoryPanel";
 
 const BGS_BUCKETS = [
   {
@@ -58,7 +57,7 @@ export function FactionsPage() {
   const triggerJournalRescan = useAppStore((s) => s.triggerJournalRescan);
   const sec = useCollapsibleSet("factions_page_sections", ["states_atlas"]);
   const [factionsTab, setFactionsTab] = useState<
-    "roster" | "conflicts" | "states" | "territory"
+    "roster" | "conflicts" | "states"
   >("roster");
 
   useEffect(() => {
@@ -134,23 +133,17 @@ export function FactionsPage() {
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto bg-[#07080B] relic-page-pad">
-      <div className="max-w-[1440px] mx-auto w-full space-y-4">
+      <div className="w-full space-y-4">
         {/* Page Header + Focused Sub-Navigation */}
         <div className="border-b border-[#262D3D] space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="text-base font-display font-semibold text-[#EEF1F7] flex items-center gap-2.5">
                 <Flag className="w-4 h-4 text-[#3B9EFF]" />
-                <span>
-                  {factionsTab === "territory"
-                    ? "YKE Technologies Galactic Territory"
-                    : "HIP 88323 Focus Colony BGS"}
-                </span>
+                <span>HIP 88323 Focus Colony BGS</span>
               </h1>
               <p className="text-xs text-[#9AA3B8] mt-0.5">
-                {factionsTab === "territory"
-                  ? "Squadron-wide BGS watchlist across all YTEC-controlled and YTEC-present star systems."
-                  : "Daily Background Simulation (BGS) political control, influence thresholds, active/pending states, and conflict tracking."}
+                Daily Background Simulation (BGS) political control, influence thresholds, active/pending states, and conflict tracking.
               </p>
             </div>
 
@@ -181,11 +174,6 @@ export function FactionsPage() {
                   id: "states",
                   label: "BGS States & Buckets",
                   count: bgsStateSummary.activeStates.length,
-                },
-                {
-                  id: "territory",
-                  label: "YTEC Territory",
-                  count: null as number | null,
                 },
               ] as const
             ).map((t) => {
@@ -495,7 +483,6 @@ export function FactionsPage() {
         </>
         )}
 
-        {factionsTab === "territory" && <YtecTerritoryPanel />}
       </div>
     </div>
   );

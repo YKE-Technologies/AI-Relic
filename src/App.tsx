@@ -1,10 +1,17 @@
 import { Suspense, lazy, useEffect, useRef } from "react";
 import {
+  getRealtimeAuthTicket,
   subscribeAiCoreStatusEvents,
   subscribeJournalPushEvents,
   subscribeTelemetryPushEvents,
+  syncGlobalState,
   syncLiveGalnet,
 } from "./lib/ipc";
+import { connectCommsRealtime } from "./lib/comms/realtime";
+import {
+  isWelcomeDismissed,
+  WelcomeSignInModal,
+} from "./components/shell/WelcomeSignInModal";
 import { diffSnapshotsForEvents } from "./lib/notifications/events";
 import { installSoundEngineListener } from "./lib/notifications/soundEngine";
 import { loadTabKeybinds, matchTabKeybind } from "./lib/keybinds";
@@ -53,6 +60,11 @@ const FactionsPage = lazy(() =>
     default: m.FactionsPage,
   }))
 );
+const YtecTerritoryPanel = lazy(() =>
+  import("./components/status/YtecTerritoryPanel").then((m) => ({
+    default: m.YtecTerritoryPanel,
+  }))
+);
 const EconomyPage = lazy(() =>
   import("./components/status/EconomyPage").then((m) => ({
     default: m.EconomyPage,
@@ -81,6 +93,11 @@ const LoreArchivePage = lazy(() =>
 const CommsPage = lazy(() =>
   import("./components/social/CommsPage").then((m) => ({
     default: m.CommsPage,
+  }))
+);
+const GalleryPage = lazy(() =>
+  import("./components/social/GalleryPage").then((m) => ({
+    default: m.GalleryPage,
   }))
 );
 const ProfileRosterPage = lazy(() =>
@@ -258,6 +275,7 @@ export function App() {
       <TitleBar />
       <ToastViewport />
       <NativeChromeOverride />
+      <AppRealtimeAndWelcomeBridge />
       {import.meta.env.DEV && DevFloatingWidget && (
         <Suspense fallback={null}>
           <DevFloatingWidget />
@@ -286,6 +304,13 @@ export function App() {
               {activeView === "commodities" && <CommoditiesPage />}
               {activeView === "carriers" && <CarrierStagingPage />}
               {activeView === "factions" && <FactionsPage />}
+              {activeView === "territory" && (
+                <div className="flex-1 min-h-0 overflow-y-auto bg-[#07080B] relic-page-pad">
+                  <div className="w-full space-y-4">
+                    <YtecTerritoryPanel />
+                  </div>
+                </div>
+              )}
               {activeView === "economy" && <EconomyPage />}
               {activeView === "galnet" && <GalnetPage />}
               {activeView === "beacons" && <TouristBeaconsPage />}
@@ -293,6 +318,7 @@ export function App() {
               {activeView === "archive" && <LoreArchivePage />}
               {activeView === "relic" && aiCoreEnabled && <RelicChatPage />}
               {activeView === "comms" && <CommsPage />}
+              {activeView === "gallery" && <GalleryPage />}
               {activeView === "roster" && <ProfileRosterPage mode="roster" />}
               {activeView === "profile" && <ProfileRosterPage mode="my_profile" />}
             </Suspense>
@@ -325,3 +351,71 @@ export function App() {
 }
 
 export default App;
+
+/**
+ * Keeps Supabase Realtime Comms push live for approved YTEC members (updating unread
+ * badges + live Comms feed) and shows the clean first-run Discord Sign-In modal once.
+ */
+function AppRealtimeAndWelcomeBridge() {
+  const authStatus = useAppStore((s) => s.authStatus);
+  const localOnlyMode = useAppStore((s) => s.snapshot?.localOnlyMode ?? false);
+  const incrementCommsUnread = useAppStore((s) => s.incrementCommsUnread);
+  const bumpCommsRealtime = useAppStore((s) => s.bumpCommsRealtime);
+  const signInModalOpen = useAppStore((s) => s.signInModalOpen);
+  const setSignInModalOpen = useAppStore((s) => s.setSignInModalOpen);
+
+  useEffect(() => {
+    if (!authStatus) return;
+    if (!authStatus.ytec.signedIn && !isWelcomeDismissed()) {
+      setSignInModalOpen(true);
+    } else if (authStatus.ytec.signedIn) {
+      setSignInModalOpen(false);
+    }
+  }, [authStatus, setSignInModalOpen]);
+
+  useEffect(() => {
+    if (!authStatus?.ytec.approved || localOnlyMode) return;
+    let disconnect: (() => void) | null = null;
+    let cancelled = false;
+
+    void getRealtimeAuthTicket()
+      .then((ticket) => {
+        if (cancelled || !ticket) return;
+        disconnect = connectCommsRealtime(ticket, (ev) => {
+          if (ev.senderId === ticket.userId) return;
+          void syncGlobalState()
+            .then(() => {
+              bumpCommsRealtime();
+              if (useAppStore.getState().activeView !== "comms") {
+                incrementCommsUnread();
+                useToastStore.getState().pushSimpleToast({
+                  title: ev.encrypted
+                    ? `Encrypted DM from CMDR ${ev.senderCmdr}`
+                    : `Comms · CMDR ${ev.senderCmdr}`,
+                  detail: ev.encrypted
+                    ? "New end-to-end encrypted message received."
+                    : `New message in ${ev.roomId.replace("channel:", "#")}.`,
+                  severity: "info",
+                  durationMs: 3600,
+                });
+              }
+            })
+            .catch(() => {});
+        });
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      if (disconnect) disconnect();
+    };
+  }, [
+    authStatus?.ytec.approved,
+    localOnlyMode,
+    incrementCommsUnread,
+    bumpCommsRealtime,
+  ]);
+
+  if (!signInModalOpen) return null;
+  return <WelcomeSignInModal onClose={() => setSignInModalOpen(false)} />;
+}

@@ -483,7 +483,7 @@ export function Orrery2DView() {
   ) => {
     const minimized = laneCollapse.isCollapsed(laneId);
     return (
-      <section className="bg-[#101218]/90 border border-[#242936] p-4 space-y-3 flex flex-col">
+      <section className="bg-[#101218]/90 border border-[#242936] p-3.5 space-y-2.5 flex flex-col">
         <button
           type="button"
           onClick={() => laneCollapse.toggle(laneId)}
@@ -779,8 +779,8 @@ export function Orrery2DView() {
 
   return (
     <div className="flex-1 min-h-0 flex overflow-hidden">
-      <div className="flex-1 min-w-0 overflow-y-auto p-5">
-        <div className="max-w-[1220px] mx-auto w-full space-y-4">
+      <div className="flex-1 min-w-0 overflow-y-auto p-4">
+        <div className="w-full space-y-3.5">
         {/* Legend Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-[#101218] border border-[#242936] text-[10px] font-mono-tabular text-[#8B93A7]">
           <div className="flex items-center gap-4">
@@ -845,7 +845,7 @@ export function Orrery2DView() {
             Binary Sub-System BC · Barycentre #2 (~26,148 – 28,679 LS from Star A)
           </div>
 
-          <div className="grid grid-cols-1 xl:grid-cols-[minmax(360px,auto)_minmax(0,1fr)] gap-3.5 items-stretch">
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(320px,auto)_minmax(0,1fr)] gap-3.5 items-start">
             {renderLane(
               "star_b",
               "Star B (M Red Dwarf)",

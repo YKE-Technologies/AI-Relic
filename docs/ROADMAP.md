@@ -51,8 +51,8 @@ All core phases are built, tested (`36` Rust + `50` Vitest), and tagged locally:
 ## Queued Follow-Up — `v1.2.x` (Integration Seams, Lore Seed & Cloud Gate)
 
 - **Full Integration & Hardening Blueprint:** See [17-integration-seams-and-v1-2-plan.md](plans/17-integration-seams-and-v1-2-plan.md) (Milestones A–E: `v1.2.0` commit/tag, `Share to Comms` + `Dist LY` + Dashboard Territory Pulse, bundled offline `lore_seed.sqlite` for fresh installs, 2D Orrery & visual harmonization sweep, and 2-user Supabase/E2EE + Frontier cAPI live gate).
-- [ ] **Reusable 3D / Bird's-Eye System Map in Planning** — extract `Cartographic3DView` into a shared prop-driven `SystemMapCanvas` so Planning lets you click orbiting bodies directly.
-- [ ] **Unified `F10` Screenshot -> Comms Sharing** — attach live HIP 88323 telemetry to recent `F10` captures for 1-click WebP sharing in Comms.
+- [x] **Reusable 3D / Bird's-Eye System Map in Planning** — `Cartographic3DView` supports `embedded` mode with direct body-click selection inside `Construction -> Planning`.
+- [x] **Squadron Gallery & Unified `F10` Screenshot Sharing** — dedicated `Gallery` tab under Squadron/Social for shared squadron screenshots, attaching live HIP 88323 telemetry to recent `F10` captures for 1-click WebP publishing to Gallery or `#colony-ops`.
 - [ ] **Live YTEC Cloud Gate (Phase 6B — Connected, Pending Multi-User Test)** — verify 2-user `architect`/`hauler` RLS + E2EE DM + live Frontier cAPI carrier pull.
 
 ---

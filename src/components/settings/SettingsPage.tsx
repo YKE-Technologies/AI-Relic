@@ -35,6 +35,7 @@ import { useAppStore } from "../../store/appStore";
 import { SoundPacksPanel } from "./SoundPacksPanel";
 import { KeybindsPanel } from "./KeybindsPanel";
 import { UiCustomizationPanel } from "./UiCustomizationPanel";
+import { YtecEmailAuthForm } from "../shell/YtecEmailAuthForm";
 
 function formatDistanceLs(ls: number | null): string {
   if (ls === null) return "BARYCENTRE";
@@ -85,9 +86,8 @@ export function SettingsPage() {
   const [devMcp, setDevMcp] = useState<DevMcpStatus | null>(null);
   const [devMcpPort, setDevMcpPort] = useState("47321");
   const [devMcpCopied, setDevMcpCopied] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<
-    "appearance" | "audio" | "keybinds" | "general" | "cloud" | "ai" | "baseline"
-  >("appearance");
+  const settingsTab = useAppStore((s) => s.settingsTab);
+  const setSettingsTab = useAppStore((s) => s.setSettingsTab);
   const sec = useCollapsibleSet("settings.sections");
 
   useEffect(() => {
@@ -273,7 +273,7 @@ export function SettingsPage() {
               }`}
             >
               {profile.authProvider === "discord_ytec"
-                ? `DISCORD · ${profile.role}`
+                ? `YTEC · ${profile.role}`
                 : "LOCAL ARCHITECT"}
             </span>
             <span className="text-[11px] text-[#8B93A7]">
@@ -340,7 +340,7 @@ export function SettingsPage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs uppercase tracking-[0.14em] text-[#EDF2FA]">
             <Cloud className="w-4 h-4 text-[#3B9EFF]" />
-            <span>YTEC Cloud Sync &amp; Discord Auth</span>
+            <span>YTEC Cloud Sync &amp; Auth</span>
           </div>
           <div className="flex items-center gap-2">
             <span
@@ -452,6 +452,31 @@ export function SettingsPage() {
             </button>
           </div>
         </div>
+
+        {!ytec?.signedIn && (
+          <div className="border-t border-[#242936] pt-3 space-y-2">
+            <div className="text-[10px] uppercase tracking-[0.14em] text-[#8B93A7]">
+              Email &amp; Password Auth (No Discord Required)
+            </div>
+            <YtecEmailAuthForm
+              compact
+              disabled={syncBusy || !ytec?.configured}
+              onSignedIn={async (message) => {
+                setSyncErr(null);
+                setSyncMsg(message);
+                await refreshJournalStatus();
+              }}
+              onNotice={(notice) => {
+                setSyncErr(null);
+                setSyncMsg(notice);
+              }}
+              onError={(error) => {
+                if (error) setSyncMsg(null);
+                setSyncErr(error);
+              }}
+            />
+          </div>
+        )}
 
         <div className="text-[10px] text-[#8B93A7]">
           Schema migration ready at{" "}

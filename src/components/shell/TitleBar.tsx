@@ -1,8 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
+  ChevronDown,
+  Cloud,
   Headphones,
   HeadphoneOff,
+  LogIn,
+  LogOut,
   Minus,
   Square,
   Copy,
@@ -14,7 +18,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { isTauriRuntime } from "../../lib/ipc";
+import { isTauriRuntime, signOutYtec } from "../../lib/ipc";
 import {
   loadSoundEnginePrefs,
   saveSoundEnginePrefs,
@@ -29,8 +33,12 @@ import { NotificationBell } from "./NotificationBell";
 
 export function TitleBar() {
   const snapshot = useAppStore((s) => s.snapshot);
+  const authStatus = useAppStore((s) => s.authStatus);
+  const refreshJournalStatus = useAppStore((s) => s.refreshJournalStatus);
   const settingsOpen = useAppStore((s) => s.settingsOpen);
   const toggleSettingsOpen = useAppStore((s) => s.toggleSettingsOpen);
+  const openSettingsTab = useAppStore((s) => s.openSettingsTab);
+  const setSignInModalOpen = useAppStore((s) => s.setSignInModalOpen);
   const activeLayer = useAppStore((s) => s.activeLayer);
   const setActiveLayer = useAppStore((s) => s.setActiveLayer);
   const setActiveView = useAppStore((s) => s.setActiveView);
@@ -39,6 +47,9 @@ export function TitleBar() {
   const stepUiScale = useAppStore((s) => s.stepUiScale);
   const thermalMode = useAppStore((s) => s.getThermalMode());
   const profile = snapshot?.activeProfile;
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
   const [maximized, setMaximized] = useState(false);
   const [soundPrefs, setSoundPrefs] = useState<SoundEnginePrefs>(() =>
     loadSoundEnginePrefs()
@@ -71,6 +82,27 @@ export function TitleBar() {
     }, 1000);
     return () => window.clearInterval(id);
   }, []);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (
+        accountMenuRef.current &&
+        !accountMenuRef.current.contains(e.target as Node)
+      ) {
+        setAccountMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setAccountMenuOpen(false);
+    };
+    window.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [accountMenuOpen]);
 
   useEffect(() => {
     if (!inTauri) return;
@@ -156,46 +188,149 @@ export function TitleBar() {
       {/* Right controls: Account Pill + Local/Global Layer Switch + Native Window Controls */}
       <div className="flex items-center h-full">
         {profile && (
-          <button
-            type="button"
-            onClick={() => setActiveView("profile")}
-            title={`Account: ${profile.cmdrName}${profile.handle ? ` (@${profile.handle})` : ""} · Ship cap ${profile.shipCargoCapacity}t`}
-            className="hidden lg:inline-flex items-center gap-1.5 mr-2.5 px-2 py-1 border border-[#242936] bg-[#090A0D] hover:border-[#3B9EFF]/60 text-[10px] font-mono-tabular transition-colors cursor-pointer"
-          >
-            {profile.avatarDataUrl ? (
-              <img
-                src={profile.avatarDataUrl}
-                alt=""
-                className="w-4 h-4 rounded-full object-cover border border-[#32394B] shrink-0"
-              />
-            ) : (
-              <User
-                className={`w-3 h-3 ${
-                  profile.authProvider === "discord_ytec"
-                    ? "text-[#6CC6FF]"
-                    : "text-[#8B93A7]"
-                }`}
-              />
-            )}
-            <span className="text-[#EDF2FA] max-w-[120px] truncate">
-              {profile.handle ? `@${profile.handle}` : profile.cmdrName}
-            </span>
-            <span
-              className={`px-1 text-[9px] uppercase border ${
-                profile.authProvider === "discord_ytec"
-                  ? profile.approved
-                    ? "border-[#3B9EFF]/50 text-[#6CC6FF] bg-[#3B9EFF]/10"
-                    : "border-[#D99B38]/50 text-[#D99B38] bg-[#D99B38]/10"
-                  : "border-[#32394B] text-[#8B93A7]"
+          <div ref={accountMenuRef} className="relative mr-2.5">
+            <button
+              type="button"
+              onClick={() => setAccountMenuOpen((o) => !o)}
+              aria-expanded={accountMenuOpen}
+              aria-haspopup="menu"
+              title={`Account: ${profile.cmdrName}${profile.handle ? ` (@${profile.handle})` : ""} · Ship cap ${profile.shipCargoCapacity}t`}
+              className={`inline-flex items-center gap-1.5 px-2 py-1 border bg-[#090A0D] text-[10px] font-mono-tabular transition-colors cursor-pointer ${
+                accountMenuOpen
+                  ? "border-[#3B9EFF]/70 text-[#EDF2FA]"
+                  : "border-[#242936] hover:border-[#3B9EFF]/60"
               }`}
             >
-              {profile.authProvider === "discord_ytec"
-                ? profile.approved
-                  ? profile.role
-                  : "pending"
-                : "local"}
-            </span>
-          </button>
+              {profile.avatarDataUrl ? (
+                <img
+                  src={profile.avatarDataUrl}
+                  alt=""
+                  className="w-4 h-4 rounded-full object-cover border border-[#32394B] shrink-0"
+                />
+              ) : (
+                <User
+                  className={`w-3 h-3 ${
+                    profile.authProvider === "discord_ytec"
+                      ? "text-[#6CC6FF]"
+                      : "text-[#8B93A7]"
+                  }`}
+                />
+              )}
+              <span className="hidden sm:inline text-[#EDF2FA] max-w-[120px] truncate">
+                {profile.handle ? `@${profile.handle}` : profile.cmdrName}
+              </span>
+              <span
+                className={`hidden md:inline px-1 text-[9px] uppercase border ${
+                  profile.authProvider === "discord_ytec"
+                    ? profile.approved
+                      ? "border-[#3B9EFF]/50 text-[#6CC6FF] bg-[#3B9EFF]/10"
+                      : "border-[#D99B38]/50 text-[#D99B38] bg-[#D99B38]/10"
+                    : "border-[#32394B] text-[#8B93A7]"
+                }`}
+              >
+                {profile.authProvider === "discord_ytec"
+                  ? profile.approved
+                    ? profile.role
+                    : "pending"
+                  : "local"}
+              </span>
+              <ChevronDown
+                className={`w-3 h-3 text-[#8B93A7] transition-transform ${
+                  accountMenuOpen ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+
+            {accountMenuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 top-full mt-1.5 w-60 bg-[#101218] border border-[#32394B] shadow-[0_16px_40px_rgba(0,0,0,0.85)] z-[90] font-mono-tabular py-1"
+              >
+                <div className="px-3 py-2 border-b border-[#242936] space-y-0.5">
+                  <div className="text-[11px] font-semibold text-[#EDF2FA] truncate">
+                    CMDR {profile.cmdrName}
+                  </div>
+                  <div className="text-[10px] text-[#8B93A7] flex items-center justify-between gap-2">
+                    <span className="truncate">
+                      {profile.handle ? `@${profile.handle}` : "Local Profile"}
+                    </span>
+                    <span
+                      className={
+                        authStatus?.ytec.signedIn
+                          ? "text-[#4FB39A] uppercase text-[9px]"
+                          : "text-[#8B93A7] uppercase text-[9px]"
+                      }
+                    >
+                      {authStatus?.ytec.signedIn ? "YTEC Synced" : "Local Only"}
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setAccountMenuOpen(false);
+                    setActiveView("profile");
+                  }}
+                  className="w-full px-3 py-2 text-left text-[11px] text-[#E6E8EE] hover:bg-[#161922] hover:text-[#6CC6FF] flex items-center gap-2 cursor-pointer"
+                >
+                  <User className="w-3.5 h-3.5 text-[#8B93A7]" />
+                  <span>Profile &amp; Account Security</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setAccountMenuOpen(false);
+                    openSettingsTab("cloud");
+                  }}
+                  className="w-full px-3 py-2 text-left text-[11px] text-[#E6E8EE] hover:bg-[#161922] hover:text-[#6CC6FF] flex items-center gap-2 cursor-pointer"
+                >
+                  <Cloud className="w-3.5 h-3.5 text-[#8B93A7]" />
+                  <span>YTEC Cloud &amp; Sync Settings</span>
+                </button>
+
+                <div className="my-1 border-t border-[#242936]" />
+
+                {authStatus?.ytec.signedIn ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={signingOut}
+                    onClick={async () => {
+                      setSigningOut(true);
+                      try {
+                        await signOutYtec();
+                        await refreshJournalStatus();
+                        setAccountMenuOpen(false);
+                      } finally {
+                        setSigningOut(false);
+                      }
+                    }}
+                    className="w-full px-3 py-2 text-left text-[11px] text-[#F04E5E] hover:bg-[#D93848]/15 flex items-center gap-2 cursor-pointer disabled:opacity-40"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>{signingOut ? "Signing Out..." : "Sign Out"}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setAccountMenuOpen(false);
+                      setSignInModalOpen(true);
+                    }}
+                    className="w-full px-3 py-2 text-left text-[11px] text-[#6CC6FF] hover:bg-[#3B9EFF]/15 flex items-center gap-2 cursor-pointer"
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                    <span>Sign In to YTEC</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         )}
 
         {/* Colony Event Notification Center */}

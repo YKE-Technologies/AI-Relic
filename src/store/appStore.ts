@@ -71,9 +71,13 @@ interface AppStoreState {
   navCollapsed: boolean;
   inspectorOpen: boolean;
   settingsOpen: boolean;
+  settingsTab: "appearance" | "audio" | "keybinds" | "general" | "cloud" | "ai" | "baseline";
+  signInModalOpen: boolean;
   uiScale: number;
   activeCommsRoomId: string;
   activeCommsPeerId: string | null;
+  commsUnreadCount: number;
+  commsRealtimeNonce: number;
   relicChatEntries: RelicChatEntry[];
 
   // 4D Map & Cartography state
@@ -96,7 +100,14 @@ interface AppStoreState {
   updateJournalPath: (path: string) => Promise<void>;
   setActiveView: (view: NavSection) => void;
   setSettingsOpen: (open: boolean) => void;
+  setSettingsTab: (
+    tab: "appearance" | "audio" | "keybinds" | "general" | "cloud" | "ai" | "baseline"
+  ) => void;
+  openSettingsTab: (
+    tab: "appearance" | "audio" | "keybinds" | "general" | "cloud" | "ai" | "baseline"
+  ) => void;
   toggleSettingsOpen: () => void;
+  setSignInModalOpen: (open: boolean) => void;
   setActiveLayer: (layer: DataLayer) => Promise<void>;
   setSelectedBodyId: (bodyId: number | null) => void;
   setCompareBodyId: (bodyId: number) => void;
@@ -109,6 +120,9 @@ interface AppStoreState {
   setRelicChatEntryRating: (entryId: string, rating: RelicTurnRating) => void;
   clearRelicChatEntries: () => void;
   setActiveCommsRoom: (roomId: string, peerId?: string | null) => void;
+  incrementCommsUnread: () => void;
+  clearCommsUnread: () => void;
+  bumpCommsRealtime: () => void;
   openDirectMessage: (peerUserId: string) => void;
   getThermalMode: () => FusionThermalMode;
 
@@ -185,6 +199,8 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   navCollapsed: readBoolPref("relic.ui.navCollapsed", false),
   inspectorOpen: readBoolPref("relic.ui.inspectorOpen", true),
   settingsOpen: false,
+  settingsTab: "appearance",
+  signInModalOpen: false,
   uiScale: (() => {
     try {
       const raw = window.localStorage.getItem("relic.ui.scale");
@@ -197,6 +213,8 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   })(),
   activeCommsRoomId: "channel:colony-ops",
   activeCommsPeerId: null,
+  commsUnreadCount: 0,
+  commsRealtimeNonce: 0,
   relicChatEntries: initialRelicEntries(),
 
   epochUtcS: Math.floor(Date.now() / 1000),
@@ -294,11 +312,24 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       set({ settingsOpen: true });
       return;
     }
-    set({ activeView: view, settingsOpen: false });
+    set((s) => ({
+      activeView: view,
+      settingsOpen: false,
+      commsUnreadCount: view === "comms" ? 0 : s.commsUnreadCount,
+    }));
   },
 
+  incrementCommsUnread: () =>
+    set((s) => ({ commsUnreadCount: Math.min(99, s.commsUnreadCount + 1) })),
+  clearCommsUnread: () => set({ commsUnreadCount: 0 }),
+  bumpCommsRealtime: () =>
+    set((s) => ({ commsRealtimeNonce: s.commsRealtimeNonce + 1 })),
+
   setSettingsOpen: (open) => set({ settingsOpen: open }),
+  setSettingsTab: (tab) => set({ settingsTab: tab }),
+  openSettingsTab: (tab) => set({ settingsOpen: true, settingsTab: tab }),
   toggleSettingsOpen: () => set((s) => ({ settingsOpen: !s.settingsOpen })),
+  setSignInModalOpen: (open) => set({ signInModalOpen: open }),
 
   setActiveLayer: async (layer) => {
     set({ activeLayer: layer });

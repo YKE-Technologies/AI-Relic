@@ -31,6 +31,7 @@ import type {
   UserProfile,
   UserProfilePatch,
   YtecAuthStatus,
+  YtecEmailSignUpResult,
 } from "./types";
 
 export function isTauriRuntime(): boolean {
@@ -378,6 +379,45 @@ export async function signInDiscordYtec(): Promise<YtecAuthStatus> {
     return invoke<YtecAuthStatus>("sign_in_discord_ytec");
   }
   throw new Error("Discord OAuth requires the desktop Tauri runtime.");
+}
+
+export async function signInEmailYtec(
+  email: string,
+  password: string
+): Promise<YtecAuthStatus> {
+  if (isTauriRuntime()) {
+    return invoke<YtecAuthStatus>("sign_in_email_ytec", { email, password });
+  }
+  throw new Error("Email sign-in requires the desktop Tauri runtime.");
+}
+
+export async function signUpEmailYtec(
+  email: string,
+  password: string,
+  cmdrName?: string
+): Promise<YtecEmailSignUpResult> {
+  if (isTauriRuntime()) {
+    return invoke<YtecEmailSignUpResult>("sign_up_email_ytec", {
+      email,
+      password,
+      cmdrName: cmdrName?.trim() ? cmdrName.trim() : null,
+    });
+  }
+  throw new Error("Account creation requires the desktop Tauri runtime.");
+}
+
+export async function resetPasswordYtec(email: string): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>("reset_password_ytec", { email });
+  }
+  throw new Error("Password reset requires the desktop Tauri runtime.");
+}
+
+export async function updateYtecPassword(newPassword: string): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>("update_ytec_password", { newPassword });
+  }
+  throw new Error("Password update requires the desktop Tauri runtime.");
 }
 
 export async function signOutYtec(): Promise<void> {
@@ -1248,6 +1288,20 @@ export async function syncYtecTerritory(): Promise<
     );
   }
   return [];
+}
+
+export interface RealtimeAuthTicket {
+  supabaseUrl: string;
+  anonKey: string;
+  accessToken: string;
+  userId: string;
+}
+
+export async function getRealtimeAuthTicket(): Promise<RealtimeAuthTicket | null> {
+  if (isTauriRuntime()) {
+    return invoke<RealtimeAuthTicket | null>("get_realtime_auth_ticket");
+  }
+  return null;
 }
 
 export async function listTimelineEvents(): Promise<

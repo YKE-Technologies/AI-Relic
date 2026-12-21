@@ -65,6 +65,7 @@ export function CommsPage() {
   const authStatus = useAppStore((s) => s.authStatus);
   const activeCommsRoomId = useAppStore((s) => s.activeCommsRoomId);
   const activeCommsPeerId = useAppStore((s) => s.activeCommsPeerId);
+  const commsRealtimeNonce = useAppStore((s) => s.commsRealtimeNonce);
   const setActiveCommsRoom = useAppStore((s) => s.setActiveCommsRoom);
   const setActiveView = useAppStore((s) => s.setActiveView);
   const setSelectedBodyId = useAppStore((s) => s.setSelectedBodyId);
@@ -147,7 +148,7 @@ export function CommsPage() {
 
   useEffect(() => {
     void loadRoom();
-  }, [loadRoom]);
+  }, [loadRoom, commsRealtimeNonce]);
 
   // Lightweight background refresh while Comms is open so new dispatches appear automatically
   useEffect(() => {
@@ -725,6 +726,21 @@ export function CommsPage() {
                           )}
                         </>
                       )}
+                      {m.attachment.kind === "screenshot" && (
+                        <div className="flex flex-col gap-1.5 text-left">
+                          <img
+                            src={m.attachment.dataUrl}
+                            alt={m.attachment.fileName}
+                            className="max-w-[280px] max-h-[160px] object-cover border border-[#242936]"
+                          />
+                          <span className="text-[10px] text-[#4FB39A]">
+                            {m.attachment.bodyName ?? m.attachment.systemName ?? "HIP 88323"}
+                            {m.attachment.latitudeDeg != null && m.attachment.longitudeDeg != null
+                              ? ` (${m.attachment.latitudeDeg.toFixed(1)}°, ${m.attachment.longitudeDeg.toFixed(1)}°)`
+                              : ""}
+                          </span>
+                        </div>
+                      )}
                     </button>
                   )}
                 </div>
@@ -792,7 +808,9 @@ export function CommsPage() {
                     ? stagedAttachment.name
                     : stagedAttachment.kind === "depot"
                       ? stagedAttachment.stationName
-                      : stagedAttachment.callsign}
+                      : stagedAttachment.kind === "carrier"
+                        ? stagedAttachment.callsign
+                        : stagedAttachment.fileName}
                 </span>
                 <button
                   type="button"

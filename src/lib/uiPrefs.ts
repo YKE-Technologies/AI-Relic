@@ -67,8 +67,10 @@ export const HIDEABLE_WORKSPACES: ReadonlyArray<{
   { id: "commodities", label: "Commodities" },
   { id: "economy", label: "Overview" },
   { id: "factions", label: "Factions" },
+  { id: "territory", label: "Territory" },
   { id: "galnet", label: "GalNet" },
   { id: "comms", label: "Comms" },
+  { id: "gallery", label: "Gallery" },
 ];
 
 export interface AccountUiPrefs {

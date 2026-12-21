@@ -10,7 +10,7 @@ export interface WorkspaceKeybindTarget {
 
 export const WORKSPACE_KEYBIND_TARGETS: readonly WorkspaceKeybindTarget[] = [
   { id: "dashboard", label: "Dashboard" },
-  { id: "map3d", label: "System Map" },
+  { id: "map3d", label: "3D Map" },
   { id: "orrery2d", label: "2D Orrery" },
   { id: "planetary", label: "Planetary" },
   { id: "construction", label: "Construction" },
@@ -19,8 +19,10 @@ export const WORKSPACE_KEYBIND_TARGETS: readonly WorkspaceKeybindTarget[] = [
   { id: "commodities", label: "Commodities" },
   { id: "economy", label: "System Overview" },
   { id: "factions", label: "Factions" },
+  { id: "territory", label: "Territory" },
   { id: "archive", label: "Lore Archive" },
   { id: "comms", label: "Comms" },
+  { id: "gallery", label: "Gallery" },
   { id: "roster", label: "YTEC Roster" },
   { id: "profile", label: "My Profile" },
   { id: "relic", label: "Nadir (NDR-11)", requiresAiCore: true },

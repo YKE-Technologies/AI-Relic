@@ -12,17 +12,19 @@ export interface ShareOpsCardInput {
 
 const JUMP_LABELS: Partial<Record<NavSection, string>> = {
   dashboard: "Dashboard",
-  map3d: "System Map",
+  map3d: "3D Map",
   orrery2d: "2D Orrery",
   planetary: "Planetary",
   construction: "Construction",
   mining: "Mining",
   carriers: "Carriers",
   economy: "System Overview",
-  factions: "Factions & Territory",
+  factions: "HIP 88323 Factions",
+  territory: "Territory",
   archive: "Lore Archive",
   commodities: "Commodities",
   comms: "Comms",
+  gallery: "Gallery",
 };
 
 export function labelForJumpView(view: NavSection): string {
@@ -32,12 +34,12 @@ export function labelForJumpView(view: NavSection): string {
 export async function shareOpsCardToComms(
   input: ShareOpsCardInput
 ): Promise<void> {
-  const room = input.roomId ?? "general";
+  const room = input.roomId ?? "channel:colony-ops";
   const body = `[${input.tag.toUpperCase()}] ${input.title}\n${input.summary}\n[JUMP:${input.jumpView}]`;
   await sendChannelMessage(room, "channel", body);
   useToastStore.getState().pushSimpleToast({
     title: "Shared to Comms",
-    detail: `Posted "${input.title}" to #${room}.`,
+    detail: `Posted "${input.title}" to ${room.replace("channel:", "#")}.`,
     severity: "success",
     durationMs: 2800,
   });

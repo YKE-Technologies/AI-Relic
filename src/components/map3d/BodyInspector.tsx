@@ -198,7 +198,7 @@ export function BodyInspector() {
                 if (activeView !== "map3d") setActiveView("map3d");
                 requestCameraFocus("selected_body", selectedBody.bodyId);
               }}
-              title="Focus camera on this body in System Map"
+              title="Focus camera on this body in 3D Map"
               className="px-2 py-1 border border-[#3B9EFF]/50 bg-[#3B9EFF]/10 text-[#6CC6FF] hover:bg-[#3B9EFF]/20 text-[10px] font-mono-tabular uppercase flex items-center gap-1 cursor-pointer"
             >
               <Crosshair className="w-3 h-3" />

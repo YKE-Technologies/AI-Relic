@@ -12,6 +12,7 @@ export type NavSection =
   | "commodities"
   | "carriers"
   | "factions"
+  | "territory"
   | "economy"
   | "galnet"
   | "beacons"
@@ -19,6 +20,7 @@ export type NavSection =
   | "archive"
   | "relic"
   | "comms"
+  | "gallery"
   | "roster"
   | "profile"
   | "settings";
@@ -307,6 +309,13 @@ export interface YtecAuthStatus {
   supabaseUrl: string | null;
 }
 
+export interface YtecEmailSignUpResult {
+  status: "signed_in" | "pending_approval" | "confirm_email" | string;
+  userId: string | null;
+  message: string;
+  authStatus: YtecAuthStatus | null;
+}
+
 export interface AuthStatusBundle {
   frontier: FrontierAuthStatus;
   ytec: YtecAuthStatus;
@@ -392,6 +401,21 @@ export type CommsAttachment =
       name?: string | null;
       parkedBody?: string;
       cargoSummary?: string;
+    }
+  | {
+      kind: "screenshot";
+      dataUrl: string;
+      fileName: string;
+      width: number;
+      height: number;
+      bodyId?: number | null;
+      bodyName?: string | null;
+      systemName?: string | null;
+      latitudeDeg?: number | null;
+      longitudeDeg?: number | null;
+      altitudeM?: number | null;
+      shipType?: string | null;
+      capturedAt?: string | null;
     };
 
 export interface CommsMessageDto {

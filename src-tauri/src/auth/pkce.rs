@@ -57,6 +57,14 @@ pub fn bind_loopback_listener() -> Result<(TcpListener, String), String> {
     Ok((listener, format!("http://127.0.0.1:{port}/callback")))
 }
 
+/// Binds a fixed loopback port (e.g. 47325) for providers like Frontier cAPI that require
+/// an exact pre-registered Redirect URI (`http://127.0.0.1:47325/callback`).
+pub fn bind_fixed_loopback_listener(port: u16) -> Result<(TcpListener, String), String> {
+    let listener = TcpListener::bind(("127.0.0.1", port))
+        .map_err(|e| format!("bind fixed loopback callback on 127.0.0.1:{port}: {e}"))?;
+    Ok((listener, format!("http://127.0.0.1:{port}/callback")))
+}
+
 /// Waits up to `timeout_secs` for the browser OAuth redirect and extracts `code` + `state`.
 pub fn wait_for_oauth_callback(
     listener: TcpListener,

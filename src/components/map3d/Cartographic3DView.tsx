@@ -81,9 +81,21 @@ interface BodySceneHandle {
   stemPositions: Float32Array | null;
 }
 
-export function Cartographic3DView() {
+export interface Cartographic3DViewProps {
+  /** Compact embedded mode for Construction -> Planning (hides BodyInspector, TimeController, and bottom HUD pills). */
+  embedded?: boolean;
+  /** Optional callback fired whenever a body is clicked in the 3D scene or label layer. */
+  onSelectBody?: (bodyId: number) => void;
+}
+
+export function Cartographic3DView({
+  embedded = false,
+  onSelectBody,
+}: Cartographic3DViewProps = {}) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const labelsLayerRef = useRef<HTMLDivElement | null>(null);
+  const onSelectBodyRef = useRef(onSelectBody);
+  onSelectBodyRef.current = onSelectBody;
 
   const snapshot = useAppStore((s) => s.snapshot);
   const catalog = useAppStore((s) => s.catalog);
@@ -1096,6 +1108,7 @@ export function Cartographic3DView() {
         el.onclick = (ev) => {
           ev.stopPropagation();
           useAppStore.getState().setSelectedBodyId(body.bodyId);
+          onSelectBodyRef.current?.(body.bodyId);
         };
         el.ondblclick = (ev) => {
           ev.stopPropagation();
@@ -1466,6 +1479,7 @@ export function Cartographic3DView() {
       const hitId = pickBodyAtEvent(ev);
       if (hitId !== null) {
         useAppStore.getState().setSelectedBodyId(hitId);
+        onSelectBodyRef.current?.(hitId);
       }
     };
     const onDblClick = (ev: MouseEvent) => {
@@ -2328,6 +2342,7 @@ export function Cartographic3DView() {
                 onChange={(e) => {
                   const id = Number(e.target.value);
                   setSelectedBodyId(id);
+                  onSelectBodyRef.current?.(id);
                   requestCameraFocus("selected_body", id);
                 }}
                 className="max-w-[148px] truncate bg-[#101218]/90 border border-[#242936] text-[10px] font-mono-tabular text-[#E6E8EE] px-2 py-1.5 focus:outline-none focus:border-[#3B9EFF]"
@@ -2533,6 +2548,7 @@ export function Cartographic3DView() {
           </div>
 
           {/* Bottom-Left BGS State Pill + Controls Hint (grouped so they never overlap) */}
+          {!embedded && (
           <div className="absolute bottom-3 left-3 z-30 flex items-center gap-2 max-w-[calc(100%-22rem)]">
             {snapshot?.systemBgs && (
               <button
@@ -2590,9 +2606,10 @@ export function Cartographic3DView() {
                 : `1:1 FLOATING ORIGIN · ${cameraMode.toUpperCase()} · WASD / Q-E FLY · CLICK BODY TO RE-ANCHOR`}
             </div>
           </div>
+          )}
 
           {/* Bottom-Right Live Commander Flight Telemetry Pill */}
-          {liveTelemetry?.selfAnchor?.inHip88323 && (
+          {!embedded && liveTelemetry?.selfAnchor?.inHip88323 && (
             <div className="absolute bottom-3 right-3 px-2.5 py-1.5 bg-[#101218]/92 border border-[#38D9F5]/45 text-[10px] font-mono-tabular flex items-center gap-2 z-20">
               <Navigation className="w-3.5 h-3.5 text-[#38D9F5] shrink-0" />
               <span
@@ -2656,11 +2673,11 @@ export function Cartographic3DView() {
           )}
         </div>
 
-        <BodyInspector />
+        {!embedded && <BodyInspector />}
       </div>
 
       {/* 4D Time Scrubber */}
-      <TimeController />
+      {!embedded && <TimeController />}
     </div>
   );
 }

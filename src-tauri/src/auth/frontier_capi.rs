@@ -76,13 +76,13 @@ pub async fn run_pkce_login(client_id: &str) -> Result<FrontierTokens, String> {
     }
 
     let pair = pkce::generate_pkce_pair();
-    let (listener, redirect_uri) = pkce::bind_loopback_listener()?;
+    let (listener, redirect_uri) = pkce::bind_fixed_loopback_listener(47325)?;
 
     let mut auth_url = Url::parse(CAPI_AUTH_URL).map_err(|e| format!("auth url: {e}"))?;
     auth_url
         .query_pairs_mut()
         .append_pair("response_type", "code")
-        .append_pair("audience", "frontier,steam,epic")
+        .append_pair("audience", "all")
         .append_pair("scope", "auth capi")
         .append_pair("client_id", trimmed_id)
         .append_pair("code_challenge", &pair.challenge)

@@ -140,7 +140,7 @@ export function DashboardPage() {
               className="px-3.5 py-2 border border-[#3B9EFF]/65 bg-[#3B9EFF]/18 text-[#EDF2FA] hover:bg-[#3B9EFF]/28 uppercase tracking-wider inline-flex items-center gap-2 cursor-pointer"
             >
               <Orbit className="w-4 h-4 text-[#6CC6FF]" />
-              <span>Launch 3D System Map</span>
+              <span>Launch 3D Map</span>
             </button>
             <button
               type="button"
@@ -357,7 +357,7 @@ export function DashboardPage() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => setActiveView("factions")}
+                  onClick={() => setActiveView("territory")}
                   className="text-[10px] uppercase text-[#6CC6FF] hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >
                   <span>Open Watchlist</span>
@@ -367,7 +367,7 @@ export function DashboardPage() {
 
               {territoryPulse.total === 0 ? (
                 <div className="p-3 bg-[#090A0D] border border-[#242936] text-xs text-[#8B93A7]">
-                  Open System &gt; Factions &gt; YTEC Territory and click Sync Territory to populate live squadron-wide BGS alerts.
+                  Open System &amp; BGS &gt; Territory and click Sync Territory to populate live squadron-wide BGS alerts.
                 </div>
               ) : territoryPulse.alerts.length === 0 ? (
                 <div className="p-3 bg-[#090A0D] border border-[#242936] text-xs text-[#4FB39A]">

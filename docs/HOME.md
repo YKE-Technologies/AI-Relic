@@ -7,6 +7,7 @@ Central Obsidian Map of Content for **AI-Relic** (`YKE Technologies — HIP 8832
 ## 1. Core App Source of Truth
 - **[COMMANDS.md](COMMANDS.md)** — Copy-paste PowerShell cheat sheet (Dev mode, `.exe` build, tests, Nadir training, Lore Vault sync, GPU/Ollama checks).
 - **[UI_GLOSSARY.md](UI_GLOSSARY.md)** — Shared UI & data-visualization terminology (TitleBar, NavRail, Workspace, KPI Card, Drawer, Modal, Popover, Toast, Bar/Line/Donut charts).
+- **[SITE_MAP.md](SITE_MAP.md)** — Complete application site tree, sign-in to Dashboard user flow, layout archetypes, and cross-workspace bridges.
 - **[ROADMAP.md](ROADMAP.md)** — Single release tracker (`v1.0.0` Shipped, `v1.1.0` Active Cut, `v2.0.0` Future).
 - **[PLAN.md](PLAN.md)** — Frozen v1 architecture blueprint, database schemas, and IPC contracts.
 - **[HIP_88323_SURVEY.md](HIP_88323_SURVEY.md)** — Exact astronomical bounds, barycentre rules, scale ladder (`5 × 10^12 : 1`), and `f64` precision proof.
@@ -36,6 +37,9 @@ Central Obsidian Map of Content for **AI-Relic** (`YKE Technologies — HIP 8832
 - **External Outreach & Drafts (`docs/drafts/`):**
   - [FRONTIER_PERMISSION_DRAFT.md](drafts/FRONTIER_PERMISSION_DRAFT.md)
 
-## 4. Nadir AI Core (Decoupled R&D Track)
+## 4. Hardware & Cockpit Integration
+- **[docs/hardware/COCKPIT_BLUEPRINT.md](hardware/COCKPIT_BLUEPRINT.md)** — Staged, ultra-low-budget Elite Dangerous cockpit chair & AI-Relic USB-C telemetry console blueprint (Stage 1 chair mounts + $4 RP2040 switch pod, Stage 2 containment enclosure + Fusion Core LED ring + custom KiCad PCB).
+
+## 5. Nadir AI Core (Decoupled R&D Track)
 - **[docs/nadir/README.md](nadir/README.md)** — Technical Nadir hub: 2025–2026 AI research & glossary, mathematical deep dive, v2 thinking core plan, voice & multimodal vision pipeline, 6-tier hardware ladder, temporal lore graph schema, MCP server blueprint, and archived v1 specs.
 - **[docs/nadir/persona/README.md](nadir/persona/README.md)** — Persona & speech sub-category: emergent identity & operational roles, proportional brevity (Grice / RLHF verbosity bias), conversational cadence (Conversation Analysis), and register & dry wit.

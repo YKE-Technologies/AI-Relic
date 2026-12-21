@@ -137,7 +137,7 @@ export function EconomyPage() {
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto bg-[#07080B] relic-page-pad">
-      <div className="max-w-[1440px] mx-auto w-full space-y-4">
+      <div className="w-full space-y-4">
         {/* Page Header + Focused Sub-Navigation */}
         <div className="border-b border-[#262D3D] space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -519,7 +519,7 @@ export function EconomyPage() {
                             <button
                               type="button"
                               onClick={() => handleFocusBody(row.bodyId)}
-                              title="Focus body in System Map"
+                              title="Focus body in 3D Map"
                               className="inline-flex items-center gap-1.5 text-[#EDF2FA] hover:text-[#6CC6FF] font-semibold cursor-pointer"
                             >
                               <Crosshair className="w-3 h-3 text-[#3B9EFF]" />

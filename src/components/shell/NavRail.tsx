@@ -14,9 +14,10 @@ import {
   Layers,
   LayoutDashboard,
   MessageSquareLock,
-  User,
+  Image,
   Users,
   Cpu,
+  Map,
   PanelLeftClose,
   PanelLeftOpen,
 } from "lucide-react";
@@ -41,41 +42,42 @@ interface NavGroup {
   items: NavItem[];
 }
 
+const DASHBOARD_ITEM: NavItem = {
+  id: "dashboard",
+  label: "Dashboard",
+  icon: LayoutDashboard,
+};
+
 const PRIMARY_GROUPS: NavGroup[] = [
-  {
-    label: "Home",
-    items: [
-      { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-    ],
-  },
   {
     label: "Maps",
     items: [
-      { id: "map3d", label: "System Map", icon: Globe2 },
+      { id: "map3d", label: "3D Map", icon: Globe2 },
       { id: "orrery2d", label: "2D Orrery", icon: Orbit },
       { id: "planetary", label: "Planetary", icon: Compass },
     ],
   },
   {
-    label: "Colony",
+    label: "Colony Ops",
     items: [
       { id: "construction", label: "Construction", icon: Hammer },
-      { id: "mining", label: "Mining", icon: Pickaxe },
+      { id: "commodities", label: "Commodities", icon: Package },
       { id: "carriers", label: "Carriers", icon: Ship },
+      { id: "mining", label: "Mining", icon: Pickaxe },
     ],
   },
   {
-    label: "System",
+    label: "System & BGS",
     items: [
       { id: "economy", label: "Overview", icon: Building2 },
       { id: "factions", label: "Factions", icon: Flag },
+      { id: "territory", label: "Territory", icon: Map },
     ],
   },
   {
-    label: "Galactic",
+    label: "Archive",
     items: [
       { id: "archive", label: "Lore Archive", icon: Layers },
-      { id: "commodities", label: "Commodities", icon: Package },
     ],
   },
 ];
@@ -88,13 +90,14 @@ const RELIC_ITEM: NavItem = {
 
 const SOCIAL_ITEMS: NavItem[] = [
   { id: "comms", label: "Comms", icon: MessageSquareLock },
+  { id: "gallery", label: "Gallery", icon: Image },
   { id: "roster", label: "Roster", icon: Users },
-  { id: "profile", label: "Profile", icon: User },
 ];
 
 export function NavRail() {
   const activeView = useAppStore((s) => s.activeView);
   const setActiveView = useAppStore((s) => s.setActiveView);
+  const commsUnreadCount = useAppStore((s) => s.commsUnreadCount);
   const activeLayer = useAppStore((s) => s.activeLayer);
   const aiCoreEnabled = useAppStore(
     (s) => s.aiCoreStatus?.enabled ?? s.snapshot?.aiCoreEnabled ?? false
@@ -165,6 +168,15 @@ export function NavRail() {
             {item.label}
           </span>
         )}
+        {item.id === "comms" && commsUnreadCount > 0 && (
+          <span
+            className={`${
+              navCollapsed ? "absolute top-1 right-1" : "ml-auto"
+            } px-1.5 py-0.2 rounded-full bg-[#4FB39A] text-[#07080B] text-[9px] font-mono-tabular font-bold leading-tight`}
+          >
+            {commsUnreadCount > 9 ? "9+" : commsUnreadCount}
+          </span>
+        )}
       </button>
     );
   };
@@ -201,8 +213,17 @@ export function NavRail() {
           </button>
         </div>
 
+        {/* Pinned Top Anchor: Dashboard (no redundant single-item group) */}
+        <div className="flex flex-col gap-0.5">
+          {renderNavButton(DASHBOARD_ITEM)}
+        </div>
+
         {PRIMARY_GROUPS.map((grp) => {
-          const visibleItems = grp.items.filter(
+          const groupItems =
+            grp.label === "Archive" && aiCoreEnabled
+              ? [...grp.items, RELIC_ITEM]
+              : grp.items;
+          const visibleItems = groupItems.filter(
             (it) => !hiddenSet.has(it.id) || it.id === activeView
           );
           if (visibleItems.length === 0) return null;
@@ -233,54 +254,25 @@ export function NavRail() {
             </div>
           );
         })}
-
-        {aiCoreEnabled && (() => {
-          const collapsed = !navCollapsed && groupCollapse.isCollapsed("Relic Core");
-          const hasActive = activeView === RELIC_ITEM.id;
-          return (
-            <div className="flex flex-col gap-0.5">
-              {!navCollapsed && (
-                <button
-                  type="button"
-                  onClick={() => groupCollapse.toggle("Relic Core")}
-                  className="w-full px-3.5 pt-1 pb-0.5 flex items-center justify-between text-[9.5px] font-mono-tabular uppercase tracking-[0.18em] text-[#5A6275] hover:text-[#9AA3B8] transition-colors cursor-pointer"
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    <span>Relic Core</span>
-                    {collapsed && hasActive && (
-                      <span className={`w-1.5 h-1.5 rounded-full ${activeBarColor}`} />
-                    )}
-                  </span>
-                  {collapsed ? (
-                    <ChevronRight className="w-3 h-3" />
-                  ) : (
-                    <ChevronDown className="w-3 h-3" />
-                  )}
-                </button>
-              )}
-              {!collapsed && renderNavButton(RELIC_ITEM)}
-            </div>
-          );
-        })()}
       </nav>
 
-      {/* Bottom Docked Social Section (Settings cogwheel lives in TitleBar) */}
+      {/* Bottom Docked Squadron Section (Profile/Account lives in TitleBar Account Pill) */}
       <div className="flex flex-col">
         <nav
-          aria-label="Social"
+          aria-label="Squadron"
           className="border-t border-[#242936] py-2 flex flex-col gap-0.5 bg-[#0E1016]"
         >
           {!navCollapsed && (() => {
-            const collapsed = groupCollapse.isCollapsed("Social");
+            const collapsed = groupCollapse.isCollapsed("Squadron");
             const hasActive = SOCIAL_ITEMS.some((it) => it.id === activeView);
             return (
               <button
                 type="button"
-                onClick={() => groupCollapse.toggle("Social")}
+                onClick={() => groupCollapse.toggle("Squadron")}
                 className="w-full px-3.5 pb-0.5 flex items-center justify-between text-[9.5px] font-mono-tabular uppercase tracking-[0.18em] text-[#5A6275] hover:text-[#9AA3B8] transition-colors cursor-pointer"
               >
                 <span className="inline-flex items-center gap-1.5">
-                  <span>Social</span>
+                  <span>Squadron</span>
                   {collapsed && hasActive && (
                     <span className={`w-1.5 h-1.5 rounded-full ${activeBarColor}`} />
                   )}
@@ -293,7 +285,7 @@ export function NavRail() {
               </button>
             );
           })()}
-          {(navCollapsed || !groupCollapse.isCollapsed("Social")) &&
+          {(navCollapsed || !groupCollapse.isCollapsed("Squadron")) &&
             SOCIAL_ITEMS.filter(
               (it) => !hiddenSet.has(it.id) || it.id === activeView
             ).map(renderNavButton)}
