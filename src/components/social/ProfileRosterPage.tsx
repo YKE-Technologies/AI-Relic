@@ -17,8 +17,10 @@ import {
 } from "lucide-react";
 import {
   getE2eeIdentity,
+  getHaulerStats,
   rotateE2eeIdentity,
   updateUserProfile,
+  type HaulerStatsSummary,
 } from "../../lib/ipc";
 import { formatTimezoneClock } from "../../lib/social/timezones";
 import type { E2eeIdentityInfo, UserProfile } from "../../lib/types";
@@ -102,7 +104,11 @@ function AvatarCircle({
   );
 }
 
-export function ProfileRosterPage() {
+export function ProfileRosterPage({
+  mode,
+}: {
+  mode?: ProfileSubTab;
+} = {}) {
   const snapshot = useAppStore((s) => s.snapshot);
   const refreshJournalStatus = useAppStore((s) => s.refreshJournalStatus);
   const setActiveView = useAppStore((s) => s.setActiveView);
@@ -113,6 +119,9 @@ export function ProfileRosterPage() {
   const [e2eeIdentity, setE2eeIdentity] = useState<E2eeIdentityInfo | null>(
     null
   );
+  const [haulerStats, setHaulerStats] = useState<HaulerStatsSummary | null>(
+    null
+  );
   const [confirmRotate, setConfirmRotate] = useState(false);
   const [rotatingKey, setRotatingKey] = useState(false);
   const [clockNowMs, setClockNowMs] = useState(() => Date.now());
@@ -120,6 +129,9 @@ export function ProfileRosterPage() {
   useEffect(() => {
     void getE2eeIdentity()
       .then(setE2eeIdentity)
+      .catch(() => {});
+    void getHaulerStats()
+      .then(setHaulerStats)
       .catch(() => {});
     const timer = window.setInterval(() => setClockNowMs(Date.now()), 30_000);
     return () => window.clearInterval(timer);
@@ -131,7 +143,11 @@ export function ProfileRosterPage() {
   const claims = snapshot?.claims ?? [];
   const plans = snapshot?.plans ?? [];
 
-  const [subTab, setSubTab] = useState<ProfileSubTab>("my_profile");
+  const [subTab, setSubTab] = useState<ProfileSubTab>(mode ?? "my_profile");
+
+  useEffect(() => {
+    if (mode) setSubTab(mode);
+  }, [mode]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const rosterCollapse = useCollapsibleSet("roster.cards");
   const sec = useCollapsibleSet("profile.sections");
@@ -267,6 +283,21 @@ export function ProfileRosterPage() {
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
       {/* Sub-tab header */}
       <div className="px-5 py-2.5 border-b border-[#242936] bg-[#101218]/90 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        {mode ? (
+          <div className="inline-flex items-center gap-2 font-mono-tabular text-xs uppercase tracking-[0.14em] text-[#EDF2FA]">
+            {mode === "roster" ? (
+              <>
+                <Users className="w-4 h-4 text-[#6CC6FF]" />
+                <span>YTEC Squadron Roster ({roster.length})</span>
+              </>
+            ) : (
+              <>
+                <User className="w-4 h-4 text-[#6CC6FF]" />
+                <span>Commander Profile</span>
+              </>
+            )}
+          </div>
+        ) : (
         <div className="inline-flex border border-[#242936] font-mono-tabular text-[11px]">
           <button
             type="button"
@@ -293,6 +324,7 @@ export function ProfileRosterPage() {
             <span>YTEC Roster ({roster.length})</span>
           </button>
         </div>
+        )}
 
         <button
           type="button"
@@ -1038,6 +1070,112 @@ export function ProfileRosterPage() {
                 );
               })}
             </div>
+            )}
+
+            {/* Passive Colony Hauler Ledger (Polite, Non-Intrusive Logistics Summary) */}
+            {haulerStats && (
+              <div className="bg-[#101218] border border-[#242936] p-4 space-y-3 font-mono-tabular">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs uppercase tracking-[0.14em] text-[#EDF2FA]">
+                    HIP 88323 Colony Haulage Ledger
+                  </div>
+                  <div className="flex items-center gap-3 text-[10px] text-[#8B93A7]">
+                    <span>
+                      DELIVERED:{" "}
+                      <strong className="text-[#4FB39A]">
+                        {haulerStats.totalColonyTons.toLocaleString()} t
+                      </strong>
+                    </span>
+                    <span>
+                      RUNS:{" "}
+                      <strong className="text-[#6CC6FF]">
+                        {haulerStats.totalDeliveries.toLocaleString()}
+                      </strong>
+                    </span>
+                    <span>
+                      BUILT SLOTS:{" "}
+                      <strong className="text-[#F5C97B]">
+                        {haulerStats.totalBuiltSlots}
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+
+                {haulerStats.commanders.length === 0 ? (
+                  <div className="p-3 bg-[#090A0D] border border-[#242936] text-[11px] font-sans text-[#8B93A7]">
+                    No depot deliveries logged yet. Contributions from Elite Dangerous journals accumulate here automatically.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                    <div className="space-y-2">
+                      <div className="text-[10px] uppercase tracking-[0.14em] text-[#8B93A7]">
+                        Squadron Contributors
+                      </div>
+                      {haulerStats.commanders.map((c, idx) => {
+                        const maxTons = Math.max(
+                          1,
+                          haulerStats.commanders[0]?.totalTons ?? 1
+                        );
+                        const pct = Math.max(
+                          4,
+                          Math.round((c.totalTons / maxTons) * 100)
+                        );
+                        return (
+                          <div
+                            key={c.cmdrName}
+                            className="p-2.5 bg-[#090A0D] border border-[#242936] space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2 text-[11px]">
+                              <span className="text-[#EDF2FA] truncate">
+                                <span className="text-[#5A6275] mr-1.5">
+                                  #{idx + 1}
+                                </span>
+                                CMDR {c.cmdrName}
+                              </span>
+                              <span className="text-[#4FB39A] font-semibold shrink-0">
+                                {c.totalTons.toLocaleString()} t
+                                <span className="text-[#8B93A7] font-normal ml-1.5">
+                                  · {c.deliveries} run{c.deliveries === 1 ? "" : "s"}
+                                  {c.builtCount > 0 ? ` · ${c.builtCount} built` : ""}
+                                </span>
+                              </span>
+                            </div>
+                            <div className="h-1 bg-[#161922] overflow-hidden">
+                              <div
+                                className="h-full bg-[#4FB39A]/80"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {haulerStats.topCommodities.length > 0 && (
+                      <div className="space-y-2">
+                        <div className="text-[10px] uppercase tracking-[0.14em] text-[#8B93A7]">
+                          Top Hauled Commodities
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {haulerStats.topCommodities.slice(0, 8).map((item) => (
+                            <div
+                              key={item.symbol}
+                              className="px-2.5 py-1.5 bg-[#090A0D] border border-[#242936] flex items-center justify-between gap-2 text-[10px]"
+                            >
+                              <span className="text-[#C8D0E0] truncate">
+                                {item.displayName}
+                              </span>
+                              <span className="text-[#6CC6FF] font-semibold shrink-0">
+                                {item.tons.toLocaleString()} t
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
           </section>
         )}

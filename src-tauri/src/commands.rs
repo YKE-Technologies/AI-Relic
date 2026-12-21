@@ -2067,3 +2067,21 @@ pub fn delete_ui_review_snapshot(stem: String) -> Result<(), String> {
     }
     Ok(())
 }
+
+#[tauri::command]
+pub fn get_mining_snapshot(state: State<'_, AppState>) -> Result<db::MiningSnapshot, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::load_mining_snapshot(&conn)
+}
+
+#[tauri::command]
+pub fn reset_mining_session(state: State<'_, AppState>) -> Result<String, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::reset_mining_session_now(&conn)
+}
+
+#[tauri::command]
+pub fn get_hauler_stats(state: State<'_, AppState>) -> Result<db::HaulerStatsSummary, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::load_hauler_stats(&conn)
+}

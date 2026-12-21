@@ -35,13 +35,18 @@ All core phases are built, tested (`36` Rust + `50` Vitest), and tagged locally:
 
 ---
 
-## Next Active Cut — `v1.1.0` (Mining, Embedded Map, Customization & Cloud Gate)
-- [ ] **Mining & Materials Tab (Rhino / Planetary + Ring Mining)** — surface & ring mining tracker backed by `MiningRefined`, `Materials`, `ShipLocker`, and `SAASignalsFound`, mapped against active depot deficits and carrier backfill.
+## Shipped Cut — `v1.1.0` (Local-First Bundle: Mining, UI Customization & Hauler Stats)
+
+- [x] **Mining & Materials Tab (Rhino / Planetary + Ring Mining)** — see [14-mining-materials-rhino.md](plans/14-mining-materials-rhino.md) (surface & ring extraction tracker backed by `LaunchSRV` `mev_rhino`, `MiningRefined`, `MaterialCollected`, `ProspectedAsteroid`, `AsteroidCracked`, `Materials`, `ShipLocker`, and `SAASignalsFound`, cross-matched against active depot deficits).
+- [x] **Per-Account UI Customization** — saved accent palette presets (`Fusion Blue`, `Cockpit Amber`, `Thermal Crimson`, `Survey Emerald`) and workspace show/hide preferences per profile.
+- [x] **Passive Colony Hauler Stats & Ranking** — polite per-CMDR hauled tonnage, delivery runs, built slots, and top commodities ledger in `Roster & Profile`.
+
+## Queued Follow-Up — `v1.1.1` (Map Reuse, Media & Cloud Gate — Parked)
+
 - [ ] **Reusable 3D / Bird's-Eye System Map in Planning** — extract `Cartographic3DView` into a shared prop-driven `SystemMapCanvas` so Planning lets you click orbiting bodies directly.
-- [ ] **Per-Account UI Customization** — saved accent palette presets and workspace pin/hide preferences per user profile.
-- [ ] **Passive Colony Hauler Stats & Ranking** — polite per-CMDR hauled tonnage and completed constructions in Social/Profile.
 - [ ] **Unified `F10` Screenshot -> Comms Sharing** — attach live HIP 88323 telemetry to recent `F10` captures for 1-click WebP sharing in Comms.
-- [ ] **Live YTEC Cloud Gate (Phase 6B)** — apply Supabase migrations `0001`–`0006`, verify 2-user `architect`/`hauler` RLS + E2EE DM + live Frontier cAPI carrier pull.
+- [ ] **Expanded Role System Audit & Multi-Discipline Squadron Ranking** — audit `architect` / `hauler` role checks across local vs cloud sessions, plus polite multi-discipline stats & ranking (Colony Hauling, Mining, Trade, Exploration).
+- [ ] **Live YTEC Cloud Gate (Phase 6B — Paused)** — apply Supabase migrations `0001`–`0006`, verify 2-user `architect`/`hauler` RLS + E2EE DM + live Frontier cAPI carrier pull.
 
 ---
 

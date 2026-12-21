@@ -530,7 +530,7 @@ export function Orrery2DView() {
         )}
 
         {layout === "horizontal_moons" ? (
-          <div className="flex-1 flex flex-col gap-3 min-w-0">
+          <div className="flex flex-col gap-2.5 min-w-0">
             {directChildren.map((child) => {
               const moons = childrenMap.get(child.bodyId) ?? [];
               return (
@@ -554,8 +554,8 @@ export function Orrery2DView() {
                   />
                   {moons.length > 0 && (
                     <>
-                      <div className="w-4 h-px bg-[#32394B] shrink-0" />
-                      <div className="flex-1 flex items-center justify-between gap-2 min-w-0">
+                      <div className="w-3.5 h-px bg-[#32394B] shrink-0" />
+                      <div className="flex items-center gap-1.5 min-w-0">
                         {moons.map((moon) => {
                           if (moon.bodyType === "Barycentre") {
                             const subPair = childrenMap.get(moon.bodyId) ?? [];
@@ -621,7 +621,7 @@ export function Orrery2DView() {
             })}
           </div>
         ) : (
-        <div className="flex-1 flex items-start justify-between gap-2.5 xl:gap-4 min-w-0">
+        <div className="flex items-start gap-2.5 min-w-0">
           {directChildren.map((child) => {
             // Binary barycentre pair (e.g. barycentre 9 -> A4/A5, barycentre 41 -> C5/C6)
             if (child.bodyType === "Barycentre") {
@@ -780,7 +780,7 @@ export function Orrery2DView() {
   return (
     <div className="flex-1 min-h-0 flex overflow-hidden">
       <div className="flex-1 min-w-0 overflow-y-auto p-5">
-        <div className="max-w-[1680px] mx-auto w-full space-y-4">
+        <div className="max-w-[1220px] mx-auto w-full space-y-4">
         {/* Legend Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-[#101218] border border-[#242936] text-[10px] font-mono-tabular text-[#8B93A7]">
           <div className="flex items-center gap-4">
@@ -845,7 +845,7 @@ export function Orrery2DView() {
             Binary Sub-System BC · Barycentre #2 (~26,148 – 28,679 LS from Star A)
           </div>
 
-          <div className="grid grid-cols-1 xl:grid-cols-[minmax(360px,1fr)_minmax(680px,1.85fr)] gap-3.5 items-stretch">
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(360px,auto)_minmax(0,1fr)] gap-3.5 items-stretch">
             {renderLane(
               "star_b",
               "Star B (M Red Dwarf)",

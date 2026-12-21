@@ -163,6 +163,9 @@ pub fn run() {
             commands::list_sound_packs,
             commands::read_sound_pack_cue,
             commands::open_sound_packs_folder,
+            commands::get_mining_snapshot,
+            commands::reset_mining_session,
+            commands::get_hauler_stats,
         ])
         .build(tauri::generate_context!())
         .expect("error while building AI-Relic Tauri application")

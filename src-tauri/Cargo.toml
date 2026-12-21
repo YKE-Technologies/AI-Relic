@@ -1,6 +1,6 @@
 [package]
 name = "ai-relic"
-version = "1.0.1"
+version = "1.1.0"
 description = "YKE Technologies HIP 88323 Colony Operations — AI Relic Containment Shell"
 authors = ["YKE Technologies"]
 edition = "2021"

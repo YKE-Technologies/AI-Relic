@@ -115,7 +115,7 @@ export function KeybindsPanel() {
       </p>
 
       <div
-        className={`grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 ${
+        className={`grid grid-cols-1 sm:grid-cols-2 gap-1.5 ${
           config.enabled ? "" : "opacity-45 pointer-events-none"
         }`}
       >

@@ -6,17 +6,25 @@ import {
   Globe2,
   Compass,
   Hammer,
+  Pickaxe,
   Package,
   Ship,
   Flag,
   Building2,
   MessageSquareLock,
+  User,
   Users,
   Cpu,
   PanelLeftClose,
   PanelLeftOpen,
 } from "lucide-react";
 import type { NavSection } from "../../lib/types";
+import {
+  getPaletteSpec,
+  loadAccountUiPrefs,
+  subscribeAccountUiPrefs,
+  type AccountUiPrefs,
+} from "../../lib/uiPrefs";
 import { useCollapsibleSet } from "../../lib/useCollapsible";
 import { useAppStore } from "../../store/appStore";
 
@@ -44,6 +52,7 @@ const PRIMARY_GROUPS: NavGroup[] = [
     label: "Colony",
     items: [
       { id: "construction", label: "Construction", icon: Hammer },
+      { id: "mining", label: "Mining", icon: Pickaxe },
       { id: "carriers", label: "Carriers", icon: Ship },
       { id: "commodities", label: "Commodities", icon: Package },
     ],
@@ -65,7 +74,8 @@ const RELIC_ITEM: NavItem = {
 
 const SOCIAL_ITEMS: NavItem[] = [
   { id: "comms", label: "Comms", icon: MessageSquareLock },
-  { id: "profile", label: "Roster & Profile", icon: Users },
+  { id: "roster", label: "Roster", icon: Users },
+  { id: "profile", label: "Profile", icon: User },
 ];
 
 export function NavRail() {
@@ -78,10 +88,21 @@ export function NavRail() {
   const aiCoreRunning = useAppStore((s) => s.aiCoreStatus?.running ?? false);
   const navCollapsedPref = useAppStore((s) => s.navCollapsed);
   const toggleNavCollapsed = useAppStore((s) => s.toggleNavCollapsed);
+  const userId = useAppStore(
+    (s) => s.snapshot?.activeProfile?.userId ?? "local:default"
+  );
+  const [uiPrefs, setUiPrefs] = useState<AccountUiPrefs>(() =>
+    loadAccountUiPrefs(userId)
+  );
   const groupCollapse = useCollapsibleSet("navrail.groups");
   const [compactViewport, setCompactViewport] = useState(
     () => typeof window !== "undefined" && window.innerWidth < 1024
   );
+
+  useEffect(() => {
+    setUiPrefs(loadAccountUiPrefs(userId));
+    return subscribeAccountUiPrefs(() => setUiPrefs(loadAccountUiPrefs(userId)));
+  }, [userId]);
 
   useEffect(() => {
     const onResize = () => setCompactViewport(window.innerWidth < 1024);
@@ -90,11 +111,13 @@ export function NavRail() {
   }, []);
 
   const navCollapsed = navCollapsedPref || compactViewport;
+  const hiddenSet = new Set(uiPrefs.hiddenWorkspaces);
+  const paletteSpec = getPaletteSpec(uiPrefs.palette);
 
   const activeBarColor =
-    activeLayer === "global" ? "bg-[#3B9EFF]" : "bg-[#D93848]";
+    activeLayer === "global" ? paletteSpec.barClass : "bg-[#EDF2FA]";
   const activeIconColor =
-    activeLayer === "global" ? "text-[#6CC6FF]" : "text-[#F04E5E]";
+    activeLayer === "global" ? paletteSpec.textClass : "text-[#EDF2FA]";
 
   const renderNavButton = (item: NavItem) => {
     const Icon = item.icon;
@@ -165,8 +188,12 @@ export function NavRail() {
         </div>
 
         {PRIMARY_GROUPS.map((grp) => {
+          const visibleItems = grp.items.filter(
+            (it) => !hiddenSet.has(it.id) || it.id === activeView
+          );
+          if (visibleItems.length === 0) return null;
           const collapsed = !navCollapsed && groupCollapse.isCollapsed(grp.label);
-          const hasActive = grp.items.some((it) => it.id === activeView);
+          const hasActive = visibleItems.some((it) => it.id === activeView);
           return (
             <div key={grp.label} className="flex flex-col gap-0.5">
               {!navCollapsed && (
@@ -188,7 +215,7 @@ export function NavRail() {
                   )}
                 </button>
               )}
-              {!collapsed && grp.items.map(renderNavButton)}
+              {!collapsed && visibleItems.map(renderNavButton)}
             </div>
           );
         })}
@@ -253,7 +280,9 @@ export function NavRail() {
             );
           })()}
           {(navCollapsed || !groupCollapse.isCollapsed("Social")) &&
-            SOCIAL_ITEMS.map(renderNavButton)}
+            SOCIAL_ITEMS.filter(
+              (it) => !hiddenSet.has(it.id) || it.id === activeView
+            ).map(renderNavButton)}
         </nav>
 
         {/* AI Core Status Strip — only visible when opted in */}

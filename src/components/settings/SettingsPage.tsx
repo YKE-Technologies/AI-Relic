@@ -4,6 +4,8 @@ import {
   ChevronDown,
   ChevronRight,
   Database,
+  Keyboard,
+  Palette,
   ShieldCheck,
   Radio,
   Layers,
@@ -14,6 +16,8 @@ import {
   Lock,
   LogOut,
   User,
+  Volume2,
+  X,
 } from "lucide-react";
 import {
   setAiCoreEnabled,
@@ -29,6 +33,7 @@ import { useCollapsibleSet } from "../../lib/useCollapsible";
 import { useAppStore } from "../../store/appStore";
 import { SoundPacksPanel } from "./SoundPacksPanel";
 import { KeybindsPanel } from "./KeybindsPanel";
+import { UiCustomizationPanel } from "./UiCustomizationPanel";
 
 function formatDistanceLs(ls: number | null): string {
   if (ls === null) return "BARYCENTRE";
@@ -52,6 +57,7 @@ export function SettingsPage() {
   const triggerJournalRescan = useAppStore((s) => s.triggerJournalRescan);
   const updateJournalPath = useAppStore((s) => s.updateJournalPath);
   const setActiveView = useAppStore((s) => s.setActiveView);
+  const setSettingsOpen = useAppStore((s) => s.setSettingsOpen);
   const setAiCoreStatus = useAppStore((s) => s.setAiCoreStatus);
 
   const [customJournalPath, setCustomJournalPath] = useState("");
@@ -76,9 +82,19 @@ export function SettingsPage() {
   const [aiMsg, setAiMsg] = useState<string | null>(null);
   const [aiErr, setAiErr] = useState<string | null>(null);
   const [settingsTab, setSettingsTab] = useState<
-    "general" | "cloud" | "ai" | "baseline"
-  >("general");
+    "appearance" | "audio" | "keybinds" | "general" | "cloud" | "ai" | "baseline"
+  >("appearance");
   const sec = useCollapsibleSet("settings.sections");
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSettingsOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [setSettingsOpen]);
 
   useEffect(() => {
     if (aiCoreStatus?.pinnedBinarySha256) {
@@ -105,17 +121,60 @@ export function SettingsPage() {
   const ytec = authStatus?.ytec;
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#07080B]">
-      {/* Compact Settings Sub-Navigation */}
-      <header className="border-b border-[#262D3D] bg-[#11141C]/95 px-5 lg:px-7 pt-3 shrink-0">
-        <div className="max-w-[1440px] mx-auto w-full flex flex-wrap items-center justify-between gap-2">
-          <nav className="flex items-center gap-1 font-mono-tabular text-[11px] overflow-x-auto">
+    <div
+      className="fixed inset-0 z-[75] bg-[#07080B]/80 backdrop-blur-[2px] flex items-center justify-center p-4 sm:p-6"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) setSettingsOpen(false);
+      }}
+    >
+      <div className="w-full max-w-[980px] h-[84vh] bg-[#101218] border border-[#242936] shadow-2xl flex flex-col overflow-hidden">
+        {/* Modal Top Header */}
+        <header className="h-11 px-4 border-b border-[#242936] bg-[#0E1016] flex items-center justify-between gap-3 shrink-0 font-mono-tabular">
+          <div className="flex items-center gap-2.5 text-xs uppercase tracking-[0.16em] text-[#EDF2FA]">
+            <span>Settings &amp; Containment</span>
+            {profile && (
+              <span className="text-[10px] text-[#8B93A7] normal-case">
+                · CMDR {profile.cmdrName}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {profile && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsOpen(false);
+                  setActiveView("profile");
+                }}
+                className="px-2 py-1 border border-[#242936] bg-[#090A0D] text-[10px] text-[#6CC6FF] hover:border-[#3B9EFF]/60 inline-flex items-center gap-1 cursor-pointer"
+              >
+                <User className="w-3 h-3" />
+                <span>Profile &amp; Roster</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(false)}
+              title="Close Settings (Esc)"
+              aria-label="Close Settings"
+              className="p-1.5 border border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#EDF2FA] hover:border-[#32394B] cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </header>
+
+        {/* Modal Body: Left Category List + Right Single-Column Content */}
+        <div className="flex-1 min-h-0 flex overflow-hidden">
+          <aside className="w-48 sm:w-52 border-r border-[#242936] bg-[#0E1016] p-2.5 flex flex-col gap-0.5 shrink-0 overflow-y-auto select-none font-mono-tabular">
+            <div className="px-2 pt-1 pb-1.5 text-[9.5px] uppercase tracking-[0.16em] text-[#5A6275]">
+              Preferences
+            </div>
             {(
               [
-                { id: "general", label: "Journals & Status", icon: FolderOpen },
-                { id: "cloud", label: "YTEC Cloud & Auth", icon: Cloud },
-                { id: "ai", label: "AI Core (Nadir)", icon: Cpu },
-                { id: "baseline", label: "HIP 88323 Baseline", icon: Database },
+                { id: "appearance", label: "Appearance", icon: Palette },
+                { id: "audio", label: "Audio & Packs", icon: Volume2 },
+                { id: "keybinds", label: "Keybinds", icon: Keyboard },
               ] as const
             ).map((t) => {
               const Icon = t.icon;
@@ -125,39 +184,66 @@ export function SettingsPage() {
                   key={t.id}
                   type="button"
                   onClick={() => setSettingsTab(t.id)}
-                  className={`px-3 py-1.5 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors border-b-2 ${
+                  className={`w-full px-2.5 py-2 text-left text-[11px] flex items-center gap-2 transition-colors cursor-pointer border-l-2 ${
                     active
-                      ? "border-[#3B9EFF] bg-[#3B9EFF]/12 text-[#EDF2FA]"
-                      : "border-transparent text-[#8B93A7] hover:text-[#E6E8EE] hover:bg-[#161922]/60"
+                      ? "border-l-[#3B9EFF] bg-[#161922] text-[#EDF2FA]"
+                      : "border-l-transparent text-[#8B93A7] hover:bg-[#161922]/60 hover:text-[#E6E8EE]"
                   }`}
                 >
                   <Icon
-                    className={`w-3.5 h-3.5 ${
-                      active ? "text-[#6CC6FF]" : "text-[#8B93A7]"
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      active ? "text-[#6CC6FF]" : "text-[#5A6275]"
                     }`}
                   />
-                  <span>{t.label}</span>
+                  <span className="truncate">{t.label}</span>
                 </button>
               );
             })}
-          </nav>
-          {profile && (
-            <button
-              type="button"
-              onClick={() => setActiveView("profile")}
-              className="hidden md:inline-flex items-center gap-1.5 pb-1.5 text-[10px] font-mono-tabular text-[#6CC6FF] hover:text-[#EDF2FA] cursor-pointer"
-            >
-              <User className="w-3 h-3" />
-              <span>CMDR {profile.cmdrName}</span>
-            </button>
-          )}
-        </div>
-      </header>
 
-      <div className="flex-1 min-h-0 overflow-y-auto relic-page-pad">
-      <div className="max-w-[1440px] mx-auto w-full space-y-4">
-      {settingsTab === "general" && (
-      <>
+            <div className="px-2 pt-3 pb-1.5 text-[9.5px] uppercase tracking-[0.16em] text-[#5A6275]">
+              System &amp; Sync
+            </div>
+            {(
+              [
+                { id: "general", label: "Journals & Status", icon: FolderOpen },
+                { id: "cloud", label: "YTEC Cloud", icon: Cloud },
+                ...(import.meta.env.DEV
+                  ? [{ id: "ai" as const, label: "AI Core (Nadir)", icon: Cpu }]
+                  : []),
+                { id: "baseline", label: "HIP 88323 Data", icon: Database },
+              ] as const
+            ).map((t) => {
+              const Icon = t.icon;
+              const active = settingsTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setSettingsTab(t.id)}
+                  className={`w-full px-2.5 py-2 text-left text-[11px] flex items-center gap-2 transition-colors cursor-pointer border-l-2 ${
+                    active
+                      ? "border-l-[#3B9EFF] bg-[#161922] text-[#EDF2FA]"
+                      : "border-l-transparent text-[#8B93A7] hover:bg-[#161922]/60 hover:text-[#E6E8EE]"
+                  }`}
+                >
+                  <Icon
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      active ? "text-[#6CC6FF]" : "text-[#5A6275]"
+                    }`}
+                  />
+                  <span className="truncate">{t.label}</span>
+                </button>
+              );
+            })}
+          </aside>
+
+          <div className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-5 bg-[#07080B]">
+            <div className="max-w-[740px] mx-auto w-full space-y-4">
+              {settingsTab === "appearance" && <UiCustomizationPanel />}
+              {settingsTab === "audio" && <SoundPacksPanel />}
+              {settingsTab === "keybinds" && <KeybindsPanel />}
+              {settingsTab === "general" && (
+              <>
       {/* Active Commander Profile Summary Link */}
       {profile && (
         <section className="bg-[#101218] border border-[#242936] px-4 py-3 flex flex-wrap items-center justify-between gap-3 font-mono-tabular">
@@ -263,9 +349,6 @@ export function SettingsPage() {
           </label>
         </div>
       </section>
-
-      <SoundPacksPanel />
-      <KeybindsPanel />
       </>
       )}
 
@@ -858,7 +941,9 @@ export function SettingsPage() {
         )}
       </section>
       )}
-      </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );

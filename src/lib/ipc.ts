@@ -888,6 +888,110 @@ export async function deleteUiReviewSnapshot(stem: string): Promise<void> {
   }
 }
 
+export interface MiningYieldSummary {
+  symbol: string;
+  displayName: string;
+  qty: number;
+  lastTimestamp: string;
+}
+
+export interface ProspectorMaterial {
+  name: string;
+  proportion: number;
+}
+
+export interface ProspectedAsteroidEntry {
+  id: number;
+  timestamp: string;
+  bodyName: string | null;
+  motherlode: string | null;
+  content: string | null;
+  materials: ProspectorMaterial[];
+}
+
+export interface PilotMaterialEntry {
+  category: string;
+  symbol: string;
+  displayName: string;
+  count: number;
+  updatedAt: string;
+}
+
+export interface MiningSnapshot {
+  sessionStartedAt: string | null;
+  activeSrv: string | null;
+  activeBody: string | null;
+  sessionRefined: MiningYieldSummary[];
+  sessionRaw: MiningYieldSummary[];
+  totalRefinedTons: number;
+  totalRawCollected: number;
+  coresCracked: number;
+  tonsPerHour: number;
+  recentProspects: ProspectedAsteroidEntry[];
+  materials: PilotMaterialEntry[];
+}
+
+export interface HaulerCommodityTotal {
+  symbol: string;
+  displayName: string;
+  tons: number;
+}
+
+export interface CommanderHaulerStat {
+  cmdrName: string;
+  totalTons: number;
+  deliveries: number;
+  builtCount: number;
+  lastDeliveryAt: string | null;
+}
+
+export interface HaulerStatsSummary {
+  totalColonyTons: number;
+  totalDeliveries: number;
+  totalBuiltSlots: number;
+  commanders: CommanderHaulerStat[];
+  topCommodities: HaulerCommodityTotal[];
+}
+
+export async function getMiningSnapshot(): Promise<MiningSnapshot> {
+  if (isTauriRuntime()) {
+    return invoke<MiningSnapshot>("get_mining_snapshot");
+  }
+  return {
+    sessionStartedAt: null,
+    activeSrv: null,
+    activeBody: null,
+    sessionRefined: [],
+    sessionRaw: [],
+    totalRefinedTons: 0,
+    totalRawCollected: 0,
+    coresCracked: 0,
+    tonsPerHour: 0,
+    recentProspects: [],
+    materials: [],
+  };
+}
+
+export async function resetMiningSession(): Promise<string | null> {
+  if (isTauriRuntime()) {
+    return invoke<string>("reset_mining_session");
+  }
+  return null;
+}
+
+export async function getHaulerStats(): Promise<HaulerStatsSummary> {
+  if (isTauriRuntime()) {
+    return invoke<HaulerStatsSummary>("get_hauler_stats");
+  }
+  return {
+    totalColonyTons: 0,
+    totalDeliveries: 0,
+    totalBuiltSlots: 0,
+    commanders: [],
+    topCommodities: [],
+  };
+}
+
 export async function sendWindowsToast(
   title: string,
   body: string

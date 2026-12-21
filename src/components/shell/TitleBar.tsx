@@ -57,6 +57,8 @@ function extractStemFromPath(path: string | null): string | null {
 export function TitleBar() {
   const snapshot = useAppStore((s) => s.snapshot);
   const activeView = useAppStore((s) => s.activeView);
+  const settingsOpen = useAppStore((s) => s.settingsOpen);
+  const toggleSettingsOpen = useAppStore((s) => s.toggleSettingsOpen);
   const activeLayer = useAppStore((s) => s.activeLayer);
   const setActiveLayer = useAppStore((s) => s.setActiveLayer);
   const setActiveView = useAppStore((s) => s.setActiveView);
@@ -279,14 +281,14 @@ export function TitleBar() {
         {/* Colony Event Notification Center */}
         <NotificationBell />
 
-        {/* Iconized Settings Cogwheel */}
+        {/* Iconized Settings Cogwheel (opens Settings Modal over active workspace) */}
         <button
           type="button"
-          onClick={() => setActiveView("settings")}
+          onClick={toggleSettingsOpen}
           title="Settings & Containment"
           aria-label="Settings"
           className={`mr-2 p-1.5 border transition-colors cursor-pointer ${
-            activeView === "settings"
+            settingsOpen
               ? "border-[#3B9EFF]/60 bg-[#3B9EFF]/15 text-[#6CC6FF]"
               : "border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#6CC6FF] hover:border-[#3B9EFF]/60"
           }`}
@@ -475,7 +477,7 @@ export function TitleBar() {
             onClick={() => void setActiveLayer("local")}
             className={`flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-mono-tabular uppercase tracking-wider transition-colors cursor-pointer ${
               activeLayer === "local"
-                ? "bg-[#D93848]/20 text-[#F04E5E] border border-[#D93848]/50"
+                ? "bg-[#EDF2FA]/15 text-[#EDF2FA] border border-[#EDF2FA]/55"
                 : "text-[#8B93A7] hover:text-[#E6E8EE] border border-transparent"
             }`}
           >

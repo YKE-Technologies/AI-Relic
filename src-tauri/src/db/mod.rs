@@ -11,7 +11,7 @@ use crate::journal::models::{
 };
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension, Result as SqlResult};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 const BASELINE_JSON: &str = include_str!("../../../data/hip_88323_baseline.json");
@@ -296,6 +296,41 @@ pub fn initialize_schema_and_seed(conn: &Connection) -> Result<(), String> {
             controlling_faction TEXT,
             factions_json TEXT NOT NULL DEFAULT '[]',
             conflicts_json TEXT NOT NULL DEFAULT '[]'
+        );
+
+        CREATE TABLE IF NOT EXISTS mining_yield_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp TEXT NOT NULL,
+            yield_kind TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            display_name TEXT NOT NULL,
+            qty INTEGER NOT NULL DEFAULT 1,
+            body_name TEXT,
+            srv_type TEXT
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_mining_yield_dedup
+            ON mining_yield_events(timestamp, yield_kind, symbol, qty);
+
+        CREATE TABLE IF NOT EXISTS mining_prospector_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp TEXT NOT NULL,
+            body_name TEXT,
+            motherlode TEXT,
+            content TEXT,
+            materials_json TEXT NOT NULL DEFAULT '[]'
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_mining_prospector_dedup
+            ON mining_prospector_log(timestamp, COALESCE(motherlode, ''), COALESCE(content, ''));
+
+        CREATE TABLE IF NOT EXISTS pilot_materials_cache (
+            category TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            display_name TEXT NOT NULL,
+            count INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (category, symbol)
         );
         "#,
     )
@@ -1533,6 +1568,406 @@ pub fn delete_planet_capture(conn: &Connection, file_path: &str) -> Result<(), S
     )
     .map_err(|e| format!("delete planet_capture: {e}"))?;
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Phase 14: Rhino Planetary Mining, Ring Extraction & Passive Hauler Stats
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MiningYieldSummary {
+    pub symbol: String,
+    pub display_name: String,
+    pub qty: i64,
+    pub last_timestamp: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProspectorMaterial {
+    pub name: String,
+    pub proportion: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProspectedAsteroidEntry {
+    pub id: i64,
+    pub timestamp: String,
+    pub body_name: Option<String>,
+    pub motherlode: Option<String>,
+    pub content: Option<String>,
+    pub materials: Vec<ProspectorMaterial>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PilotMaterialEntry {
+    pub category: String,
+    pub symbol: String,
+    pub display_name: String,
+    pub count: i64,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MiningSnapshot {
+    pub session_started_at: Option<String>,
+    pub active_srv: Option<String>,
+    pub active_body: Option<String>,
+    pub session_refined: Vec<MiningYieldSummary>,
+    pub session_raw: Vec<MiningYieldSummary>,
+    pub total_refined_tons: i64,
+    pub total_raw_collected: i64,
+    pub cores_cracked: i64,
+    pub tons_per_hour: f64,
+    pub recent_prospects: Vec<ProspectedAsteroidEntry>,
+    pub materials: Vec<PilotMaterialEntry>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HaulerCommodityTotal {
+    pub symbol: String,
+    pub display_name: String,
+    pub tons: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommanderHaulerStat {
+    pub cmdr_name: String,
+    pub total_tons: i64,
+    pub deliveries: i64,
+    pub built_count: i64,
+    pub last_delivery_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HaulerStatsSummary {
+    pub total_colony_tons: i64,
+    pub total_deliveries: i64,
+    pub total_built_slots: i64,
+    pub commanders: Vec<CommanderHaulerStat>,
+    pub top_commodities: Vec<HaulerCommodityTotal>,
+}
+
+pub fn record_mining_yield(
+    conn: &Connection,
+    timestamp: &str,
+    yield_kind: &str,
+    symbol: &str,
+    display_name: &str,
+    qty: i64,
+    body_name: Option<&str>,
+    srv_type: Option<&str>,
+) -> Result<(), String> {
+    conn.execute(
+        "INSERT OR IGNORE INTO mining_yield_events
+         (timestamp, yield_kind, symbol, display_name, qty, body_name, srv_type)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![timestamp, yield_kind, symbol, display_name, qty, body_name, srv_type],
+    )
+    .map_err(|e| format!("insert mining_yield_events: {e}"))?;
+    Ok(())
+}
+
+pub fn record_prospected_asteroid(
+    conn: &Connection,
+    timestamp: &str,
+    body_name: Option<&str>,
+    motherlode: Option<&str>,
+    content: Option<&str>,
+    materials_json: &str,
+) -> Result<(), String> {
+    conn.execute(
+        "INSERT OR IGNORE INTO mining_prospector_log
+         (timestamp, body_name, motherlode, content, materials_json)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![timestamp, body_name, motherlode, content, materials_json],
+    )
+    .map_err(|e| format!("insert mining_prospector_log: {e}"))?;
+    Ok(())
+}
+
+pub fn upsert_pilot_material(
+    conn: &Connection,
+    category: &str,
+    symbol: &str,
+    display_name: &str,
+    count: i64,
+    updated_at: &str,
+) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO pilot_materials_cache (category, symbol, display_name, count, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(category, symbol) DO UPDATE SET
+           display_name = excluded.display_name,
+           count = excluded.count,
+           updated_at = excluded.updated_at",
+        params![category, symbol, display_name, count, updated_at],
+    )
+    .map_err(|e| format!("upsert pilot_materials_cache: {e}"))?;
+    Ok(())
+}
+
+pub fn increment_pilot_material(
+    conn: &Connection,
+    category: &str,
+    symbol: &str,
+    display_name: &str,
+    delta: i64,
+    updated_at: &str,
+) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO pilot_materials_cache (category, symbol, display_name, count, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(category, symbol) DO UPDATE SET
+           display_name = excluded.display_name,
+           count = pilot_materials_cache.count + excluded.count,
+           updated_at = excluded.updated_at",
+        params![category, symbol, display_name, delta, updated_at],
+    )
+    .map_err(|e| format!("increment pilot_materials_cache: {e}"))?;
+    Ok(())
+}
+
+pub fn reset_mining_session_now(conn: &Connection) -> Result<String, String> {
+    let now = Utc::now().to_rfc3339();
+    set_setting_str(conn, "mining_session_started_at", &now)?;
+    Ok(now)
+}
+
+pub fn load_mining_snapshot(conn: &Connection) -> Result<MiningSnapshot, String> {
+    let session_started_at = get_setting_str(conn, "mining_session_started_at");
+    let active_srv = get_setting_str(conn, "mining_active_srv").filter(|s| !s.is_empty());
+    let active_body = get_setting_str(conn, "mining_active_body").filter(|s| !s.is_empty());
+    let since = session_started_at.as_deref().unwrap_or("");
+
+    let load_kind = |kind: &str| -> Result<Vec<MiningYieldSummary>, String> {
+        let mut stmt = conn
+            .prepare(
+                "SELECT symbol, MAX(display_name), SUM(qty), MAX(timestamp)
+                 FROM mining_yield_events
+                 WHERE yield_kind = ?1 AND (?2 = '' OR timestamp >= ?2)
+                 GROUP BY symbol
+                 ORDER BY SUM(qty) DESC, symbol ASC",
+            )
+            .map_err(|e| format!("query mining_yield_events: {e}"))?;
+        let rows = stmt
+            .query_map(params![kind, since], |r| {
+                Ok(MiningYieldSummary {
+                    symbol: r.get(0)?,
+                    display_name: r.get(1)?,
+                    qty: r.get(2)?,
+                    last_timestamp: r.get(3)?,
+                })
+            })
+            .map_err(|e| format!("map mining_yield_events: {e}"))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| format!("row mining_yield_events: {e}"))?);
+        }
+        Ok(out)
+    };
+
+    let session_refined = load_kind("refined")?;
+    let session_raw = load_kind("raw_material")?;
+    let total_refined_tons: i64 = session_refined.iter().map(|i| i.qty).sum();
+    let total_raw_collected: i64 = session_raw.iter().map(|i| i.qty).sum();
+
+    let cores_cracked: i64 = conn
+        .query_row(
+            "SELECT COALESCE(SUM(qty), 0) FROM mining_yield_events
+             WHERE yield_kind = 'core_cracked' AND (?1 = '' OR timestamp >= ?1)",
+            params![since],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+
+    // Compute tons/hr from earliest -> latest refined event in the active session
+    let mut tons_per_hour = 0.0_f64;
+    if total_refined_tons > 0 {
+        let span: Option<(Option<String>, Option<String>)> = conn
+            .query_row(
+                "SELECT MIN(timestamp), MAX(timestamp) FROM mining_yield_events
+                 WHERE yield_kind = 'refined' AND (?1 = '' OR timestamp >= ?1)",
+                params![since],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .ok();
+        if let Some((Some(first_ts), Some(last_ts))) = span {
+            if let (Ok(t0), Ok(t1)) = (
+                chrono::DateTime::parse_from_rfc3339(&first_ts),
+                chrono::DateTime::parse_from_rfc3339(&last_ts),
+            ) {
+                let secs = (t1.timestamp() - t0.timestamp()).max(60) as f64;
+                tons_per_hour = ((total_refined_tons as f64) / (secs / 3600.0) * 10.0).round() / 10.0;
+            }
+        }
+    }
+
+    let mut p_stmt = conn
+        .prepare(
+            "SELECT id, timestamp, body_name, motherlode, content, materials_json
+             FROM mining_prospector_log
+             ORDER BY timestamp DESC, id DESC
+             LIMIT 25",
+        )
+        .map_err(|e| format!("query mining_prospector_log: {e}"))?;
+    let p_rows = p_stmt
+        .query_map([], |r| {
+            let mat_raw: String = r.get(5)?;
+            let materials: Vec<ProspectorMaterial> =
+                serde_json::from_str(&mat_raw).unwrap_or_default();
+            Ok(ProspectedAsteroidEntry {
+                id: r.get(0)?,
+                timestamp: r.get(1)?,
+                body_name: r.get(2)?,
+                motherlode: r.get(3)?,
+                content: r.get(4)?,
+                materials,
+            })
+        })
+        .map_err(|e| format!("map mining_prospector_log: {e}"))?;
+    let mut recent_prospects = Vec::new();
+    for r in p_rows {
+        recent_prospects.push(r.map_err(|e| format!("row prospector: {e}"))?);
+    }
+
+    let mut m_stmt = conn
+        .prepare(
+            "SELECT category, symbol, display_name, count, updated_at
+             FROM pilot_materials_cache
+             WHERE count > 0
+             ORDER BY category ASC, count DESC, display_name ASC",
+        )
+        .map_err(|e| format!("query pilot_materials_cache: {e}"))?;
+    let m_rows = m_stmt
+        .query_map([], |r| {
+            Ok(PilotMaterialEntry {
+                category: r.get(0)?,
+                symbol: r.get(1)?,
+                display_name: r.get(2)?,
+                count: r.get(3)?,
+                updated_at: r.get(4)?,
+            })
+        })
+        .map_err(|e| format!("map pilot_materials_cache: {e}"))?;
+    let mut materials = Vec::new();
+    for r in m_rows {
+        materials.push(r.map_err(|e| format!("row material: {e}"))?);
+    }
+
+    Ok(MiningSnapshot {
+        session_started_at,
+        active_srv,
+        active_body,
+        session_refined,
+        session_raw,
+        total_refined_tons,
+        total_raw_collected,
+        cores_cracked,
+        tons_per_hour,
+        recent_prospects,
+        materials,
+    })
+}
+
+pub fn load_hauler_stats(conn: &Connection) -> Result<HaulerStatsSummary, String> {
+    let mut c_stmt = conn
+        .prepare(
+            "SELECT COALESCE(NULLIF(TRIM(cmdr_name), ''), 'Local CMDR') AS cmdr,
+                    SUM(amount),
+                    COUNT(*),
+                    MAX(timestamp)
+             FROM depot_contributions
+             GROUP BY cmdr
+             ORDER BY SUM(amount) DESC",
+        )
+        .map_err(|e| format!("query depot_contributions: {e}"))?;
+    let c_rows = c_stmt
+        .query_map([], |r| {
+            Ok(CommanderHaulerStat {
+                cmdr_name: r.get(0)?,
+                total_tons: r.get(1)?,
+                deliveries: r.get(2)?,
+                built_count: 0,
+                last_delivery_at: r.get(3)?,
+            })
+        })
+        .map_err(|e| format!("map hauler stats: {e}"))?;
+    let mut commanders = Vec::new();
+    for r in c_rows {
+        commanders.push(r.map_err(|e| format!("row hauler stats: {e}"))?);
+    }
+
+    // Count completed planned slots per commander
+    let mut b_stmt = conn
+        .prepare(
+            "SELECT COALESCE(NULLIF(TRIM(updated_by), ''), 'Local CMDR'), COUNT(*)
+             FROM construction_plans
+             WHERE status = 'built'
+             GROUP BY 1",
+        )
+        .map_err(|e| format!("query built slots: {e}"))?;
+    let mut total_built_slots: i64 = 0;
+    if let Ok(b_rows) = b_stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))) {
+        for pair in b_rows.flatten() {
+            total_built_slots += pair.1;
+            if let Some(existing) = commanders
+                .iter_mut()
+                .find(|c| c.cmdr_name.eq_ignore_ascii_case(&pair.0))
+            {
+                existing.built_count = pair.1;
+            } else {
+                commanders.push(CommanderHaulerStat {
+                    cmdr_name: pair.0,
+                    total_tons: 0,
+                    deliveries: 0,
+                    built_count: pair.1,
+                    last_delivery_at: None,
+                });
+            }
+        }
+    }
+
+    let mut t_stmt = conn
+        .prepare(
+            "SELECT commodity_symbol, MAX(commodity_name), SUM(amount)
+             FROM depot_contributions
+             GROUP BY commodity_symbol
+             ORDER BY SUM(amount) DESC
+             LIMIT 10",
+        )
+        .map_err(|e| format!("query top commodities: {e}"))?;
+    let t_rows = t_stmt
+        .query_map([], |r| {
+            Ok(HaulerCommodityTotal {
+                symbol: r.get(0)?,
+                display_name: r.get(1)?,
+                tons: r.get(2)?,
+            })
+        })
+        .map_err(|e| format!("map top commodities: {e}"))?;
+    let mut top_commodities = Vec::new();
+    for r in t_rows {
+        top_commodities.push(r.map_err(|e| format!("row top commodity: {e}"))?);
+    }
+
+    let total_colony_tons: i64 = commanders.iter().map(|c| c.total_tons).sum();
+    let total_deliveries: i64 = commanders.iter().map(|c| c.deliveries).sum();
+
+    Ok(HaulerStatsSummary {
+        total_colony_tons,
+        total_deliveries,
+        total_built_slots,
+        commanders,
+        top_commodities,
+    })
 }
 
 #[cfg(test)]

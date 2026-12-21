@@ -599,6 +599,177 @@ fn apply_journal_event(
                 report.journal_changed = true;
             }
         }
+        "Touchdown" => {
+            if let Some(body) = ev.get("Body").and_then(Value::as_str) {
+                let _ = db::set_setting_str(conn, "mining_active_body", body);
+            }
+        }
+        "Liftoff" => {
+            let _ = db::set_setting_str(conn, "mining_active_srv", "");
+        }
+        "LaunchSRV" => {
+            if let Some(srv) = ev.get("SRVType").and_then(Value::as_str) {
+                let _ = db::set_setting_str(conn, "mining_active_srv", srv);
+                report.journal_changed = true;
+            }
+        }
+        "DockSRV" => {
+            let _ = db::set_setting_str(conn, "mining_active_srv", "");
+            report.journal_changed = true;
+        }
+        "MiningRefined" => {
+            let raw_sym = ev.get("Type").and_then(Value::as_str).unwrap_or("");
+            let symbol = normalize_commodity_symbol(raw_sym);
+            if !symbol.is_empty() {
+                let display = ev
+                    .get("Type_Localised")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&symbol);
+                let active_body = db::get_setting_str(conn, "mining_active_body");
+                let active_srv = db::get_setting_str(conn, "mining_active_srv");
+                let _ = db::record_mining_yield(
+                    conn,
+                    &ts,
+                    "refined",
+                    &symbol,
+                    display,
+                    1,
+                    active_body.as_deref().filter(|s| !s.is_empty()),
+                    active_srv.as_deref().filter(|s| !s.is_empty()),
+                );
+                report.journal_changed = true;
+            }
+        }
+        "MaterialCollected" => {
+            let category = ev
+                .get("Category")
+                .and_then(Value::as_str)
+                .unwrap_or("Raw")
+                .to_ascii_lowercase();
+            let raw_name = ev.get("Name").and_then(Value::as_str).unwrap_or("");
+            let symbol = normalize_commodity_symbol(raw_name);
+            let count = ev.get("Count").and_then(Value::as_i64).unwrap_or(1).max(1);
+            if !symbol.is_empty() {
+                let display = ev
+                    .get("Name_Localised")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&symbol);
+                let active_body = db::get_setting_str(conn, "mining_active_body");
+                let active_srv = db::get_setting_str(conn, "mining_active_srv");
+                let _ = db::record_mining_yield(
+                    conn,
+                    &ts,
+                    "raw_material",
+                    &symbol,
+                    display,
+                    count,
+                    active_body.as_deref().filter(|s| !s.is_empty()),
+                    active_srv.as_deref().filter(|s| !s.is_empty()),
+                );
+                let _ = db::increment_pilot_material(conn, &category, &symbol, display, count, &ts);
+                report.journal_changed = true;
+            }
+        }
+        "ProspectedAsteroid" => {
+            let motherlode = ev
+                .get("MotherlodeMaterial_Localised")
+                .or_else(|| ev.get("MotherlodeMaterial"))
+                .and_then(Value::as_str);
+            let content = ev
+                .get("Content_Localised")
+                .or_else(|| ev.get("Content"))
+                .and_then(Value::as_str);
+            let mut mats: Vec<db::ProspectorMaterial> = Vec::new();
+            if let Some(arr) = ev.get("Materials").and_then(Value::as_array) {
+                for m in arr {
+                    let name = m
+                        .get("Name_Localised")
+                        .or_else(|| m.get("Name"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    let prop = m.get("Proportion").and_then(Value::as_f64).unwrap_or(0.0);
+                    if !name.is_empty() {
+                        mats.push(db::ProspectorMaterial {
+                            name,
+                            proportion: prop,
+                        });
+                    }
+                }
+            }
+            let mats_json = serde_json::to_string(&mats).unwrap_or_else(|_| "[]".to_string());
+            let active_body = db::get_setting_str(conn, "mining_active_body");
+            let _ = db::record_prospected_asteroid(
+                conn,
+                &ts,
+                active_body.as_deref().filter(|s| !s.is_empty()),
+                motherlode,
+                content,
+                &mats_json,
+            );
+            report.journal_changed = true;
+        }
+        "AsteroidCracked" => {
+            let body = ev.get("Body").and_then(Value::as_str);
+            let _ = db::record_mining_yield(
+                conn,
+                &ts,
+                "core_cracked",
+                "asteroid_core",
+                "Asteroid Core",
+                1,
+                body,
+                None,
+            );
+            report.journal_changed = true;
+        }
+        "Materials" => {
+            for (json_key, cat) in [
+                ("Raw", "raw"),
+                ("Manufactured", "manufactured"),
+                ("Encoded", "encoded"),
+            ] {
+                if let Some(arr) = ev.get(json_key).and_then(Value::as_array) {
+                    for item in arr {
+                        let raw_name = item.get("Name").and_then(Value::as_str).unwrap_or("");
+                        let sym = normalize_commodity_symbol(raw_name);
+                        if sym.is_empty() {
+                            continue;
+                        }
+                        let display = item
+                            .get("Name_Localised")
+                            .and_then(Value::as_str)
+                            .unwrap_or(&sym);
+                        let count = item.get("Count").and_then(Value::as_i64).unwrap_or(0);
+                        let _ = db::upsert_pilot_material(conn, cat, &sym, display, count, &ts);
+                    }
+                }
+            }
+            report.journal_changed = true;
+        }
+        "ShipLocker" => {
+            for (json_key, cat) in [
+                ("Items", "locker_item"),
+                ("Components", "locker_component"),
+                ("Data", "locker_data"),
+            ] {
+                if let Some(arr) = ev.get(json_key).and_then(Value::as_array) {
+                    for item in arr {
+                        let raw_name = item.get("Name").and_then(Value::as_str).unwrap_or("");
+                        let sym = normalize_commodity_symbol(raw_name);
+                        if sym.is_empty() {
+                            continue;
+                        }
+                        let display = item
+                            .get("Name_Localised")
+                            .and_then(Value::as_str)
+                            .unwrap_or(&sym);
+                        let count = item.get("Count").and_then(Value::as_i64).unwrap_or(0);
+                        let _ = db::upsert_pilot_material(conn, cat, &sym, display, count, &ts);
+                    }
+                }
+            }
+        }
         _ => {}
     }
 

@@ -148,6 +148,17 @@ export function CommsPage() {
     void loadRoom();
   }, [loadRoom]);
 
+  // Lightweight background refresh while Comms is open so new dispatches appear automatically
+  useEffect(() => {
+    if (!authStatus?.ytec.signedIn || !authStatus.ytec.approved) return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void loadRoom();
+      }
+    }, 8_000);
+    return () => window.clearInterval(id);
+  }, [authStatus?.ytec.signedIn, authStatus?.ytec.approved, loadRoom]);
+
   useEffect(() => {
     if (feedRef.current) {
       feedRef.current.scrollTop = feedRef.current.scrollHeight;

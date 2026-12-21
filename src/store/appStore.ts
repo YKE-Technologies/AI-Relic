@@ -70,6 +70,7 @@ interface AppStoreState {
   // Shell panel visibility & display scale (persisted in localStorage)
   navCollapsed: boolean;
   inspectorOpen: boolean;
+  settingsOpen: boolean;
   uiScale: number;
   activeCommsRoomId: string;
   activeCommsPeerId: string | null;
@@ -94,6 +95,8 @@ interface AppStoreState {
   triggerJournalRescan: (fullReset?: boolean) => Promise<void>;
   updateJournalPath: (path: string) => Promise<void>;
   setActiveView: (view: NavSection) => void;
+  setSettingsOpen: (open: boolean) => void;
+  toggleSettingsOpen: () => void;
   setActiveLayer: (layer: DataLayer) => Promise<void>;
   setSelectedBodyId: (bodyId: number | null) => void;
   setCompareBodyId: (bodyId: number) => void;
@@ -181,6 +184,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
 
   navCollapsed: readBoolPref("relic.ui.navCollapsed", false),
   inspectorOpen: readBoolPref("relic.ui.inspectorOpen", true),
+  settingsOpen: false,
   uiScale: (() => {
     try {
       const raw = window.localStorage.getItem("relic.ui.scale");
@@ -285,7 +289,16 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     }
   },
 
-  setActiveView: (view) => set({ activeView: view }),
+  setActiveView: (view) => {
+    if (view === "settings") {
+      set({ settingsOpen: true });
+      return;
+    }
+    set({ activeView: view, settingsOpen: false });
+  },
+
+  setSettingsOpen: (open) => set({ settingsOpen: open }),
+  toggleSettingsOpen: () => set((s) => ({ settingsOpen: !s.settingsOpen })),
 
   setActiveLayer: async (layer) => {
     set({ activeLayer: layer });

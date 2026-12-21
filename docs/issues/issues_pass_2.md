@@ -3,7 +3,7 @@ Top Bar could use work.
 
 - [x] Carriers are assigned to store commodities specific to the economic type. So Commodities / Trailblazers / Categories (Metals, Industrial Mats, Chemicals, etc)
 
-- [ ] User Functionality where the user is able to control how the UI looks more. Location of elements, color palette choices. Specific to the user-account, so that each person who uses it can customize the style to their own liking.
+- [x] User Functionality where the user is able to control how the UI looks more. Location of elements, color palette choices. Specific to the user-account, so that each person who uses it can customize the style to their own liking.
 
 - [x] Sound Effects would be neat, some form of sound engine or something that played MP3 & WAV & Ogg files. Just trying to think of Quality of life stuff.
 
@@ -13,7 +13,7 @@ Top Bar could use work.
 
 - [ ] 3D Map View Improvements. Ability to see External stars, in their correct placement. Essentially recreating the Milky Way & nearby stars in the skybox relative to their legitimate luminosities, astronomical calculation. I have a suspicion the in-game skybox is NOT accurate to this, and is something more specific, like an easter egg or something in the stars. First we map how it is supposed to be, then compare with in-game.  
 
-- [ ] For the social aspect, expansion of the social network within the app, specifically incentives or competition. Some form of ranking system, passive and polite, based on the total number of construction commodities hauled, constructions built, etc. Statistics for Users essentially. 
+- [x] For the social aspect, expansion of the social network within the app, specifically incentives or competition. Some form of ranking system, passive and polite, based on the total number of construction commodities hauled, constructions built, etc. Statistics for Users essentially. 
 
 - [ ] The direction of the app is heading towards a multi-colony tool as opposed to being specific for HIP 88323. However, for the immediate future, I merely want to brainstorm how it would become dynamic, as opposed to making fast and dirty changes that would drift the project too far away from original intention. 
 

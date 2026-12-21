@@ -7,12 +7,14 @@ export type NavSection =
   | "map3d"
   | "planetary"
   | "construction"
+  | "mining"
   | "commodities"
   | "carriers"
   | "factions"
   | "economy"
   | "relic"
   | "comms"
+  | "roster"
   | "profile"
   | "settings";
 

@@ -109,6 +109,34 @@ export function SoundPacksPanel() {
           </button>
           <button
             type="button"
+            disabled={!prefs.enabled}
+            onClick={() =>
+              updatePrefs({ uiSoundsEnabled: !prefs.uiSoundsEnabled })
+            }
+            title="Toggle tactile UI click, tab, and toggle sounds"
+            className={`px-2.5 py-1 border cursor-pointer disabled:opacity-40 ${
+              prefs.uiSoundsEnabled
+                ? "border-[#3B9EFF]/45 bg-[#3B9EFF]/10 text-[#6CC6FF]"
+                : "border-[#242936] bg-[#090A0D] text-[#8B93A7]"
+            }`}
+          >
+            {prefs.uiSoundsEnabled ? "UI Clicks ON" : "UI Clicks OFF"}
+          </button>
+          <button
+            type="button"
+            disabled={!prefs.enabled}
+            onClick={() => updatePrefs({ musicEnabled: !prefs.musicEnabled })}
+            title="Loop ambient.(ogg|wav|mp3) from the active sound pack"
+            className={`px-2.5 py-1 border cursor-pointer disabled:opacity-40 ${
+              prefs.musicEnabled
+                ? "border-[#4FB39A]/50 bg-[#4FB39A]/15 text-[#4FB39A]"
+                : "border-[#242936] bg-[#090A0D] text-[#8B93A7]"
+            }`}
+          >
+            {prefs.musicEnabled ? "Ambient ON" : "Ambient OFF"}
+          </button>
+          <button
+            type="button"
             onClick={() => void handleOpenFolder()}
             className="inline-flex items-center gap-1 px-2.5 py-1 border border-[#3B9EFF]/45 bg-[#3B9EFF]/10 text-[#6CC6FF] hover:bg-[#3B9EFF]/20 cursor-pointer"
           >
@@ -127,16 +155,18 @@ export function SoundPacksPanel() {
         </div>
       </div>
 
-      {/* Active Pack Selector + Master Volume */}
-      <div className="relic-inset p-3 flex flex-wrap items-center justify-between gap-3 font-mono-tabular text-[11px]">
-        <label className="flex items-center gap-2 text-[#9AA3B8]">
-          <span className="uppercase text-[10px] text-[#656E85]">Pack:</span>
+      {/* Active Pack Selector + Aligned SFX / Ambient Volume Sliders */}
+      <div className="relic-inset p-3 grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-x-5 gap-y-2.5 items-center font-mono-tabular text-[11px]">
+        <label className="flex items-center gap-2 text-[#9AA3B8] min-w-0">
+          <span className="uppercase text-[10px] text-[#656E85] w-14 shrink-0">
+            Pack:
+          </span>
           <select
             value={prefs.activePackId ?? ""}
             onChange={(e) =>
               updatePrefs({ activePackId: e.target.value || null })
             }
-            className="bg-[#090A0D] border border-[#242936] px-2.5 py-1 text-xs text-[#EEF1F7] min-w-[200px] cursor-pointer"
+            className="flex-1 min-w-0 bg-[#090A0D] border border-[#242936] px-2.5 py-1 text-xs text-[#EEF1F7] cursor-pointer"
           >
             {packs.length === 0 ? (
               <option value="">No packs installed yet</option>
@@ -154,12 +184,14 @@ export function SoundPacksPanel() {
         </label>
 
         <label className="flex items-center gap-2 text-[#9AA3B8]">
-          <span className="uppercase text-[10px] text-[#656E85]">Volume:</span>
+          <span className="uppercase text-[10px] text-[#656E85] w-14 shrink-0">
+            SFX Vol:
+          </span>
           <input
             type="range"
             min={0}
             max={1}
-            step={0.05}
+            step={0.01}
             value={prefs.volume}
             onChange={(e) => updatePrefs({ volume: Number(e.target.value) })}
             className="w-28 accent-[#3B9EFF] cursor-pointer"
@@ -168,6 +200,62 @@ export function SoundPacksPanel() {
             {Math.round(prefs.volume * 100)}%
           </span>
         </label>
+
+        {(() => {
+          const ambientCues = (activePack?.cues ?? []).filter(
+            (c) => c === "ambient" || c.startsWith("ambient_")
+          );
+          if (ambientCues.length === 0) return null;
+          const formatAmb = (c: string) =>
+            c === "ambient"
+              ? "Default Ambient"
+              : c
+                  .replace(/^ambient_/, "")
+                  .replace(/_/g, " ")
+                  .replace(/\b\w/g, (ch) => ch.toUpperCase());
+          const selectedCue = ambientCues.includes(prefs.musicCue)
+            ? prefs.musicCue
+            : ambientCues[0];
+          return (
+            <>
+              <label className="flex items-center gap-2 text-[#9AA3B8] min-w-0">
+                <span className="uppercase text-[10px] text-[#656E85] w-14 shrink-0">
+                  Ambient:
+                </span>
+                <select
+                  value={selectedCue}
+                  onChange={(e) => updatePrefs({ musicCue: e.target.value })}
+                  className="flex-1 min-w-0 bg-[#090A0D] border border-[#242936] px-2.5 py-1 text-xs text-[#EEF1F7] cursor-pointer"
+                >
+                  {ambientCues.map((c) => (
+                    <option key={c} value={c}>
+                      {formatAmb(c)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex items-center gap-2 text-[#9AA3B8]">
+                <span className="uppercase text-[10px] text-[#656E85] w-14 shrink-0">
+                  Amb Vol:
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={prefs.musicVolume}
+                  onChange={(e) =>
+                    updatePrefs({ musicVolume: Number(e.target.value) })
+                  }
+                  className="w-28 accent-[#3B9EFF] cursor-pointer"
+                />
+                <span className="w-9 text-right text-[#EEF1F7]">
+                  {Math.round(prefs.musicVolume * 100)}%
+                </span>
+              </label>
+            </>
+          );
+        })()}
       </div>
 
       {activePack && (activePack.author || activePack.description) && (
@@ -182,7 +270,7 @@ export function SoundPacksPanel() {
       )}
 
       {/* Recognized Event Cue Slots */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2 font-mono-tabular">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 font-mono-tabular">
         {SOUND_CUE_SLOTS.map((slot) => {
           const hasCue = activePack?.cues.includes(slot.cue) ?? false;
           return (
@@ -204,6 +292,7 @@ export function SoundPacksPanel() {
               </div>
               <button
                 type="button"
+                data-sound-preview="true"
                 disabled={!hasCue || !prefs.enabled}
                 onClick={() => void playSoundCue(slot.cue)}
                 title={

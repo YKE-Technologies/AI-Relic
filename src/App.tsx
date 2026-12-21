@@ -7,6 +7,7 @@ import {
 import { diffSnapshotsForEvents } from "./lib/notifications/events";
 import { installSoundEngineListener } from "./lib/notifications/soundEngine";
 import { loadTabKeybinds, matchTabKeybind } from "./lib/keybinds";
+import { applyUiPaletteToDocument, loadAccountUiPrefs } from "./lib/uiPrefs";
 import { TitleBar } from "./components/shell/TitleBar";
 import { NavRail } from "./components/shell/NavRail";
 import { ToastViewport } from "./components/shell/ToastViewport";
@@ -27,6 +28,11 @@ const PlanetaryMapView = lazy(() =>
 const ConstructionPage = lazy(() =>
   import("./components/construction/ConstructionPage").then((m) => ({
     default: m.ConstructionPage,
+  }))
+);
+const MiningPage = lazy(() =>
+  import("./components/mining/MiningPage").then((m) => ({
+    default: m.MiningPage,
   }))
 );
 const CommoditiesPage = lazy(() =>
@@ -85,6 +91,7 @@ export function App() {
     (s) => s.aiCoreStatus?.enabled ?? s.snapshot?.aiCoreEnabled ?? false
   );
   const activeView = useAppStore((s) => s.activeView);
+  const settingsOpen = useAppStore((s) => s.settingsOpen);
   const uiScale = useAppStore((s) => s.uiScale);
   const error = useAppStore((s) => s.error);
   const loadSnapshot = useAppStore((s) => s.loadSnapshot);
@@ -98,6 +105,11 @@ export function App() {
   useEffect(() => {
     document.documentElement.style.fontSize = `${(16 * uiScale).toFixed(2)}px`;
   }, [uiScale]);
+
+  useEffect(() => {
+    const uid = snapshot?.activeProfile?.userId ?? "local:default";
+    applyUiPaletteToDocument(loadAccountUiPrefs(uid).palette);
+  }, [snapshot?.activeProfile?.userId]);
 
   useEffect(() => {
     if (!snapshot) return;
@@ -231,14 +243,22 @@ export function App() {
               {activeView === "orrery2d" && <Orrery2DView />}
               {activeView === "planetary" && <PlanetaryMapView />}
               {activeView === "construction" && <ConstructionPage />}
+              {activeView === "mining" && <MiningPage />}
               {activeView === "commodities" && <CommoditiesPage />}
               {activeView === "carriers" && <CarrierStagingPage />}
               {activeView === "factions" && <FactionsPage />}
               {activeView === "economy" && <EconomyPage />}
               {activeView === "relic" && aiCoreEnabled && <RelicChatPage />}
               {activeView === "comms" && <CommsPage />}
-              {activeView === "profile" && <ProfileRosterPage />}
-              {activeView === "settings" && <SettingsPage />}
+              {activeView === "roster" && <ProfileRosterPage mode="roster" />}
+              {activeView === "profile" && <ProfileRosterPage mode="my_profile" />}
+            </Suspense>
+          )}
+
+          {/* Settings Modal Overlay (preserves active workspace underneath) */}
+          {settingsOpen && (
+            <Suspense fallback={null}>
+              <SettingsPage />
             </Suspense>
           )}
 
