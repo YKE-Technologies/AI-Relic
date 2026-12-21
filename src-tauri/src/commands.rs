@@ -2274,3 +2274,130 @@ pub fn get_multi_discipline_stats(
     let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
     db::load_multi_discipline_stats(&conn)
 }
+
+// ---------------------------------------------------------------------------
+// Dev-Only Localhost MCP Server & 3-Way Relic Forum (stripped in release)
+// ---------------------------------------------------------------------------
+
+#[cfg(debug_assertions)]
+#[tauri::command]
+pub fn get_dev_mcp_status(
+    state: State<'_, AppState>,
+) -> Result<crate::ai_core::dev_mcp::DevMcpStatus, String> {
+    let mcp = state
+        .dev_mcp
+        .lock()
+        .map_err(|_| "dev_mcp lock poisoned".to_string())?;
+    Ok(mcp.status())
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+pub fn get_dev_mcp_status() -> Result<serde_json::Value, String> {
+    Ok(serde_json::json!({
+        "available": false,
+        "enabled": false,
+        "running": false,
+        "endpoint": null,
+        "port": 47321,
+        "bearerToken": "",
+        "lastError": null,
+        "forumMessageCount": 0
+    }))
+}
+
+#[cfg(debug_assertions)]
+#[tauri::command]
+pub async fn set_dev_mcp_enabled(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+    port: Option<u16>,
+) -> Result<crate::ai_core::dev_mcp::DevMcpStatus, String> {
+    if !enabled {
+        let mut mcp = state
+            .dev_mcp
+            .lock()
+            .map_err(|_| "dev_mcp lock poisoned".to_string())?;
+        mcp.stop();
+        return Ok(mcp.status());
+    }
+    let target_port = port.unwrap_or(crate::ai_core::dev_mcp::DEFAULT_DEV_MCP_PORT);
+    crate::ai_core::dev_mcp::start_dev_mcp_server(app, target_port).await
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+pub async fn set_dev_mcp_enabled(
+    _enabled: bool,
+    _port: Option<u16>,
+) -> Result<serde_json::Value, String> {
+    Err("Dev MCP Server is disabled in release builds.".to_string())
+}
+
+#[cfg(debug_assertions)]
+#[tauri::command]
+pub fn list_dev_forum_messages(
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::ai_core::dev_mcp::DevForumMessage>, String> {
+    let mcp = state
+        .dev_mcp
+        .lock()
+        .map_err(|_| "dev_mcp lock poisoned".to_string())?;
+    Ok(mcp.forum_messages.clone())
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+pub fn list_dev_forum_messages() -> Result<Vec<serde_json::Value>, String> {
+    Ok(Vec::new())
+}
+
+#[cfg(debug_assertions)]
+#[tauri::command]
+pub fn post_dev_forum_message(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    role: String,
+    sender: String,
+    text: String,
+    thinking: Option<String>,
+) -> Result<crate::ai_core::dev_mcp::DevForumMessage, String> {
+    let msg = {
+        let mut mcp = state
+            .dev_mcp
+            .lock()
+            .map_err(|_| "dev_mcp lock poisoned".to_string())?;
+        mcp.push_forum_message(&role, &sender, &text, thinking)
+    };
+    let _ = app.emit("dev-forum-message", &msg);
+    Ok(msg)
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+pub fn post_dev_forum_message(
+    _role: String,
+    _sender: String,
+    _text: String,
+    _thinking: Option<String>,
+) -> Result<serde_json::Value, String> {
+    Err("Dev Forum is disabled in release builds.".to_string())
+}
+
+#[cfg(debug_assertions)]
+#[tauri::command]
+pub fn clear_dev_forum_messages(state: State<'_, AppState>) -> Result<(), String> {
+    let mut mcp = state
+        .dev_mcp
+        .lock()
+        .map_err(|_| "dev_mcp lock poisoned".to_string())?;
+    mcp.forum_messages.clear();
+    Ok(())
+}
+
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+pub fn clear_dev_forum_messages() -> Result<(), String> {
+    Ok(())
+}

@@ -19,6 +19,8 @@ pub struct AppState {
     pub journal: Mutex<JournalRuntime>,
     pub ai_core: Mutex<AiCoreRuntime>,
     pub live_telemetry: Mutex<LiveTelemetryRuntime>,
+    #[cfg(debug_assertions)]
+    pub dev_mcp: ai_core::dev_mcp::DevMcpMutex,
 }
 
 /// Spawns a non-blocking worker thread to SHA-256 verify and start the local `llama-server`
@@ -74,6 +76,8 @@ pub fn run() {
                 journal: Mutex::new(JournalRuntime::default()),
                 ai_core: Mutex::new(ai_rt),
                 live_telemetry: Mutex::new(live_rt),
+                #[cfg(debug_assertions)]
+                dev_mcp: Mutex::new(ai_core::dev_mcp::DevMcpRuntime::default()),
             });
 
             if should_autostart {
@@ -171,6 +175,11 @@ pub fn run() {
             commands::get_finance_snapshot,
             commands::save_squadron_bank_state,
             commands::get_multi_discipline_stats,
+            commands::get_dev_mcp_status,
+            commands::set_dev_mcp_enabled,
+            commands::list_dev_forum_messages,
+            commands::post_dev_forum_message,
+            commands::clear_dev_forum_messages,
         ])
         .build(tauri::generate_context!())
         .expect("error while building AI-Relic Tauri application")
@@ -182,6 +191,10 @@ pub fn run() {
                 if let Some(state) = app_handle.try_state::<AppState>() {
                     if let Ok(mut ai) = state.ai_core.lock() {
                         ai.stop_sidecar();
+                    }
+                    #[cfg(debug_assertions)]
+                    if let Ok(mut mcp) = state.dev_mcp.lock() {
+                        mcp.stop();
                     }
                 }
             }

@@ -15,14 +15,18 @@ import {
   Truck,
 } from "lucide-react";
 import {
+  clearDevForumMessages,
   getRelicTranscriptsPath,
+  listDevForumMessages,
+  postDevForumMessage,
   queryAiCore,
   rateRelicTurn,
   setAiCoreEnabled,
   startAiCoreVerified,
   stopAiCore,
+  subscribeDevForumMessages,
 } from "../../lib/ipc";
-import type { RelicTurnRating } from "../../lib/types";
+import type { DevForumMessage, RelicTurnRating } from "../../lib/types";
 import {
   aggregateActiveDepots,
   evaluateConstructionPlan,
@@ -40,6 +44,7 @@ export function RelicChatPage() {
   const clearRelicChatEntries = useAppStore((s) => s.clearRelicChatEntries);
   const setAiCoreStatus = useAppStore((s) => s.setAiCoreStatus);
   const setActiveView = useAppStore((s) => s.setActiveView);
+  const setSettingsOpen = useAppStore((s) => s.setSettingsOpen);
   const setSelectedBodyId = useAppStore((s) => s.setSelectedBodyId);
   const requestCameraFocus = useAppStore((s) => s.requestCameraFocus);
   const setEpochUtcS = useAppStore((s) => s.setEpochUtcS);
@@ -55,22 +60,41 @@ export function RelicChatPage() {
   const [flagKind, setFlagKind] = useState<RelicTurnRating>("off_voice");
   const [flagNote, setFlagNote] = useState("");
   const [flagIdeal, setFlagIdeal] = useState("");
+  const [chatMode, setChatMode] = useState<"direct" | "forum">("direct");
+  const [forumMessages, setForumMessages] = useState<DevForumMessage[]>([]);
+  const [forumPingNadir, setForumPingNadir] = useState(true);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     setTimeout(() => inputRef.current?.focus(), 60);
-    void getRelicTranscriptsPath()
-      .then(setTranscriptsPath)
-      .catch(() => {});
+    if (import.meta.env.DEV) {
+      void getRelicTranscriptsPath()
+        .then(setTranscriptsPath)
+        .catch(() => {});
+      void listDevForumMessages()
+        .then(setForumMessages)
+        .catch(() => {});
+      let cleanup: (() => void) | null = null;
+      void subscribeDevForumMessages((msg) => {
+        setForumMessages((prev) =>
+          prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]
+        );
+      }).then((fn) => {
+        cleanup = fn;
+      });
+      return () => {
+        if (cleanup) cleanup();
+      };
+    }
   }, []);
 
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [entries, busy]);
+  }, [entries, forumMessages, chatMode, busy]);
 
   const shipCargoMap = useMemo(() => {
     const m = new Map<string, number>();
@@ -85,12 +109,14 @@ export function RelicChatPage() {
     text: string,
     toolTag?: string,
     modeTag?: string,
-    turnId?: string
+    turnId?: string,
+    thinking?: string
   ) => {
     appendRelicChatEntry({
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       role,
       text,
+      thinking,
       toolTag,
       modeTag,
       turnId,
@@ -297,7 +323,8 @@ export function RelicChatPage() {
             `${res.reply}\n\n${toolOut}`,
             res.toolCall.tool,
             "LOCAL LLM · 127.0.0.1",
-            res.turnId ?? undefined
+            res.turnId ?? undefined,
+            res.thinking ?? undefined
           );
         } else {
           pushEntry(
@@ -305,7 +332,8 @@ export function RelicChatPage() {
             res.reply,
             undefined,
             "LOCAL LLM · 127.0.0.1",
-            res.turnId ?? undefined
+            res.turnId ?? undefined,
+            res.thinking ?? undefined
           );
         }
       } catch (e) {
@@ -449,9 +477,41 @@ export function RelicChatPage() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {import.meta.env.DEV && (
+              <div className="inline-flex border border-[#242936] bg-[#090A0D] text-[10px] uppercase">
+                <button
+                  type="button"
+                  onClick={() => setChatMode("direct")}
+                  className={`px-2 py-1 cursor-pointer ${
+                    chatMode === "direct"
+                      ? "bg-[#3B9EFF]/20 text-[#6CC6FF]"
+                      : "text-[#8B93A7] hover:text-[#EDF2FA]"
+                  }`}
+                >
+                  Direct
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChatMode("forum")}
+                  className={`px-2 py-1 border-l border-[#242936] cursor-pointer ${
+                    chatMode === "forum"
+                      ? "bg-[#4FB39A]/20 text-[#4FB39A]"
+                      : "text-[#8B93A7] hover:text-[#EDF2FA]"
+                  }`}
+                >
+                  Dev Forum ({forumMessages.length})
+                </button>
+              </div>
+            )}
             <button
               type="button"
-              onClick={clearRelicChatEntries}
+              onClick={() => {
+                if (import.meta.env.DEV && chatMode === "forum") {
+                  void clearDevForumMessages().then(() => setForumMessages([]));
+                } else {
+                  clearRelicChatEntries();
+                }
+              }}
               title="Clear visible chat history (saved local JSONL transcripts are untouched)"
               className="px-2.5 py-1 border border-[#242936] bg-[#090A0D] text-[10px] uppercase text-[#8B93A7] hover:text-[#EDF2FA] hover:border-[#32394B] inline-flex items-center gap-1.5 cursor-pointer"
             >
@@ -460,7 +520,7 @@ export function RelicChatPage() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveView("settings")}
+              onClick={() => setSettingsOpen(true)}
               className="px-2.5 py-1 border border-[#242936] bg-[#090A0D] text-[10px] uppercase text-[#8B93A7] hover:text-[#6CC6FF] hover:border-[#3B9EFF]/50 inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Settings className="w-3 h-3" />
@@ -472,7 +532,70 @@ export function RelicChatPage() {
         {/* Scrollable Transcript Feed */}
         <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto px-5 py-4">
           <div className="max-w-4xl mx-auto w-full space-y-3">
-            {entries.map((entry) => (
+            {import.meta.env.DEV && chatMode === "forum" ? (
+              forumMessages.length === 0 ? (
+                <div className="p-4 border border-[#242936] bg-[#101218] text-[11px] text-[#8B93A7] space-y-1">
+                  <div className="text-[#4FB39A] uppercase tracking-[0.14em] text-[10px]">
+                    Dev-Only 3-Way Relic Forum · Stripped In Release
+                  </div>
+                  <div>
+                    Messages posted here are readable and replyable by external MCP peers (e.g. Antigravity) when the Dev MCP Server is enabled in Settings &gt; AI Core.
+                  </div>
+                </div>
+              ) : (
+                forumMessages.map((msg) => (
+                  <div
+                    key={msg.id}
+                    className={`p-3.5 border ${
+                      msg.role === "user"
+                        ? "bg-[#161922] border-[#32394B] ml-10 md:ml-20"
+                        : msg.role === "peer"
+                          ? "bg-[#0D1615] border-[#4FB39A]/50 mr-4 md:mr-14"
+                          : "bg-[#101218] border-[#242936] mr-4 md:mr-14"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[10px] uppercase text-[#5A6275] mb-1.5">
+                      <span className="inline-flex items-center gap-1.5">
+                        {msg.role === "relic" && (
+                          <Cpu className="w-3 h-3 text-[#F04E5E]" />
+                        )}
+                        <span
+                          className={
+                            msg.role === "user"
+                              ? "text-[#6CC6FF]"
+                              : msg.role === "peer"
+                                ? "text-[#4FB39A]"
+                                : "text-[#EDF2FA]"
+                          }
+                        >
+                          {msg.sender}
+                        </span>
+                        {msg.role === "peer" && (
+                          <span className="px-1.5 py-0.2 border border-[#4FB39A]/40 text-[#4FB39A]">
+                            MCP PEER
+                          </span>
+                        )}
+                      </span>
+                      <span>{msg.ts}</span>
+                    </div>
+                    {msg.role === "relic" && msg.thinking && (
+                      <details className="mb-2 border border-[#242936] bg-[#090A0D]/80 text-[11px] font-mono-tabular">
+                        <summary className="px-2.5 py-1 text-[10px] uppercase tracking-[0.14em] text-[#8B93A7] hover:text-[#6CC6FF] cursor-pointer select-none">
+                          Core Scratchpad ({msg.thinking.split(/\s+/).length} words)
+                        </summary>
+                        <div className="px-2.5 py-2 border-t border-[#242936]/70 text-[#8B93A7] whitespace-pre-wrap leading-relaxed">
+                          {msg.thinking}
+                        </div>
+                      </details>
+                    )}
+                    <div className="whitespace-pre-wrap text-[12.5px] text-[#D4DAE6] leading-relaxed">
+                      {msg.text}
+                    </div>
+                  </div>
+                ))
+              )
+            ) : (
+            entries.map((entry) => (
               <div
                 key={entry.id}
                 className={`p-3.5 border ${
@@ -507,11 +630,22 @@ export function RelicChatPage() {
                   </span>
                 </div>
 
+                {entry.role === "relic" && entry.thinking && (
+                  <details className="mb-2 border border-[#242936] bg-[#090A0D]/80 text-[11px] font-mono-tabular">
+                    <summary className="px-2.5 py-1 text-[10px] uppercase tracking-[0.14em] text-[#8B93A7] hover:text-[#6CC6FF] cursor-pointer select-none">
+                      Core Scratchpad ({entry.thinking.split(/\s+/).length} words)
+                    </summary>
+                    <div className="px-2.5 py-2 border-t border-[#242936]/70 text-[#8B93A7] whitespace-pre-wrap leading-relaxed">
+                      {entry.thinking}
+                    </div>
+                  </details>
+                )}
+
                 <div className="whitespace-pre-wrap text-[12.5px] text-[#D4DAE6] leading-relaxed">
                   {entry.text}
                 </div>
 
-                {entry.role === "relic" && entry.turnId && (
+                {import.meta.env.DEV && entry.role === "relic" && entry.turnId && (
                   <div className="mt-2.5 pt-2 border-t border-[#1D2230] flex flex-col gap-2">
                     <div className="flex items-center justify-between gap-2 text-[10px] uppercase">
                       <span className="text-[#5A6275]">
@@ -619,7 +753,8 @@ export function RelicChatPage() {
                   </div>
                 )}
               </div>
-            ))}
+            ))
+            )}
 
             {busy && (
               <div className="p-3 border border-[#3B9EFF]/35 bg-[#101218] mr-14 text-[11px] text-[#6CC6FF]">
@@ -633,10 +768,60 @@ export function RelicChatPage() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void handleSubmit(input);
+            if (import.meta.env.DEV && chatMode === "forum") {
+              const trimmed = input.trim();
+              if (!trimmed || busy) return;
+              setInput("");
+              void (async () => {
+                setBusy(true);
+                try {
+                  await postDevForumMessage(
+                    "user",
+                    activeProfile?.cmdrName ?? "CMDR",
+                    trimmed
+                  );
+                  if (forumPingNadir && llmLive) {
+                    const fullContext = `${formatAppContextForNadir()}; ${compactContext}`;
+                    const res = await queryAiCore(trimmed, fullContext);
+                    await postDevForumMessage(
+                      "relic",
+                      "NADIR · NDR-11",
+                      res.reply,
+                      res.thinking ?? null
+                    );
+                  }
+                } catch (err) {
+                  await postDevForumMessage(
+                    "peer",
+                    "SYSTEM",
+                    `Forum error: ${err instanceof Error ? err.message : String(err)}`
+                  );
+                } finally {
+                  setBusy(false);
+                }
+              })();
+            } else {
+              void handleSubmit(input);
+            }
           }}
           className="px-5 py-3.5 border-t border-[#242936] bg-[#101218] shrink-0"
         >
+          {import.meta.env.DEV && chatMode === "forum" && (
+            <div className="max-w-4xl mx-auto w-full pb-2 flex items-center justify-between text-[10px] text-[#8B93A7]">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={forumPingNadir}
+                  onChange={(e) => setForumPingNadir(e.target.checked)}
+                  className="accent-[#4FB39A]"
+                />
+                <span>Also prompt Nadir (NDR-11) on send</span>
+              </label>
+              <span className="text-[#5A6275]">
+                External MCP peers reply as emerald bubbles via post_relic_forum
+              </span>
+            </div>
+          )}
           <div className="max-w-4xl mx-auto w-full flex items-end gap-2.5">
             <textarea
               ref={inputRef}
@@ -647,13 +832,15 @@ export function RelicChatPage() {
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
-                  void handleSubmit(input);
+                  e.currentTarget.form?.requestSubmit();
                 }
               }}
               placeholder={
-                llmLive
-                  ? "Message Nadir (NDR-11)... (Enter to send, Shift+Enter for newline)"
-                  : "Sidecar in standby · run bottleneck, carriers, plan, focus BC 1, or epoch +30d..."
+                import.meta.env.DEV && chatMode === "forum"
+                  ? "Post to 3-way Dev Forum (CMDR + Nadir + MCP Peer)..."
+                  : llmLive
+                    ? "Message Nadir (NDR-11)... (Enter to send, Shift+Enter for newline)"
+                    : "Sidecar in standby · run bottleneck, carriers, plan, focus BC 1, or epoch +30d..."
               }
               className="flex-1 resize-none bg-[#090A0D] border border-[#242936] px-3 py-2 text-xs text-[#E6E8EE] placeholder:text-[#5A6275] focus:outline-none focus:border-[#3B9EFF]"
             />
@@ -892,7 +1079,7 @@ export function RelicChatPage() {
               {snapshot?.activeLayer ?? "local"}
             </span>
           </div>
-          {transcriptsPath && (
+          {import.meta.env.DEV && transcriptsPath && (
             <div className="pt-2 border-t border-[#242936]/70 text-[9px] text-[#5A6275] break-all flex items-start gap-1.5">
               <FolderOpen className="w-3 h-3 shrink-0 mt-0.5" />
               <span>{transcriptsPath}</span>

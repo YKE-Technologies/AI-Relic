@@ -54,6 +54,7 @@ def main() -> None:
     parser.add_argument("--llama-dir", default="D:/AI-Relic-Cache/llama_cpp")
     parser.add_argument("--work-dir", default="D:/AI-Relic-Cache/work/gguf_build")
     parser.add_argument("--out-dir", default="D:/AI-Relic-Cache/outputs/nadir-v1")
+    parser.add_argument("--model-name", default="ai-relic-nadir-v1")
     parser.add_argument("--quant", default="Q4_K_M")
     parser.add_argument("--imatrix-chunks", type=int, default=48)
     parser.add_argument("--skip-merge", action="store_true")
@@ -81,13 +82,13 @@ def main() -> None:
     work_dir = Path(args.work_dir)
     work_dir.mkdir(parents=True, exist_ok=True)
     merged_dir = work_dir / "merged_fp16"
-    f16_gguf = work_dir / "nadir-v1-f16.gguf"
+    f16_gguf = work_dir / f"{args.model_name}-f16.gguf"
     calib_txt = work_dir / "imatrix_calib.txt"
-    imatrix_dat = work_dir / "nadir-v1.imatrix.gguf"
+    imatrix_dat = work_dir / f"{args.model_name}.imatrix.gguf"
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    final_gguf = out_dir / f"ai-relic-nadir-v1-{args.quant.lower()}.gguf"
+    final_gguf = out_dir / f"{args.model_name}-{args.quant.lower()}.gguf"
 
     if not args.skip_merge or not merged_dir.exists():
         print(f"[1/4] Merging LoRA adapter ({adapter_dir}) into FP16 base ({base_model_id}) on CPU...")
@@ -164,7 +165,7 @@ def main() -> None:
     gguf_sha = sha256_file(final_gguf)
     size_mb = round(final_gguf.stat().st_size / (1024 * 1024), 2)
     manifest = {
-        "model_name": "ai-relic-nadir-v1",
+        "model_name": args.model_name,
         "casing_id": "NDR-11",
         "base_model": base_model_id,
         "quantization": args.quant,

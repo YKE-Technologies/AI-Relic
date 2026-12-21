@@ -1,3 +1,5 @@
+#[cfg(debug_assertions)]
+pub mod dev_mcp;
 pub mod lore_vault;
 
 use crate::auth::pkce::generate_random_bearer_token;
@@ -11,9 +13,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
-/// Pinned Nadir v1.1 (`NDR-11`, 120/120 live 5-gate eval) release checksums.
-pub const NADIR_V1_MODEL_SHA256: &str =
-    "ce3fd0c011112768ceca9e118429a39bfed2c68f8694f40512d95a57270fc6cf";
+/// Pinned Nadir v2.0 (`NDR-11`, Qwen3.5-4B Thinking, Q4_K_M) release checksums.
+pub const NADIR_V2_MODEL_SHA256: &str =
+    "fe8365a93b9eb1d488ca4c8e2345473196930344b1ca05f56f33b346d71fad29";
 pub const LLAMA_SERVER_B13304_SHA256: &str =
     "623d1f00c4531e2bf5f23a54131297eb614f3c832444cf978b983caaf69c5f40";
 
@@ -77,7 +79,7 @@ impl Default for AiCoreRuntime {
             running_compute_mode: None,
             account_user_id: "local:default".to_string(),
             pinned_binary_sha256: LLAMA_SERVER_B13304_SHA256.to_string(),
-            pinned_model_sha256: NADIR_V1_MODEL_SHA256.to_string(),
+            pinned_model_sha256: NADIR_V2_MODEL_SHA256.to_string(),
             child: None,
             port: None,
             bearer_token: None,
@@ -121,7 +123,7 @@ impl AiCoreRuntime {
         self.pinned_model_sha256 = prefs
             .pinned_model_sha256
             .clone()
-            .unwrap_or_else(|| NADIR_V1_MODEL_SHA256.to_string());
+            .unwrap_or_else(|| NADIR_V2_MODEL_SHA256.to_string());
         if account_changed {
             self.manually_stopped = false;
             self.last_error = None;
@@ -428,9 +430,37 @@ pub struct RelicToolProposal {
 #[serde(rename_all = "camelCase")]
 pub struct RelicQueryReply {
     pub reply: String,
+    pub thinking: Option<String>,
     pub tool_call: Option<RelicToolProposal>,
     pub mode: String,
     pub turn_id: Option<String>,
+}
+
+/// Splits `<think>...</think>` scratchpad reasoning from the spoken reply so tool JSON
+/// inside private reasoning is never executed and the UI can render a collapsible scratchpad.
+pub fn split_thinking_response(raw: &str) -> (Option<String>, String) {
+    let trimmed = raw.trim();
+    if let Some(start) = trimmed.find("<think>") {
+        let after_open = &trimmed[start + "<think>".len()..];
+        if let Some(end) = after_open.find("</think>") {
+            let think = after_open[..end].trim();
+            let before = trimmed[..start].trim();
+            let after = after_open[end + "</think>".len()..].trim();
+            let spoken = match (before.is_empty(), after.is_empty()) {
+                (true, false) => after.to_string(),
+                (false, true) => before.to_string(),
+                (false, false) => format!("{before}\n\n{after}"),
+                (true, true) => String::new(),
+            };
+            let think_opt = if think.is_empty() {
+                None
+            } else {
+                Some(think.to_string())
+            };
+            return (think_opt, spoken);
+        }
+    }
+    (None, trimmed.to_string())
 }
 
 /// Validates that a requested Relic Core tool call is strictly within the reversible whitelist.
@@ -582,14 +612,14 @@ pub async fn query_running_sidecar(
     };
 
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(45))
+        .timeout(Duration::from_secs(90))
         .build()
         .map_err(|e| format!("local llm client: {e}"))?;
 
     let payload = serde_json::json!({
-        "model": "ai-relic-nadir-v1",
-        "temperature": 0.2,
-        "max_tokens": 384,
+        "model": "ai-relic-nadir-v2",
+        "temperature": 0.35,
+        "max_tokens": 768,
         "messages": [
             { "role": "system", "content": NADIR_SYSTEM_PROMPT },
             { "role": "user", "content": user_content }
@@ -613,18 +643,27 @@ pub async fn query_running_sidecar(
         .await
         .map_err(|e| format!("parse local llm response: {e}"))?;
 
-    let content = body
+    let raw_content = body
         .pointer("/choices/0/message/content")
         .and_then(|v| v.as_str())
         .unwrap_or("No output returned by local Relic Core.")
-        .trim()
-        .to_string();
+        .trim();
+
+    let server_reasoning = body
+        .pointer("/choices/0/message/reasoning_content")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    let (inline_thinking, spoken) = split_thinking_response(raw_content);
+    let thinking = server_reasoning.or(inline_thinking);
 
     let turn_id = generate_random_bearer_token()[..16].to_string();
-    let (final_reply, final_tool) = match extract_whitelisted_tool_call(&content) {
-        Ok(tc) => (content, tc),
+    let (final_reply, final_tool) = match extract_whitelisted_tool_call(&spoken) {
+        Ok(tc) => (spoken, tc),
         Err(blocked) => (
-            format!("{content}\n\n[CONTAINMENT SANDBOX: {blocked}]"),
+            format!("{spoken}\n\n[CONTAINMENT SANDBOX: {blocked}]"),
             None,
         ),
     };
@@ -644,6 +683,7 @@ pub async fn query_running_sidecar(
 
     Ok(RelicQueryReply {
         reply: final_reply,
+        thinking,
         tool_call: final_tool,
         mode: "local_llm".to_string(),
         turn_id: Some(turn_id),

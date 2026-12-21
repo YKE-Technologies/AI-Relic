@@ -341,6 +341,7 @@ export interface RelicToolProposal {
 
 export interface RelicQueryReply {
   reply: string;
+  thinking?: string | null;
   toolCall: RelicToolProposal | null;
   mode: string;
   turnId?: string | null;
@@ -352,6 +353,7 @@ export interface RelicChatEntry {
   id: string;
   role: "user" | "relic";
   text: string;
+  thinking?: string;
   toolTag?: string;
   modeTag?: string;
   turnId?: string;
@@ -530,4 +532,24 @@ export interface SystemSnapshot {
   systemBgs?: SystemBgsSnapshot | null;
   bgsHistory?: SystemBgsSnapshot[];
   publicAssetsSyncedAt?: string | null;
+}
+
+export interface DevMcpStatus {
+  available: boolean;
+  enabled: boolean;
+  running: boolean;
+  endpoint: string | null;
+  port: number;
+  bearerToken: string;
+  lastError: string | null;
+  forumMessageCount: number;
+}
+
+export interface DevForumMessage {
+  id: string;
+  role: "user" | "relic" | "peer";
+  sender: string;
+  text: string;
+  thinking?: string | null;
+  ts: string;
 }

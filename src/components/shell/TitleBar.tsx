@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
+  Headphones,
+  HeadphoneOff,
   Minus,
   Square,
   Copy,
@@ -9,8 +11,16 @@ import {
   HardDrive,
   Settings,
   User,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { isTauriRuntime } from "../../lib/ipc";
+import {
+  loadSoundEnginePrefs,
+  saveSoundEnginePrefs,
+  subscribeSoundEnginePrefs,
+  type SoundEnginePrefs,
+} from "../../lib/notifications/soundEngine";
 import { formatGalacticUtc } from "../../lib/orbital/galacticTime";
 import { reportWindowMaximized } from "../../lib/telemetry/appContext";
 import { useAppStore } from "../../store/appStore";
@@ -30,11 +40,30 @@ export function TitleBar() {
   const thermalMode = useAppStore((s) => s.getThermalMode());
   const profile = snapshot?.activeProfile;
   const [maximized, setMaximized] = useState(false);
+  const [soundPrefs, setSoundPrefs] = useState<SoundEnginePrefs>(() =>
+    loadSoundEnginePrefs()
+  );
   const [galacticUtc, setGalacticUtc] = useState<string>(() =>
     formatGalacticUtc()
   );
 
   const inTauri = isTauriRuntime();
+
+  useEffect(() => {
+    return subscribeSoundEnginePrefs(() =>
+      setSoundPrefs(loadSoundEnginePrefs())
+    );
+  }, []);
+
+  const toggleMusicMute = () => {
+    const cur = loadSoundEnginePrefs();
+    saveSoundEnginePrefs({ ...cur, musicEnabled: !cur.musicEnabled });
+  };
+
+  const toggleSfxMute = () => {
+    const cur = loadSoundEnginePrefs();
+    saveSoundEnginePrefs({ ...cur, enabled: !cur.enabled });
+  };
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -171,6 +200,47 @@ export function TitleBar() {
 
         {/* Colony Event Notification Center */}
         <NotificationBell />
+
+        {/* Quick Music & SFX Mute/Unmute Toggles */}
+        <button
+          type="button"
+          onClick={toggleMusicMute}
+          title={
+            soundPrefs.musicEnabled
+              ? "Mute Ambient Music"
+              : "Unmute Ambient Music"
+          }
+          aria-label="Toggle ambient music"
+          className={`mr-1.5 p-1.5 border transition-colors cursor-pointer ${
+            soundPrefs.musicEnabled
+              ? "border-[#3B9EFF]/50 bg-[#3B9EFF]/12 text-[#6CC6FF]"
+              : "border-[#242936] bg-[#090A0D] text-[#5A6275] hover:text-[#8B93A7] hover:border-[#32394B]"
+          }`}
+        >
+          {soundPrefs.musicEnabled ? (
+            <Headphones className="w-3.5 h-3.5" />
+          ) : (
+            <HeadphoneOff className="w-3.5 h-3.5" />
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={toggleSfxMute}
+          title={soundPrefs.enabled ? "Mute Sound Effects" : "Unmute Sound Effects"}
+          aria-label="Toggle sound effects"
+          className={`mr-2 p-1.5 border transition-colors cursor-pointer ${
+            soundPrefs.enabled
+              ? "border-[#3B9EFF]/50 bg-[#3B9EFF]/12 text-[#6CC6FF]"
+              : "border-[#242936] bg-[#090A0D] text-[#5A6275] hover:text-[#8B93A7] hover:border-[#32394B]"
+          }`}
+        >
+          {soundPrefs.enabled ? (
+            <Volume2 className="w-3.5 h-3.5" />
+          ) : (
+            <VolumeX className="w-3.5 h-3.5" />
+          )}
+        </button>
 
         {/* Iconized Settings Cogwheel (opens Settings Modal over active workspace) */}
         <button

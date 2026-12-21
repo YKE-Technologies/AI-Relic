@@ -62,3 +62,22 @@ Standard names for every shell region, page container, overlay, control, and dat
 | **Donut / Pie Chart** | Single part-to-whole breakdown (best with <= 6 slices). | Carrier hold fill (`Used / Reserved / Free`), colony facility tier mix (`T1 / T2 / T3`) |
 | **Scatter / 2D Plot** | Spatial coordinates or two-variable comparisons. | `Planetary` equirectangular lat/lon chart, orbital distance vs gravity |
 | **3D Scene / Mesh** | True spatial or physical fields (`Three.js`). | `System Map` 4D orbits, warped spacetime gravity fabric, 3D planetary globe |
+
+---
+
+## 6. Page Layout Archetypes (Choosing the Right Screen Shape)
+
+Every workspace picks one of six intentional archetypes so each screen fits its job while sharing the exact same YTEC containment visual DNA (chassis surfaces, borders, tabular numbers, accent palette):
+
+| Archetype | Best Used For | AI-Relic Examples |
+| :--- | :--- | :--- |
+| **Spatial Canvas + HUD + Inspector** | Full-screen 3D/2D exploration with floating controls and a slide-out detail panel. | `System Map`, `Planetary`, future `Territory Starmap` |
+| **Master-Detail Split** | Scanning a list on the left and reading or editing one focused item on the right. | `GalNet`, `Comms`, `Construction -> Planning` |
+| **Dense Data Table / Ledger** | Sorting, filtering, and comparing dozens or hundreds of aligned rows (no card bloat). | `Commodities`, `Carrier Loadout`, `HIP 88323 Baseline` |
+| **Telemetry Dashboard** | High-level KPI strip paired with gauges, bars, or trend charts. | `System Overview`, `Factions`, `Mining -> Active Run` |
+| **Preference List Modal** | Left category rail + single-column rows floating over your active workspace (`Esc` to close). | `Settings` |
+| **Chronological Feed / Timeline** | Time-ordered stream of dispatches, chat turns, or historical events. | `Nadir Chat`, future `Mission Log` / `BGS Tick History` |
+
+### Diegetic Elite Subsystem Visual Cues
+- Crisp 1px hairlines, recessed inset surfaces, subtle background HUD grid, tabular monospace telemetry readouts, and restrained accent highlights (never glowing neon slop).
+- Optional reference screenshots (e.g., Elite cockpit panels, Squadron/Vanguards screens, Station Services) can be dropped into gitignored `docs/reference_images/` whenever we want to match a specific in-game panel feel.

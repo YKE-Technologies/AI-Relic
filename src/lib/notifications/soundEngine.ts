@@ -83,6 +83,12 @@ export const SOUND_CUE_SLOTS: Array<{
 ];
 
 const cueDataUrlCache = new Map<string, string | null>();
+const prefsListeners = new Set<() => void>();
+
+export function subscribeSoundEnginePrefs(fn: () => void): () => void {
+  prefsListeners.add(fn);
+  return () => prefsListeners.delete(fn);
+}
 
 export function loadSoundEnginePrefs(): SoundEnginePrefs {
   try {
@@ -139,6 +145,7 @@ export function saveSoundEnginePrefs(prefs: SoundEnginePrefs): void {
   } catch {
     // ignore storage errors
   }
+  for (const fn of prefsListeners) fn();
   void syncAmbientMusic();
 }
 
@@ -170,7 +177,6 @@ export async function syncAmbientMusic(): Promise<void> {
   const prefs = loadSoundEnginePrefs();
 
   if (
-    !prefs.enabled ||
     !prefs.musicEnabled ||
     !prefs.activePackId ||
     prefs.musicVolume <= 0
@@ -208,7 +214,7 @@ export async function syncAmbientMusic(): Promise<void> {
     // Abort if user toggled off, switched tracks, or dragged during IPC load
     if (mySeq !== state.seq || !dataUrl) return;
     const latest = loadSoundEnginePrefs();
-    if (!latest.enabled || !latest.musicEnabled || latest.musicVolume <= 0) {
+    if (!latest.musicEnabled || latest.musicVolume <= 0) {
       return;
     }
 

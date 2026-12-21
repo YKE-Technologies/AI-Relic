@@ -29,4 +29,4 @@ base64 = "0.22"
 rand = "0.8"
 url = "2"
 open = "5"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "net", "io-util"] }

@@ -413,7 +413,7 @@ export async function getAiCoreStatus(): Promise<AiCoreStatus> {
     pinnedBinarySha256:
       "623d1f00c4531e2bf5f23a54131297eb614f3c832444cf978b983caaf69c5f40",
     pinnedModelSha256:
-      "ce3fd0c011112768ceca9e118429a39bfed2c68f8694f40512d95a57270fc6cf",
+      "fe8365a93b9eb1d488ca4c8e2345473196930344b1ca05f56f33b346d71fad29",
   };
 }
 
@@ -1166,6 +1166,79 @@ export async function subscribeScreenshotCaptured(
     "screenshot://captured",
     (ev) => {
       if (ev.payload) onCapture(ev.payload);
+    }
+  );
+  return () => unlisten();
+}
+
+// Dev-Only Localhost MCP Server & 3-Way Relic Forum
+export async function getDevMcpStatus(): Promise<import("./types").DevMcpStatus> {
+  if (import.meta.env.DEV && isTauriRuntime()) {
+    return invoke<import("./types").DevMcpStatus>("get_dev_mcp_status");
+  }
+  return {
+    available: false,
+    enabled: false,
+    running: false,
+    endpoint: null,
+    port: 47321,
+    bearerToken: "",
+    lastError: null,
+    forumMessageCount: 0,
+  };
+}
+
+export async function setDevMcpEnabled(
+  enabled: boolean,
+  port?: number
+): Promise<import("./types").DevMcpStatus> {
+  if (import.meta.env.DEV && isTauriRuntime()) {
+    return invoke<import("./types").DevMcpStatus>("set_dev_mcp_enabled", {
+      enabled,
+      port: port ?? null,
+    });
+  }
+  throw new Error("Dev MCP Server is only available in dev builds.");
+}
+
+export async function listDevForumMessages(): Promise<import("./types").DevForumMessage[]> {
+  if (import.meta.env.DEV && isTauriRuntime()) {
+    return invoke<import("./types").DevForumMessage[]>("list_dev_forum_messages");
+  }
+  return [];
+}
+
+export async function postDevForumMessage(
+  role: "user" | "relic" | "peer",
+  sender: string,
+  text: string,
+  thinking?: string | null
+): Promise<import("./types").DevForumMessage> {
+  if (import.meta.env.DEV && isTauriRuntime()) {
+    return invoke<import("./types").DevForumMessage>("post_dev_forum_message", {
+      role,
+      sender,
+      text,
+      thinking: thinking ?? null,
+    });
+  }
+  throw new Error("Dev Forum is only available in dev builds.");
+}
+
+export async function clearDevForumMessages(): Promise<void> {
+  if (import.meta.env.DEV && isTauriRuntime()) {
+    await invoke("clear_dev_forum_messages");
+  }
+}
+
+export async function subscribeDevForumMessages(
+  onMessage: (msg: import("./types").DevForumMessage) => void
+): Promise<() => void> {
+  if (!import.meta.env.DEV || !isTauriRuntime()) return () => {};
+  const unlisten = await listen<import("./types").DevForumMessage>(
+    "dev-forum-message",
+    (ev) => {
+      if (ev.payload) onMessage(ev.payload);
     }
   );
   return () => unlisten();

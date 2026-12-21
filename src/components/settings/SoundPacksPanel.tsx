@@ -10,6 +10,7 @@ import {
   loadSoundEnginePrefs,
   playSoundCue,
   saveSoundEnginePrefs,
+  subscribeSoundEnginePrefs,
   SOUND_CUE_SLOTS,
   type SoundEnginePrefs,
 } from "../../lib/notifications/soundEngine";
@@ -53,6 +54,7 @@ export function SoundPacksPanel() {
 
   useEffect(() => {
     void refreshPacks();
+    return subscribeSoundEnginePrefs(() => setPrefs(loadSoundEnginePrefs()));
   }, [refreshPacks]);
 
   const updatePrefs = (patch: Partial<SoundEnginePrefs>) => {
@@ -124,10 +126,9 @@ export function SoundPacksPanel() {
           </button>
           <button
             type="button"
-            disabled={!prefs.enabled}
             onClick={() => updatePrefs({ musicEnabled: !prefs.musicEnabled })}
             title="Loop ambient.(ogg|wav|mp3) from the active sound pack"
-            className={`px-2.5 py-1 border cursor-pointer disabled:opacity-40 ${
+            className={`px-2.5 py-1 border cursor-pointer ${
               prefs.musicEnabled
                 ? "border-[#4FB39A]/50 bg-[#4FB39A]/15 text-[#4FB39A]"
                 : "border-[#242936] bg-[#090A0D] text-[#8B93A7]"

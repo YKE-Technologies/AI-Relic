@@ -18,7 +18,9 @@ import {
   X,
 } from "lucide-react";
 import {
+  getDevMcpStatus,
   setAiCoreEnabled,
+  setDevMcpEnabled,
   setLocalOnlyMode,
   setYtecSupabaseConfig,
   signInDiscordYtec,
@@ -27,6 +29,7 @@ import {
   stopAiCore,
   syncGlobalState,
 } from "../../lib/ipc";
+import type { DevMcpStatus } from "../../lib/types";
 import { useCollapsibleSet } from "../../lib/useCollapsible";
 import { useAppStore } from "../../store/appStore";
 import { SoundPacksPanel } from "./SoundPacksPanel";
@@ -75,14 +78,25 @@ export function SettingsPage() {
   );
   const [modelSha, setModelSha] = useState(
     aiCoreStatus?.pinnedModelSha256 ??
-      "ce3fd0c011112768ceca9e118429a39bfed2c68f8694f40512d95a57270fc6cf"
+      "fe8365a93b9eb1d488ca4c8e2345473196930344b1ca05f56f33b346d71fad29"
   );
   const [aiMsg, setAiMsg] = useState<string | null>(null);
   const [aiErr, setAiErr] = useState<string | null>(null);
+  const [devMcp, setDevMcp] = useState<DevMcpStatus | null>(null);
+  const [devMcpPort, setDevMcpPort] = useState("47321");
+  const [devMcpCopied, setDevMcpCopied] = useState(false);
   const [settingsTab, setSettingsTab] = useState<
     "appearance" | "audio" | "keybinds" | "general" | "cloud" | "ai" | "baseline"
   >("appearance");
   const sec = useCollapsibleSet("settings.sections");
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    void getDevMcpStatus().then((st) => {
+      setDevMcp(st);
+      setDevMcpPort(String(st.port));
+    });
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -795,6 +809,66 @@ export function SettingsPage() {
         {(aiErr ?? aiCoreStatus?.lastError) && (
           <div className="p-2 border border-[#D93848]/50 bg-[#D93848]/10 text-[11px] text-[#FFD4D8]">
             {aiErr ?? aiCoreStatus?.lastError}
+          </div>
+        )}
+
+        {import.meta.env.DEV && devMcp?.available && (
+          <div className="mt-3 pt-3 border-t border-[#242936] space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-[11px] uppercase tracking-[0.14em] text-[#EDF2FA]">
+                Dev MCP Server (Localhost Only · Stripped In Release)
+              </div>
+              <label className="inline-flex items-center gap-2 text-[11px] cursor-pointer text-[#E6E8EE]">
+                <input
+                  type="checkbox"
+                  checked={devMcp.enabled}
+                  onChange={async (e) => {
+                    setAiErr(null);
+                    try {
+                      const parsedPort = Math.max(
+                        1024,
+                        Math.min(65535, Number.parseInt(devMcpPort, 10) || 47321)
+                      );
+                      const st = await setDevMcpEnabled(e.target.checked, parsedPort);
+                      setDevMcp(st);
+                    } catch (err) {
+                      setAiErr(err instanceof Error ? err.message : String(err));
+                    }
+                  }}
+                  className="accent-[#4FB39A]"
+                />
+                <span>{devMcp.running ? "LISTENING" : "OFF (DEFAULT)"}</span>
+              </label>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
+              <div className="bg-[#090A0D] border border-[#242936] px-2.5 py-1.5 text-[#8B93A7] flex items-center justify-between gap-2">
+                <span className="text-[10px] uppercase">Port</span>
+                <input
+                  type="text"
+                  value={devMcpPort}
+                  disabled={devMcp.running}
+                  onChange={(e) => setDevMcpPort(e.target.value)}
+                  className="w-20 bg-transparent text-right text-[#E6E8EE] focus:outline-none disabled:opacity-60"
+                />
+              </div>
+              <div className="bg-[#090A0D] border border-[#242936] px-2.5 py-1.5 text-[#8B93A7] truncate">
+                {devMcp.endpoint ?? `http://127.0.0.1:${devMcpPort}/mcp`}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard.writeText(devMcp.bearerToken);
+                  setDevMcpCopied(true);
+                  window.setTimeout(() => setDevMcpCopied(false), 1800);
+                }}
+                className="px-2.5 py-1.5 border border-[#32394B] bg-[#161922] text-[10px] uppercase text-[#E6E8EE] hover:border-[#4FB39A] cursor-pointer"
+              >
+                {devMcpCopied ? "Bearer Token Copied" : "Copy Session Bearer Token"}
+              </button>
+            </div>
+            <div className="text-[10px] text-[#5A6275]">
+              Exposed Dev Tools: get_hip88323_context, query_nadir, read_relic_forum, post_relic_forum (127.0.0.1 only).
+            </div>
           </div>
         )}
         </>
