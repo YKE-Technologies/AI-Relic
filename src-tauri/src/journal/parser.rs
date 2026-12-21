@@ -2591,4 +2591,57 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn ingests_rhino_mining_finance_exploration_and_galnet_cache() {
+        let dir = make_temp_dir("rhino_finance");
+        let log_path = dir.join("Journal.2026-12-20T170000.01.log");
+        let conn = Connection::open_in_memory().unwrap();
+        initialize_schema_and_seed(&conn).unwrap();
+
+        let lines = [
+            r#"{"timestamp":"2026-12-20T17:40:00Z","event":"LoadGame","Commander":"Dylan Duval","Ship":"lakonminer","Credits":450000000}"#,
+            r#"{"timestamp":"2026-12-20T17:41:49Z","event":"Touchdown","Body":"HIP 88323 A 2 a"}"#,
+            r#"{"timestamp":"2026-12-20T17:42:23Z","event":"LaunchSRV","SRVType":"mev_rhino","SRVType_Localised":"SRV Rhino"}"#,
+            r#"{"timestamp":"2026-12-20T17:58:17Z","event":"MaterialCollected","Category":"Raw","Name":"vanadium","Count":1}"#,
+            r#"{"timestamp":"2026-12-20T17:58:18Z","event":"MiningRefined","Type":"$thortveitite_name;","Type_Localised":"Thortveitite"}"#,
+            r#"{"timestamp":"2026-12-20T17:59:00Z","event":"AsteroidCracked","Body":"HIP 88323 BC 1 A Ring"}"#,
+            r#"{"timestamp":"2026-12-20T18:00:00Z","event":"MarketBuy","Type":"steel","Type_Localised":"Steel","Count":100,"TotalCost":400000}"#,
+            r#"{"timestamp":"2026-12-20T18:05:00Z","event":"MarketSell","Type":"thortveitite","Type_Localised":"Thortveitite","Count":1,"TotalSale":950000}"#,
+            r#"{"timestamp":"2026-12-20T18:06:00Z","event":"ScanOrganic","Species_Localised":"Stratum Tectonicas"}"#,
+        ];
+        fs::write(&log_path, lines.join("\n") + "\n").unwrap();
+
+        let _ = ingest_directory(&conn, &dir).unwrap();
+
+        let mining = db::load_mining_snapshot(&conn).unwrap();
+        assert_eq!(mining.active_srv.as_deref(), Some("mev_rhino"));
+        assert_eq!(mining.active_body.as_deref(), Some("HIP 88323 A 2 a"));
+        assert_eq!(mining.total_refined_tons, 1);
+        assert_eq!(mining.total_raw_collected, 1);
+        assert_eq!(mining.cores_cracked, 1);
+
+        let fin = db::load_finance_snapshot(&conn).unwrap();
+        assert_eq!(fin.pilot_credits, Some(450_000_000));
+        assert_eq!(fin.net_trade_profit, 550_000);
+        assert_eq!(fin.trade_count, 2);
+
+        let stats = db::load_multi_discipline_stats(&conn).unwrap();
+        assert_eq!(stats.mining_refined_tons, 1);
+        assert_eq!(stats.exploration_exobiology, 1);
+
+        let added = db::upsert_galnet_article(
+            &conn,
+            "uid-test-1",
+            "HIP 88323 Expansion",
+            "20 DEC 3312",
+            "Colony logistics nominal.",
+            "2026-12-20T18:10:00Z",
+        )
+        .unwrap();
+        assert!(added);
+        assert_eq!(db::count_galnet_articles(&conn), 1);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

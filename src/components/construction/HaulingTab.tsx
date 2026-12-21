@@ -608,7 +608,7 @@ export function HaulingTab({
           </button>
         </div>
         <span className="text-[#8B93A7]">
-          CLASSIFICATION: EDCD FDEVIDS (16 CATEGORIES)
+          CLASSIFICATION: GALACTIC MARKET CATEGORIES (16)
         </span>
       </div>
 

@@ -176,6 +176,7 @@ html[data-ui-palette]:not([data-ui-palette="fusion"]) .bg-\[\#0E1016\] {
 }
 html[data-ui-palette]:not([data-ui-palette="fusion"]) .bg-\[\#101218\],
 html[data-ui-palette]:not([data-ui-palette="fusion"]) .bg-\[\#101218\]\/90,
+html[data-ui-palette]:not([data-ui-palette="fusion"]) .bg-\[\#11141C\],
 html[data-ui-palette]:not([data-ui-palette="fusion"]) .bg-\[\#11141C\]\/95 {
   background-color: var(--relic-panel) !important;
 }

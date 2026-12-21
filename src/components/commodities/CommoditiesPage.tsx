@@ -57,7 +57,7 @@ export function CommoditiesPage() {
       <div className="flex-1 min-h-0 flex overflow-hidden bg-[#07080B]">
         <div className="flex-1 min-w-0 flex flex-col min-h-0">
           <header className="border-b border-[#262D3D] bg-[#11141C]/95 px-5 lg:px-7 py-3.5 shrink-0">
-            <div className="max-w-[1440px] mx-auto w-full flex flex-wrap items-center justify-between gap-2">
+            <div className="max-w-[1680px] mx-auto w-full flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <h1 className="text-base font-display font-semibold text-[#EEF1F7] flex items-center gap-2.5">
                   <Package className="w-4 h-4 text-[#6CC6FF] shrink-0" />
@@ -77,7 +77,7 @@ export function CommoditiesPage() {
           <DockedStationBanner needed={neededCommodities} />
 
           <div className="px-5 lg:px-7 pt-4 shrink-0">
-            <div className="max-w-[1440px] mx-auto w-full">
+            <div className="max-w-[1680px] mx-auto w-full">
               <ActiveShipCargoBar
                 pilot={snapshot?.pilot ?? null}
                 profile={profile}
@@ -89,7 +89,7 @@ export function CommoditiesPage() {
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto relic-page-pad">
-            <div className="max-w-[1440px] mx-auto w-full">
+            <div className="max-w-[1680px] mx-auto w-full">
               <CommodityCodexTab
                 depots={depots}
                 carriers={carriers}

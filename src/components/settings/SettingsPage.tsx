@@ -639,7 +639,7 @@ export function SettingsPage() {
               <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7]" />
             )}
             <Cpu className="w-4 h-4 text-[#D93848]" />
-            <span>Opt-In Local AI Relic Core (Phase 7 — Off By Default)</span>
+            <span>Opt-In Local AI Core (Nadir · Off By Default)</span>
           </button>
           <div className="flex items-center gap-3">
             <label className="flex items-center gap-2 text-[11px] text-[#E6E8EE] cursor-pointer">

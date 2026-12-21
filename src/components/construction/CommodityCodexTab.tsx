@@ -160,7 +160,7 @@ export function CommodityCodexTab({
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 font-mono-tabular">
         <div className="bg-[#101218] border border-[#3B9EFF]/40 px-3.5 py-3 space-y-1">
           <div className="text-[9px] uppercase tracking-[0.16em] text-[#6CC6FF]">
-            EDCD FDevIDs Registry
+            Galactic Commodity Registry
           </div>
           <div className="flex items-baseline justify-between gap-2">
             <span className="text-xl font-semibold text-[#EDF2FA]">

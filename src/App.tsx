@@ -81,6 +81,13 @@ const RelicChatPage = lazy(() =>
     default: m.RelicChatPage,
   }))
 );
+const DevFloatingWidget = import.meta.env.DEV
+  ? lazy(() =>
+      import("./components/dev/DevFloatingWidget").then((m) => ({
+        default: m.DevFloatingWidget,
+      }))
+    )
+  : null;
 
 function ViewFallback() {
   return (
@@ -233,6 +240,11 @@ export function App() {
     <div className="h-screen w-screen flex flex-col bg-[#090A0D] text-[#E6E8EE] overflow-hidden border border-[#242936]">
       <TitleBar />
       <ToastViewport />
+      {import.meta.env.DEV && DevFloatingWidget && (
+        <Suspense fallback={null}>
+          <DevFloatingWidget />
+        </Suspense>
+      )}
 
       <div className="flex flex-1 min-h-0">
         <NavRail />
