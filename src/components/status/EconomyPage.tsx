@@ -24,6 +24,7 @@ import {
   StationEconomiesPanel,
 } from "./StationEconomiesPanel";
 import { ColonySlidersPanel } from "./ColonySlidersPanel";
+import { FinanceBankPanel } from "./FinanceBankPanel";
 
 export function EconomyPage() {
   const snapshot = useAppStore((s) => s.snapshot);
@@ -33,7 +34,7 @@ export function EconomyPage() {
   const setActiveView = useAppStore((s) => s.setActiveView);
   const sec = useCollapsibleSet("economy_page_sections", ["asset_ledger"]);
   const [economyTab, setEconomyTab] = useState<
-    "sliders" | "matrix" | "markets"
+    "sliders" | "matrix" | "markets" | "finance"
   >("sliders");
 
   useEffect(() => {
@@ -143,11 +144,10 @@ export function EconomyPage() {
             <div>
               <h1 className="text-base font-display font-semibold text-[#EEF1F7] flex items-center gap-2.5">
                 <Building2 className="w-4 h-4 text-[#D99B38]" />
-                <span>HIP 88323 Colony Economy</span>
+                <span>HIP 88323 System Overview</span>
               </h1>
               <p className="text-xs text-[#9AA3B8] mt-0.5">
-                Trailblazers 6-stat development gauges, system asset ledger,
-                economy link matrix, and station market splits.
+                Colony development gauges, economy links, station markets, and personal &amp; squadron treasury.
               </p>
             </div>
 
@@ -180,6 +180,11 @@ export function EconomyPage() {
                   label: "Station Markets",
                   count: stations.length,
                 },
+                {
+                  id: "finance",
+                  label: "Credits & Bank",
+                  count: null,
+                },
               ] as const
             ).map((t) => {
               const active = economyTab === t.id;
@@ -195,9 +200,11 @@ export function EconomyPage() {
                   }`}
                 >
                   <span>{t.label}</span>
+                  {t.count != null && (
                   <span className="px-1.5 py-0.25 text-[9px] border border-[#242936] bg-[#090A0D] text-[#8B93A7]">
                     {t.count}
                   </span>
+                  )}
                 </button>
               );
             })}
@@ -582,6 +589,9 @@ export function EconomyPage() {
           onToggleCollapse={() => sec.toggle("stations")}
         />
         )}
+
+        {/* Personal Credits, Carrier Balance & Manual Vanguards Squadron Bank */}
+        {economyTab === "finance" && <FinanceBankPanel />}
       </div>
     </div>
   );

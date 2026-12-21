@@ -263,6 +263,16 @@ fn apply_journal_event(
             if let Some(c) = ev.get("Commander").and_then(Value::as_str) {
                 pilot.cmdr_name = Some(c.to_string());
             }
+            if let Some(credits) = ev.get("Credits").and_then(Value::as_i64) {
+                let _ = db::record_finance_event(
+                    conn,
+                    &ts,
+                    "balance_snapshot",
+                    0,
+                    Some(credits),
+                    Some("LoadGame"),
+                );
+            }
             pilot.ship_type = ev
                 .get("Ship_Localised")
                 .or_else(|| ev.get("Ship"))
@@ -527,6 +537,9 @@ fn apply_journal_event(
             }
         }
         "Scan" => {
+            if let Some(bname) = ev.get("BodyName").and_then(Value::as_str) {
+                let _ = db::record_exploration_event(conn, &ts, "scan", bname);
+            }
             if ev.get("SystemAddress").and_then(Value::as_i64) == Some(HIP_88323_ADDRESS)
                 && handle_hip_88323_scan(conn, ev, &ts)?
             {
@@ -576,6 +589,14 @@ fn apply_journal_event(
             }
         }
         "CarrierStats" => {
+            if let Some(fin) = ev.get("Finance") {
+                if let Some(bal) = fin.get("CarrierBalance").and_then(Value::as_i64) {
+                    let _ = db::set_setting_str(conn, "carrier_finance_balance", &bal.to_string());
+                }
+                if let Some(res) = fin.get("ReserveBalance").and_then(Value::as_i64) {
+                    let _ = db::set_setting_str(conn, "carrier_finance_reserve", &res.to_string());
+                }
+            }
             if handle_carrier_stats(conn, ev, pilot, &ts)? {
                 report.carrier_changed = true;
                 report.journal_changed = true;
@@ -769,6 +790,95 @@ fn apply_journal_event(
                     }
                 }
             }
+        }
+        "MarketBuy" => {
+            let cost = ev.get("TotalCost").and_then(Value::as_i64).unwrap_or(0);
+            let qty = ev.get("Count").and_then(Value::as_i64).unwrap_or(0);
+            let name = ev
+                .get("Type_Localised")
+                .or_else(|| ev.get("Type"))
+                .and_then(Value::as_str)
+                .unwrap_or("Commodity");
+            let detail = format!("Bought {qty}t {name}");
+            let _ = db::record_finance_event(conn, &ts, "market_buy", -cost, None, Some(&detail));
+        }
+        "MarketSell" => {
+            let sale = ev.get("TotalSale").and_then(Value::as_i64).unwrap_or(0);
+            let qty = ev.get("Count").and_then(Value::as_i64).unwrap_or(0);
+            let name = ev
+                .get("Type_Localised")
+                .or_else(|| ev.get("Type"))
+                .and_then(Value::as_str)
+                .unwrap_or("Commodity");
+            let detail = format!("Sold {qty}t {name}");
+            let _ = db::record_finance_event(conn, &ts, "market_sell", sale, None, Some(&detail));
+        }
+        "MissionCompleted" => {
+            let reward = ev.get("Reward").and_then(Value::as_i64).unwrap_or(0);
+            if reward > 0 {
+                let name = ev
+                    .get("LocalisedName")
+                    .or_else(|| ev.get("Name"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("Mission");
+                let _ = db::record_finance_event(
+                    conn,
+                    &ts,
+                    "mission_completed",
+                    reward,
+                    None,
+                    Some(name),
+                );
+            }
+        }
+        "RedeemVoucher" => {
+            let amt = ev.get("Amount").and_then(Value::as_i64).unwrap_or(0);
+            if amt > 0 {
+                let kind = ev.get("Type").and_then(Value::as_str).unwrap_or("Voucher");
+                let _ = db::record_finance_event(
+                    conn,
+                    &ts,
+                    "redeem_voucher",
+                    amt,
+                    None,
+                    Some(kind),
+                );
+            }
+        }
+        "CarrierBankTransfer" => {
+            let deposit = ev.get("Deposit").and_then(Value::as_i64).unwrap_or(0);
+            let withdraw = ev.get("Withdraw").and_then(Value::as_i64).unwrap_or(0);
+            let player_bal = ev.get("PlayerBalance").and_then(Value::as_i64);
+            if let Some(cbal) = ev.get("CarrierBalance").and_then(Value::as_i64) {
+                let _ = db::set_setting_str(conn, "carrier_finance_balance", &cbal.to_string());
+            }
+            let delta = withdraw - deposit;
+            let detail = if deposit > 0 {
+                "Deposited to Carrier Bank"
+            } else {
+                "Withdrew from Carrier Bank"
+            };
+            let _ = db::record_finance_event(
+                conn,
+                &ts,
+                "carrier_bank_transfer",
+                delta,
+                player_bal,
+                Some(detail),
+            );
+        }
+        "SAAScanComplete" => {
+            if let Some(bname) = ev.get("BodyName").and_then(Value::as_str) {
+                let _ = db::record_exploration_event(conn, &ts, "saa_map", bname);
+            }
+        }
+        "ScanOrganic" => {
+            let species = ev
+                .get("Species_Localised")
+                .or_else(|| ev.get("Species"))
+                .and_then(Value::as_str)
+                .unwrap_or("Organic");
+            let _ = db::record_exploration_event(conn, &ts, "exobiology", species);
         }
         _ => {}
     }

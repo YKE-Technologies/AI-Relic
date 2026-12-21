@@ -7,8 +7,6 @@ import {
   Keyboard,
   Palette,
   ShieldCheck,
-  Radio,
-  Layers,
   RefreshCw,
   FolderOpen,
   Cloud,
@@ -109,8 +107,6 @@ export function SettingsPage() {
 
   const stars = snapshot?.bodies.filter((b) => b.bodyType === "Star") ?? [];
   const planets = snapshot?.bodies.filter((b) => b.bodyType === "Planet") ?? [];
-  const barycentres =
-    snapshot?.bodies.filter((b) => b.bodyType === "Barycentre") ?? [];
   const landableCount = planets.filter((b) => b.landable).length;
 
   const accentBorder =
@@ -284,55 +280,27 @@ export function SettingsPage() {
         </section>
       )}
 
-      {/* Summary Cards */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* Compact System & Security Posture Strip */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className={`bg-[#101218] border ${accentBorder} p-4 space-y-1`}>
           <div className="flex items-center justify-between text-[10px] font-mono-tabular uppercase tracking-wider text-[#8B93A7]">
-            <span>Seeded Orbital Graph</span>
+            <span>HIP 88323 System Baseline</span>
             <Database className={`w-3.5 h-3.5 ${accentText}`} />
           </div>
-          <div className="text-2xl font-mono-tabular font-semibold text-[#E6E8EE]">
-            {loading ? "--" : `${snapshot?.bodies.length ?? 0} nodes`}
+          <div className="text-xl font-mono-tabular font-semibold text-[#E6E8EE]">
+            {loading ? "--" : `${snapshot?.bodies.length ?? 0} bodies · ${landableCount} landable`}
           </div>
           <div className="text-[11px] font-mono-tabular text-[#8B93A7]">
-            {stars.length} stars · {planets.length} bodies · {barycentres.length}{" "}
-            barycentres
+            {stars.length} stars · {planets.length} worlds · {snapshot?.stations.length ?? 0} stations · {snapshot?.signals.length ?? 0} signals
           </div>
         </div>
 
         <div className="bg-[#101218] border border-[#242936] p-4 space-y-1">
           <div className="flex items-center justify-between text-[10px] font-mono-tabular uppercase tracking-wider text-[#8B93A7]">
-            <span>Colony Surface Sites</span>
-            <Layers className="w-3.5 h-3.5 text-[#8B93A7]" />
-          </div>
-          <div className="text-2xl font-mono-tabular font-semibold text-[#E6E8EE]">
-            {loading ? "--" : `${landableCount} landable`}
-          </div>
-          <div className="text-[11px] font-mono-tabular text-[#8B93A7]">
-            {snapshot?.stations.length ?? 0} station ·{" "}
-            {snapshot?.signals.length ?? 0} signals
-          </div>
-        </div>
-
-        <div className="bg-[#101218] border border-[#242936] p-4 space-y-1">
-          <div className="flex items-center justify-between text-[10px] font-mono-tabular uppercase tracking-wider text-[#8B93A7]">
-            <span>f64 Dynamic Span</span>
-            <Radio className="w-3.5 h-3.5 text-[#3B9EFF]" />
-          </div>
-          <div className="text-2xl font-mono-tabular font-semibold text-[#E6E8EE]">
-            5 × 10¹² : 1
-          </div>
-          <div className="text-[11px] font-mono-tabular text-[#8B93A7]">
-            1.8 m CMDR → 30,000 LS (~2 mm ULP)
-          </div>
-        </div>
-
-        <div className="bg-[#101218] border border-[#242936] p-4 space-y-1">
-          <div className="flex items-center justify-between text-[10px] font-mono-tabular uppercase tracking-wider text-[#8B93A7]">
-            <span>Security Posture</span>
+            <span>Privacy &amp; Sync Posture</span>
             <ShieldCheck className="w-3.5 h-3.5 text-[#4FB39A]" />
           </div>
-          <div className="text-2xl font-mono-tabular font-semibold text-[#E6E8EE]">
+          <div className="text-xl font-mono-tabular font-semibold text-[#E6E8EE]">
             {snapshot?.localOnlyMode ? "AIR-GAPPED" : "YTEC-ONLY"}
           </div>
           <label className="flex items-center gap-2 text-[11px] font-mono-tabular text-[#8B93A7] pt-0.5 cursor-pointer">
@@ -358,7 +326,7 @@ export function SettingsPage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs uppercase tracking-[0.14em] text-[#EDF2FA]">
             <Cloud className="w-4 h-4 text-[#3B9EFF]" />
-            <span>Private YTEC Global Server &amp; Discord Sign-In (Phase 6)</span>
+            <span>YTEC Cloud Sync &amp; Discord Auth</span>
           </div>
           <div className="flex items-center gap-2">
             <span

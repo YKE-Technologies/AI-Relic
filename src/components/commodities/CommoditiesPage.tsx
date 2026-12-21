@@ -61,7 +61,7 @@ export function CommoditiesPage() {
               <div className="min-w-0">
                 <h1 className="text-base font-display font-semibold text-[#EEF1F7] flex items-center gap-2.5">
                   <Package className="w-4 h-4 text-[#6CC6FF] shrink-0" />
-                  <span>EDCD Commodities Registry</span>
+                  <span>Galactic Commodities Codex</span>
                   <span className="text-xs font-mono-tabular text-[#656E85]">
                     ({ED_COMMODITY_CATALOG.totalCount})
                   </span>

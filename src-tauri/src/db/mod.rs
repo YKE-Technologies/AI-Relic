@@ -35,7 +35,22 @@ pub fn open_and_initialize(fallback_dir: Option<PathBuf>) -> Result<Connection, 
     conn.pragma_update(None, "journal_mode", "WAL")
         .map_err(|e| format!("wal pragma: {e}"))?;
     initialize_schema_and_seed(&conn)?;
+    prune_bounded_tables(&conn);
     Ok(conn)
+}
+
+/// Keeps high-frequency log tables and the SQLite WAL bounded over months of operation.
+fn prune_bounded_tables(conn: &Connection) {
+    let _ = conn.execute(
+        "DELETE FROM mining_prospector_log
+         WHERE id NOT IN (
+           SELECT id FROM mining_prospector_log
+           ORDER BY timestamp DESC, id DESC
+           LIMIT 200
+         )",
+        [],
+    );
+    let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA optimize;");
 }
 
 fn ensure_column(conn: &Connection, table: &str, col: &str, col_def: &str) -> Result<(), String> {
@@ -332,6 +347,36 @@ pub fn initialize_schema_and_seed(conn: &Connection) -> Result<(), String> {
             updated_at TEXT NOT NULL,
             PRIMARY KEY (category, symbol)
         );
+
+        CREATE TABLE IF NOT EXISTS galnet_articles (
+            uid TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            galnet_date TEXT NOT NULL,
+            body TEXT NOT NULL,
+            fetched_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS pilot_finance_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp TEXT NOT NULL,
+            event_kind TEXT NOT NULL,
+            credits_delta INTEGER NOT NULL DEFAULT 0,
+            balance_after INTEGER,
+            detail TEXT
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_pilot_finance_dedup
+            ON pilot_finance_events(timestamp, event_kind, credits_delta, COALESCE(detail, ''));
+
+        CREATE TABLE IF NOT EXISTS pilot_exploration_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            target_name TEXT NOT NULL
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_pilot_exploration_dedup
+            ON pilot_exploration_log(timestamp, kind, target_name);
         "#,
     )
     .map_err(|e| format!("schema init: {e}"))?;
@@ -1967,6 +2012,356 @@ pub fn load_hauler_stats(conn: &Connection) -> Result<HaulerStatsSummary, String
         total_built_slots,
         commanders,
         top_commodities,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// v1.1.1: Live GalNet Cache, Personal Credits / Squadron Bank & Multi-Discipline Stats
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GalnetArticle {
+    pub uid: String,
+    pub title: String,
+    pub galnet_date: String,
+    pub body: String,
+    pub fetched_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GalnetSyncResult {
+    pub fetched: usize,
+    pub newly_added: usize,
+    pub total_cached: usize,
+    pub skipped_local_only: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FinanceEventRow {
+    pub id: i64,
+    pub timestamp: String,
+    pub event_kind: String,
+    pub credits_delta: i64,
+    pub balance_after: Option<i64>,
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SquadronBankState {
+    pub bank_credits: i64,
+    pub weekly_upkeep: i64,
+    pub active_perks: String,
+    pub ship_stash: String,
+    pub notes: String,
+    pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FinanceSnapshot {
+    pub pilot_credits: Option<i64>,
+    pub net_trade_profit: i64,
+    pub trade_count: i64,
+    pub mission_income: i64,
+    pub voucher_income: i64,
+    pub carrier_balance: Option<i64>,
+    pub carrier_reserve: Option<i64>,
+    pub recent_events: Vec<FinanceEventRow>,
+    pub squadron_bank: SquadronBankState,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiDisciplineStats {
+    pub colony_tons: i64,
+    pub colony_deliveries: i64,
+    pub colony_built_slots: i64,
+    pub mining_refined_tons: i64,
+    pub mining_raw_collected: i64,
+    pub mining_cores_cracked: i64,
+    pub trade_net_credits: i64,
+    pub trade_transactions: i64,
+    pub exploration_scans: i64,
+    pub exploration_mappings: i64,
+    pub exploration_exobiology: i64,
+}
+
+pub fn upsert_galnet_article(
+    conn: &Connection,
+    uid: &str,
+    title: &str,
+    galnet_date: &str,
+    body: &str,
+    fetched_at: &str,
+) -> Result<bool, String> {
+    let exists: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM galnet_articles WHERE uid = ?1)",
+            params![uid],
+            |r| r.get(0),
+        )
+        .unwrap_or(false);
+    conn.execute(
+        "INSERT INTO galnet_articles (uid, title, galnet_date, body, fetched_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(uid) DO UPDATE SET
+           title = excluded.title,
+           galnet_date = excluded.galnet_date,
+           body = excluded.body,
+           fetched_at = excluded.fetched_at",
+        params![uid, title, galnet_date, body, fetched_at],
+    )
+    .map_err(|e| format!("upsert galnet_articles: {e}"))?;
+    Ok(!exists)
+}
+
+pub fn load_galnet_articles(conn: &Connection, limit: usize) -> Result<Vec<GalnetArticle>, String> {
+    let cap = limit.clamp(1, 2000) as i64;
+    let mut stmt = conn
+        .prepare(
+            "SELECT uid, title, galnet_date, body, fetched_at
+             FROM galnet_articles
+             ORDER BY galnet_date DESC, uid DESC
+             LIMIT ?1",
+        )
+        .map_err(|e| format!("query galnet_articles: {e}"))?;
+    let rows = stmt
+        .query_map(params![cap], |r| {
+            Ok(GalnetArticle {
+                uid: r.get(0)?,
+                title: r.get(1)?,
+                galnet_date: r.get(2)?,
+                body: r.get(3)?,
+                fetched_at: r.get(4)?,
+            })
+        })
+        .map_err(|e| format!("map galnet_articles: {e}"))?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r.map_err(|e| format!("row galnet_articles: {e}"))?);
+    }
+    Ok(out)
+}
+
+pub fn count_galnet_articles(conn: &Connection) -> usize {
+    conn.query_row("SELECT COUNT(*) FROM galnet_articles", [], |r| {
+        r.get::<_, i64>(0)
+    })
+    .unwrap_or(0) as usize
+}
+
+pub fn record_finance_event(
+    conn: &Connection,
+    timestamp: &str,
+    event_kind: &str,
+    credits_delta: i64,
+    balance_after: Option<i64>,
+    detail: Option<&str>,
+) -> Result<(), String> {
+    conn.execute(
+        "INSERT OR IGNORE INTO pilot_finance_events
+         (timestamp, event_kind, credits_delta, balance_after, detail)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![timestamp, event_kind, credits_delta, balance_after, detail],
+    )
+    .map_err(|e| format!("insert pilot_finance_events: {e}"))?;
+    if let Some(bal) = balance_after {
+        let _ = set_setting_str(conn, "pilot_credits_balance", &bal.to_string());
+    }
+    Ok(())
+}
+
+pub fn record_exploration_event(
+    conn: &Connection,
+    timestamp: &str,
+    kind: &str,
+    target_name: &str,
+) -> Result<(), String> {
+    if target_name.is_empty() {
+        return Ok(());
+    }
+    conn.execute(
+        "INSERT OR IGNORE INTO pilot_exploration_log (timestamp, kind, target_name)
+         VALUES (?1, ?2, ?3)",
+        params![timestamp, kind, target_name],
+    )
+    .map_err(|e| format!("insert pilot_exploration_log: {e}"))?;
+    Ok(())
+}
+
+pub fn save_squadron_bank(
+    conn: &Connection,
+    mut state: SquadronBankState,
+) -> Result<SquadronBankState, String> {
+    state.updated_at = Some(Utc::now().to_rfc3339());
+    let json = serde_json::to_string(&state)
+        .map_err(|e| format!("serialize squadron_bank: {e}"))?;
+    set_setting_str(conn, "squadron_bank_json", &json)?;
+    Ok(state)
+}
+
+pub fn load_finance_snapshot(conn: &Connection) -> Result<FinanceSnapshot, String> {
+    let pilot_credits = get_setting_str(conn, "pilot_credits_balance")
+        .and_then(|s| s.parse::<i64>().ok());
+
+    let net_trade_profit: i64 = conn
+        .query_row(
+            "SELECT COALESCE(SUM(credits_delta), 0) FROM pilot_finance_events
+             WHERE event_kind IN ('market_buy', 'market_sell')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    let trade_count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM pilot_finance_events
+             WHERE event_kind IN ('market_buy', 'market_sell')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    let mission_income: i64 = conn
+        .query_row(
+            "SELECT COALESCE(SUM(credits_delta), 0) FROM pilot_finance_events
+             WHERE event_kind = 'mission_completed'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    let voucher_income: i64 = conn
+        .query_row(
+            "SELECT COALESCE(SUM(credits_delta), 0) FROM pilot_finance_events
+             WHERE event_kind = 'redeem_voucher'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+
+    let carrier_balance = get_setting_str(conn, "carrier_finance_balance")
+        .and_then(|s| s.parse::<i64>().ok());
+    let carrier_reserve = get_setting_str(conn, "carrier_finance_reserve")
+        .and_then(|s| s.parse::<i64>().ok());
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, timestamp, event_kind, credits_delta, balance_after, detail
+             FROM pilot_finance_events
+             WHERE event_kind != 'balance_snapshot'
+             ORDER BY timestamp DESC, id DESC
+             LIMIT 30",
+        )
+        .map_err(|e| format!("query pilot_finance_events: {e}"))?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(FinanceEventRow {
+                id: r.get(0)?,
+                timestamp: r.get(1)?,
+                event_kind: r.get(2)?,
+                credits_delta: r.get(3)?,
+                balance_after: r.get(4)?,
+                detail: r.get(5)?,
+            })
+        })
+        .map_err(|e| format!("map pilot_finance_events: {e}"))?;
+    let mut recent_events = Vec::new();
+    for r in rows {
+        recent_events.push(r.map_err(|e| format!("row finance: {e}"))?);
+    }
+
+    let squadron_bank: SquadronBankState = get_setting_str(conn, "squadron_bank_json")
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+
+    Ok(FinanceSnapshot {
+        pilot_credits,
+        net_trade_profit,
+        trade_count,
+        mission_income,
+        voucher_income,
+        carrier_balance,
+        carrier_reserve,
+        recent_events,
+        squadron_bank,
+    })
+}
+
+pub fn load_multi_discipline_stats(conn: &Connection) -> Result<MultiDisciplineStats, String> {
+    let hauler = load_hauler_stats(conn)?;
+    let mining_refined_tons: i64 = conn
+        .query_row(
+            "SELECT COALESCE(SUM(qty), 0) FROM mining_yield_events WHERE yield_kind = 'refined'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    let mining_raw_collected: i64 = conn
+        .query_row(
+            "SELECT COALESCE(SUM(qty), 0) FROM mining_yield_events WHERE yield_kind = 'raw_material'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    let mining_cores_cracked: i64 = conn
+        .query_row(
+            "SELECT COALESCE(SUM(qty), 0) FROM mining_yield_events WHERE yield_kind = 'core_cracked'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    let trade_net_credits: i64 = conn
+        .query_row(
+            "SELECT COALESCE(SUM(credits_delta), 0) FROM pilot_finance_events
+             WHERE event_kind IN ('market_buy', 'market_sell')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    let trade_transactions: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM pilot_finance_events
+             WHERE event_kind IN ('market_buy', 'market_sell')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    let exploration_scans: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM pilot_exploration_log WHERE kind = 'scan'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    let exploration_mappings: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM pilot_exploration_log WHERE kind = 'saa_map'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    let exploration_exobiology: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM pilot_exploration_log WHERE kind = 'exobiology'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+
+    Ok(MultiDisciplineStats {
+        colony_tons: hauler.total_colony_tons,
+        colony_deliveries: hauler.total_deliveries,
+        colony_built_slots: hauler.total_built_slots,
+        mining_refined_tons,
+        mining_raw_collected,
+        mining_cores_cracked,
+        trade_net_credits,
+        trade_transactions,
+        exploration_scans,
+        exploration_mappings,
+        exploration_exobiology,
     })
 }
 

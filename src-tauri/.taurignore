@@ -1,0 +1,5 @@
+# Prevent `tauri dev` from restarting when editing Obsidian docs, training lab scripts, or dev screenshots
+../docs/**
+../relic-lab/**
+../ui-captures/**
+../.continue/**

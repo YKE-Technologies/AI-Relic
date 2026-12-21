@@ -41,12 +41,18 @@ All core phases are built, tested (`36` Rust + `50` Vitest), and tagged locally:
 - [x] **Per-Account UI Customization** — saved accent palette presets (`Fusion Blue`, `Cockpit Amber`, `Thermal Crimson`, `Survey Emerald`) and workspace show/hide preferences per profile.
 - [x] **Passive Colony Hauler Stats & Ranking** — polite per-CMDR hauled tonnage, delivery runs, built slots, and top commodities ledger in `Roster & Profile`.
 
-## Queued Follow-Up — `v1.1.1` (Map Reuse, Media & Cloud Gate — Parked)
+## Shipped Cut — `v1.1.1` (Live GalNet, Credits & Squadron Bank, Multi-Discipline Stats & Storage Hygiene)
+
+- [x] **Live-Ingesting GalNet Tab (`System -> GalNet`)** — automatic startup check against Frontier's read-only GalNet feed (skipped in Hard Local-Only Mode), local SQLite cache, and searchable reader independent of Nadir.
+- [x] **Personal Credits, Carrier Finance & Manual Vanguards Squadron Bank (`Economy -> Credits & Bank`)** — live journal credits/cashflow (`LoadGame`, trades, missions, bounties, `CarrierBankTransfer`), Carrier balance/upkeep runway, and manual Squadron Bank / Active Perks / Shared Ship Stash ledger ([15-squadron-bank-credits-and-ranks.md](plans/15-squadron-bank-credits-and-ranks.md)).
+- [x] **Role Posture Clarity & Multi-Discipline Career Stats (`Social -> Roster`)** — clear Local vs Global role indicator plus polite Colony Hauling, Mining/Rhino, Trade, and Exploration/Exobiology counters + Per-User Commodity Wishlist chips.
+- [x] **Automatic SQLite WAL Checkpointing & Table Pruning** — caps `mining_prospector_log` and runs `PRAGMA wal_checkpoint(TRUNCATE)` on startup so `relic.db` stays compact over months.
+
+## Queued Follow-Up — `v1.1.2` (Map Reuse, Media & Cloud Gate — Parked)
 
 - [ ] **Reusable 3D / Bird's-Eye System Map in Planning** — extract `Cartographic3DView` into a shared prop-driven `SystemMapCanvas` so Planning lets you click orbiting bodies directly.
 - [ ] **Unified `F10` Screenshot -> Comms Sharing** — attach live HIP 88323 telemetry to recent `F10` captures for 1-click WebP sharing in Comms.
-- [ ] **Expanded Role System Audit & Multi-Discipline Squadron Ranking** — audit `architect` / `hauler` role checks across local vs cloud sessions, plus polite multi-discipline stats & ranking (Colony Hauling, Mining, Trade, Exploration).
-- [ ] **Live YTEC Cloud Gate (Phase 6B — Paused)** — apply Supabase migrations `0001`–`0006`, verify 2-user `architect`/`hauler` RLS + E2EE DM + live Frontier cAPI carrier pull.
+- [ ] **Live YTEC Cloud Gate (Phase 6B — Connected, Pending Multi-User Test)** — verify 2-user `architect`/`hauler` RLS + E2EE DM + live Frontier cAPI carrier pull.
 
 ---
 

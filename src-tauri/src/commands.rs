@@ -2085,3 +2085,192 @@ pub fn get_hauler_stats(state: State<'_, AppState>) -> Result<db::HaulerStatsSum
     let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
     db::load_hauler_stats(&conn)
 }
+
+#[tauri::command]
+pub fn list_galnet_articles(
+    state: State<'_, AppState>,
+    limit: Option<usize>,
+) -> Result<Vec<db::GalnetArticle>, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::load_galnet_articles(&conn, limit.unwrap_or(1000))
+}
+
+fn strip_galnet_html(raw: &str) -> String {
+    let with_breaks = raw
+        .replace("</p>", "\n\n")
+        .replace("</P>", "\n\n")
+        .replace("<br />", "\n")
+        .replace("<br/>", "\n")
+        .replace("<br>", "\n");
+    let mut out = String::with_capacity(with_breaks.len());
+    let mut in_tag = false;
+    for ch in with_breaks.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    out.replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&rsquo;", "'")
+        .replace("&lsquo;", "'")
+        .replace("&rdquo;", "\"")
+        .replace("&ldquo;", "\"")
+        .replace("&mdash;", " - ")
+        .replace("&ndash;", "-")
+        .trim()
+        .to_string()
+}
+
+#[tauri::command]
+pub async fn sync_live_galnet(state: State<'_, AppState>) -> Result<db::GalnetSyncResult, String> {
+    {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        if db::get_setting_bool(&conn, "local_only_mode").unwrap_or(false) {
+            let total_cached = db::count_galnet_articles(&conn);
+            return Ok(db::GalnetSyncResult {
+                fetched: 0,
+                newly_added: 0,
+                total_cached,
+                skipped_local_only: true,
+            });
+        }
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .user_agent("AI-Relic-Local-Archive/1.1 (Read-Only GalNet Sync)")
+        .build()
+        .map_err(|e| format!("http client: {e}"))?;
+
+    let now = chrono::Utc::now().to_rfc3339();
+    let mut newly_added = 0usize;
+    let mut fetched = 0usize;
+    let mut next_url: Option<String> = Some(
+        "https://cms.zaonce.net/en-GB/jsonapi/node/galnet_article?sort=-field_galnet_date&page[limit]=50".to_string(),
+    );
+    let mut pages = 0usize;
+
+    // Paginate through Frontier's full GalNet archive (~905+ articles); stops early on startup once caught up
+    while let Some(url) = next_url.take() {
+        pages += 1;
+        if pages > 30 {
+            break;
+        }
+        let resp = client
+            .get(&url)
+            .send()
+            .await
+            .map_err(|e| format!("GalNet fetch failed: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("GalNet HTTP {}", resp.status()));
+        }
+        let payload: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("GalNet JSON parse failed: {e}"))?;
+
+        let data = payload
+            .get("data")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        if data.is_empty() {
+            break;
+        }
+
+        let mut page_added = 0usize;
+        let current_total: usize;
+        {
+            let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+            for node in &data {
+                let Some(attrs) = node.get("attributes") else {
+                    continue;
+                };
+                let uid = attrs
+                    .get("field_galnet_guid")
+                    .or_else(|| node.get("id"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim();
+                let title = attrs
+                    .get("title")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim();
+                let galnet_date = attrs
+                    .get("field_galnet_date")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim();
+                let body_raw = attrs
+                    .get("body")
+                    .and_then(|b| b.get("value"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                if uid.is_empty() || title.is_empty() {
+                    continue;
+                }
+                let body = strip_galnet_html(body_raw);
+                fetched += 1;
+                if db::upsert_galnet_article(&conn, uid, title, galnet_date, &body, &now)? {
+                    newly_added += 1;
+                    page_added += 1;
+                }
+            }
+            current_total = db::count_galnet_articles(&conn);
+        }
+
+        // If archive is already hydrated (>500) and this whole page was already cached, stop early
+        if page_added == 0 && current_total >= 500 {
+            break;
+        }
+
+        next_url = payload
+            .get("links")
+            .and_then(|l| l.get("next"))
+            .and_then(|n| {
+                n.as_str()
+                    .or_else(|| n.get("href").and_then(|h| h.as_str()))
+            })
+            .map(|s| s.to_string());
+    }
+
+    let total_cached = {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        db::count_galnet_articles(&conn)
+    };
+    Ok(db::GalnetSyncResult {
+        fetched,
+        newly_added,
+        total_cached,
+        skipped_local_only: false,
+    })
+}
+
+#[tauri::command]
+pub fn get_finance_snapshot(state: State<'_, AppState>) -> Result<db::FinanceSnapshot, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::load_finance_snapshot(&conn)
+}
+
+#[tauri::command]
+pub fn save_squadron_bank_state(
+    state: State<'_, AppState>,
+    bank: db::SquadronBankState,
+) -> Result<db::SquadronBankState, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::save_squadron_bank(&conn, bank)
+}
+
+#[tauri::command]
+pub fn get_multi_discipline_stats(
+    state: State<'_, AppState>,
+) -> Result<db::MultiDisciplineStats, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::load_multi_discipline_stats(&conn)
+}

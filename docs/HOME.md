@@ -26,6 +26,7 @@ Central Obsidian Map of Content for **AI-Relic** (`YKE Technologies — HIP 8832
   - [12-planetary-terrain-capture.md](plans/12-planetary-terrain-capture.md)
   - [13-social-e2ee-realtime-voip.md](plans/13-social-e2ee-realtime-voip.md)
   - [14-mining-materials-rhino.md](plans/14-mining-materials-rhino.md)
+  - [15-squadron-bank-credits-and-ranks.md](plans/15-squadron-bank-credits-and-ranks.md)
   - [TEMPLATE.md](plans/TEMPLATE.md) — Copy before starting any new major feature.
 - **Brainstorm & Issues Inbox (`docs/issues/`):**
   - [IDEAS.md](issues/IDEAS.md)

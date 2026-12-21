@@ -992,6 +992,131 @@ export async function getHaulerStats(): Promise<HaulerStatsSummary> {
   };
 }
 
+export interface GalnetArticle {
+  uid: string;
+  title: string;
+  galnetDate: string;
+  body: string;
+  fetchedAt: string;
+}
+
+export interface GalnetSyncResult {
+  fetched: number;
+  newlyAdded: number;
+  totalCached: number;
+  skippedLocalOnly: boolean;
+}
+
+export interface FinanceEventRow {
+  id: number;
+  timestamp: string;
+  eventKind: string;
+  creditsDelta: number;
+  balanceAfter: number | null;
+  detail: string | null;
+}
+
+export interface SquadronBankState {
+  bankCredits: number;
+  weeklyUpkeep: number;
+  activePerks: string;
+  shipStash: string;
+  notes: string;
+  updatedAt: string | null;
+}
+
+export interface FinanceSnapshot {
+  pilotCredits: number | null;
+  netTradeProfit: number;
+  tradeCount: number;
+  missionIncome: number;
+  voucherIncome: number;
+  carrierBalance: number | null;
+  carrierReserve: number | null;
+  recentEvents: FinanceEventRow[];
+  squadronBank: SquadronBankState;
+}
+
+export interface MultiDisciplineStats {
+  colonyTons: number;
+  colonyDeliveries: number;
+  colonyBuiltSlots: number;
+  miningRefinedTons: number;
+  miningRawCollected: number;
+  miningCoresCracked: number;
+  tradeNetCredits: number;
+  tradeTransactions: number;
+  explorationScans: number;
+  explorationMappings: number;
+  explorationExobiology: number;
+}
+
+export async function listGalnetArticles(limit = 100): Promise<GalnetArticle[]> {
+  if (isTauriRuntime()) {
+    return invoke<GalnetArticle[]>("list_galnet_articles", { limit });
+  }
+  return [];
+}
+
+export async function syncLiveGalnet(): Promise<GalnetSyncResult> {
+  if (isTauriRuntime()) {
+    return invoke<GalnetSyncResult>("sync_live_galnet");
+  }
+  return { fetched: 0, newlyAdded: 0, totalCached: 0, skippedLocalOnly: false };
+}
+
+export async function getFinanceSnapshot(): Promise<FinanceSnapshot> {
+  if (isTauriRuntime()) {
+    return invoke<FinanceSnapshot>("get_finance_snapshot");
+  }
+  return {
+    pilotCredits: null,
+    netTradeProfit: 0,
+    tradeCount: 0,
+    missionIncome: 0,
+    voucherIncome: 0,
+    carrierBalance: null,
+    carrierReserve: null,
+    recentEvents: [],
+    squadronBank: {
+      bankCredits: 0,
+      weeklyUpkeep: 10_000_000,
+      activePerks: "",
+      shipStash: "",
+      notes: "",
+      updatedAt: null,
+    },
+  };
+}
+
+export async function saveSquadronBankState(
+  bank: SquadronBankState
+): Promise<SquadronBankState> {
+  if (isTauriRuntime()) {
+    return invoke<SquadronBankState>("save_squadron_bank_state", { bank });
+  }
+  return bank;
+}
+
+export async function getMultiDisciplineStats(): Promise<MultiDisciplineStats> {
+  if (isTauriRuntime()) {
+    return invoke<MultiDisciplineStats>("get_multi_discipline_stats");
+  }
+  return {
+    colonyTons: 0,
+    colonyDeliveries: 0,
+    colonyBuiltSlots: 0,
+    miningRefinedTons: 0,
+    miningRawCollected: 0,
+    miningCoresCracked: 0,
+    tradeNetCredits: 0,
+    tradeTransactions: 0,
+    explorationScans: 0,
+    explorationMappings: 0,
+    explorationExobiology: 0,
+  };
+}
+
 export async function sendWindowsToast(
   title: string,
   body: string

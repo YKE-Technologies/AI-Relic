@@ -3,6 +3,7 @@ import {
   subscribeAiCoreStatusEvents,
   subscribeJournalPushEvents,
   subscribeTelemetryPushEvents,
+  syncLiveGalnet,
 } from "./lib/ipc";
 import { diffSnapshotsForEvents } from "./lib/notifications/events";
 import { installSoundEngineListener } from "./lib/notifications/soundEngine";
@@ -53,6 +54,11 @@ const FactionsPage = lazy(() =>
 const EconomyPage = lazy(() =>
   import("./components/status/EconomyPage").then((m) => ({
     default: m.EconomyPage,
+  }))
+);
+const GalnetPage = lazy(() =>
+  import("./components/status/GalnetPage").then((m) => ({
+    default: m.GalnetPage,
   }))
 );
 const CommsPage = lazy(() =>
@@ -124,6 +130,8 @@ export function App() {
 
   useEffect(() => {
     void loadSnapshot();
+    // Lightweight one-way startup check for new Frontier GalNet dispatches (skipped if Hard Local-Only Mode)
+    void syncLiveGalnet().catch(() => {});
     let cancelled = false;
     let cleanupJournal = () => {};
     let cleanupTelemetry = () => {};
@@ -248,6 +256,7 @@ export function App() {
               {activeView === "carriers" && <CarrierStagingPage />}
               {activeView === "factions" && <FactionsPage />}
               {activeView === "economy" && <EconomyPage />}
+              {activeView === "galnet" && <GalnetPage />}
               {activeView === "relic" && aiCoreEnabled && <RelicChatPage />}
               {activeView === "comms" && <CommsPage />}
               {activeView === "roster" && <ProfileRosterPage mode="roster" />}
@@ -271,8 +280,8 @@ export function App() {
             </span>
             <span className="shrink-0 ml-4">
               {journalStatus?.watching
-                ? `WATCHER: LIVE (${journalStatus.filesTracked} FILES) // ALL PHASES OPERATIONAL`
-                : "ALL SUBSYSTEMS OPERATIONAL // YTEC HIP 88323"}
+                ? `WATCHER: LIVE (${journalStatus.filesTracked} FILES) // TELEMETRY NOMINAL`
+                : "YTEC HIP 88323 // TELEMETRY NOMINAL"}
             </span>
           </footer>
         </main>

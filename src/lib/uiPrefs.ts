@@ -65,8 +65,9 @@ export const HIDEABLE_WORKSPACES: ReadonlyArray<{
   { id: "mining", label: "Mining" },
   { id: "carriers", label: "Carriers" },
   { id: "commodities", label: "Commodities" },
-  { id: "economy", label: "Economy" },
+  { id: "economy", label: "Overview" },
   { id: "factions", label: "Factions" },
+  { id: "galnet", label: "GalNet" },
   { id: "comms", label: "Comms" },
 ];
 

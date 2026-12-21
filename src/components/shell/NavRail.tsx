@@ -11,6 +11,7 @@ import {
   Ship,
   Flag,
   Building2,
+  Newspaper,
   MessageSquareLock,
   User,
   Users,
@@ -54,14 +55,20 @@ const PRIMARY_GROUPS: NavGroup[] = [
       { id: "construction", label: "Construction", icon: Hammer },
       { id: "mining", label: "Mining", icon: Pickaxe },
       { id: "carriers", label: "Carriers", icon: Ship },
-      { id: "commodities", label: "Commodities", icon: Package },
     ],
   },
   {
     label: "System",
     items: [
-      { id: "economy", label: "Economy", icon: Building2 },
+      { id: "economy", label: "Overview", icon: Building2 },
       { id: "factions", label: "Factions", icon: Flag },
+    ],
+  },
+  {
+    label: "Galactic",
+    items: [
+      { id: "galnet", label: "GalNet", icon: Newspaper },
+      { id: "commodities", label: "Commodities", icon: Package },
     ],
   },
 ];

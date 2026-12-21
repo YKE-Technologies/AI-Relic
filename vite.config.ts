@@ -56,7 +56,13 @@ export default defineConfig({
         }
       : undefined,
     watch: {
-      ignored: ["**/src-tauri/**"],
+      ignored: [
+        "**/src-tauri/**",
+        "**/docs/**",
+        "**/relic-lab/**",
+        "**/ui-captures/**",
+        "**/.continue/**",
+      ],
     },
   },
 });

@@ -12,6 +12,7 @@ export type NavSection =
   | "carriers"
   | "factions"
   | "economy"
+  | "galnet"
   | "relic"
   | "comms"
   | "roster"

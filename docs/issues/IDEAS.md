@@ -13,7 +13,7 @@
 
 - Awareness of the Mission Tab, tracking missions over time. Helps gauge where the BGS is going, and what mission opportunities exist in system.
 
-- The Commodities registry doesn't need favorites necessarily, but I suppose that's neat to keep separated; per-user commodity favorites. Sorta establishes the possibility of delivering gifts for people as it would be known amongst the social tab. 
+- [x] The Commodities registry doesn't need favorites necessarily, but I suppose that's neat to keep separated; per-user commodity favorites. Sorta establishes the possibility of delivering gifts for people as it would be known amongst the social tab. 
 
 - [x] Color Coded planets & stars within the 3D View based on their type. This mainly applies to planets.
 - [x] Visual Improvements for zoomed in views within the 3D map. Currently the player icon, when selected, has a strange ring around it which clips into other neighboring planets. It also appears to be low resolution, where the vertices of the selection ring are visible. Quality of Life.
@@ -38,3 +38,4 @@
 - [x] Carrier Category Roles & Trailblazers Backfill Reserve (Par-Level Warehouse): Assign Fleet/Squadron Carriers to specific ED commodity categories (Metals, Industrial Materials, Chemicals, Technology, Machinery, etc., with economy presets like Refinery), set editable per-commodity Par reserve targets (25k/60k presets) even when 0 depots are active, and track live backfill restock deficits + active depot rotation.
 - Unified F10 Screenshot -> Comms Sharing: Extend the existing read-only ED screenshot watcher to attach live HIP 88323 telemetry (body, ship, Galactic UTC 3312) to recent F10 captures for one-click WebP sharing in Comms (keeping video recording in OBS Replay Buffer rather than inside AI-Relic).
 - Ambient Background Music System: Optional local soundtrack/playlist player integrated with the soundpacks directory (`music/` folder for `.ogg`/`.mp3`/`.wav` tracks), smooth crossfades, independent music volume/mute controls, and optional auto-duck or auto-pause when Elite Dangerous is focused.
+- Per-User Credits Tracking & Squadron Bank Ledger (Economy Tab): Track personal credits balance and cashflow over time from ED journals (`LoadGame.Credits`, `MarketBuy`/`MarketSell`, `MissionCompleted`, `CarrierBankTransfer`), Carrier bank balance from `CarrierStats.Finance`, plus a manual ledger fallback for Squadron Bank where Frontier journal events are sparse.

@@ -166,6 +166,11 @@ pub fn run() {
             commands::get_mining_snapshot,
             commands::reset_mining_session,
             commands::get_hauler_stats,
+            commands::list_galnet_articles,
+            commands::sync_live_galnet,
+            commands::get_finance_snapshot,
+            commands::save_squadron_bank_state,
+            commands::get_multi_discipline_stats,
         ])
         .build(tauri::generate_context!())
         .expect("error while building AI-Relic Tauri application")
