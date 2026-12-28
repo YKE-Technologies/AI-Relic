@@ -128,32 +128,32 @@ export function GalnetPage() {
   };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#07080B]">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-surface-canvas">
       {/* Page Header + Year Filter Strip */}
-      <header className="border-b border-[#262D3D] bg-[#11141C]/95 px-5 py-3 shrink-0 space-y-2.5">
+      <header className="border-b border-hairline bg-surface-panel/95 px-5 py-3 shrink-0 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-base font-display font-semibold text-[#EEF1F7] flex items-center gap-2.5">
-              <Newspaper className="w-4 h-4 text-[#6CC6FF] shrink-0" />
+            <h1 className="text-base font-display font-semibold text-ink flex items-center gap-2.5">
+              <Newspaper className="w-4 h-4 text-accent-hi shrink-0" />
               <span>GalNet News Feed</span>
-              <span className="text-[10px] font-mono-tabular uppercase tracking-[0.14em] text-[#656E85]">
+              <span className="text-micro font-mono-tabular uppercase tracking-[0.14em] text-ink-tertiary">
                 · {filtered.length} / {articles.length} dispatches
               </span>
             </h1>
-            <p className="text-xs text-[#9AA3B5] mt-0.5">
+            <p className="text-xs text-ink-secondary mt-0.5">
               Chronological galactic news archive (3301–3312) synced locally from Frontier GalNet.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-xs">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[#656E85] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-ink-tertiary absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search title, date, or dispatch..."
-                className="w-56 sm:w-72 pl-8 pr-2.5 py-1.5 bg-[#090A0D] border border-[#242936] text-xs text-[#E6E8EE] placeholder:text-[#5A6275] focus:outline-none focus:border-[#3B9EFF]"
+                className="w-56 sm:w-72 pl-8 pr-2.5 py-1.5 bg-surface-canvas border border-hairline text-xs text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-accent"
               />
             </div>
 
@@ -162,7 +162,7 @@ export function GalnetPage() {
               onClick={pickRandom}
               disabled={filtered.length === 0}
               title="Jump to a random dispatch in the current filter"
-              className="px-2.5 py-1.5 border border-[#242936] bg-[#090A0D] text-[10px] uppercase text-[#8B93A7] hover:text-[#6CC6FF] hover:border-[#3B9EFF] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+              className="px-2.5 py-1.5 border border-hairline bg-surface-canvas text-micro uppercase text-ink-secondary hover:text-accent-hi hover:border-accent inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
             >
               <Shuffle className="w-3 h-3" />
               <span>Random</span>
@@ -172,7 +172,7 @@ export function GalnetPage() {
               type="button"
               disabled={syncing || localOnlyMode}
               onClick={() => void handleSync()}
-              className="px-3 py-1.5 border border-[#3B9EFF]/60 bg-[#3B9EFF]/15 text-[#6CC6FF] hover:bg-[#3B9EFF]/25 text-[10px] uppercase inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+              className="px-3 py-1.5 border border-accent/60 bg-accent/15 text-accent-hi hover:bg-accent/25 text-micro uppercase inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
             >
               <RefreshCw className={`w-3 h-3 ${syncing ? "animate-spin" : ""}`} />
               <span>{syncing ? "Syncing..." : "Sync Live"}</span>
@@ -181,7 +181,7 @@ export function GalnetPage() {
         </div>
 
         {/* One-Click Year Filter Pills */}
-        <div className="flex flex-wrap items-center gap-1.5 font-mono-tabular text-[10px] uppercase">
+        <div className="flex flex-wrap items-center gap-1.5 font-mono-tabular text-micro uppercase">
           {yearOptions.map(([yr, count]) => {
             const isActive = activeYear === yr;
             return (
@@ -191,17 +191,17 @@ export function GalnetPage() {
                 onClick={() => setActiveYear(yr)}
                 className={`px-2 py-0.5 border transition-colors cursor-pointer ${
                   isActive
-                    ? "border-[#3B9EFF] bg-[#3B9EFF]/18 text-[#EDF2FA]"
-                    : "border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#EDF2FA] hover:border-[#32394B]"
+                    ? "border-accent bg-accent/18 text-ink"
+                    : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink hover:border-line-strong"
                 }`}
               >
                 <span>{yr}</span>
-                <span className="ml-1.5 text-[#5A6275]">{count}</span>
+                <span className="ml-1.5 text-ink-tertiary">{count}</span>
               </button>
             );
           })}
           {statusNote && (
-            <span className="ml-auto text-[10px] text-[#4FB39A] normal-case">
+            <span className="ml-auto text-micro text-status-complete normal-case">
               {statusNote}
             </span>
           )}
@@ -211,9 +211,9 @@ export function GalnetPage() {
       {/* Full-Width 3-Column Master / Reader / Telemetry Rail */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
         {/* Left Dispatch List */}
-        <aside className="w-72 sm:w-80 xl:w-96 border-r border-[#242936] bg-[#0B0D12]/90 overflow-y-auto shrink-0 divide-y divide-[#1A202D]">
+        <aside className="w-72 sm:w-80 xl:w-96 border-r border-hairline bg-surface-inset/90 overflow-y-auto shrink-0 divide-y divide-hairline">
           {filtered.length === 0 ? (
-            <div className="p-5 text-xs font-mono-tabular text-[#5A6275]">
+            <div className="p-5 text-xs font-mono-tabular text-ink-tertiary">
               {articles.length === 0
                 ? "No GalNet dispatches cached yet. Click Sync Live."
                 : "No dispatches match your current filter."}
@@ -228,14 +228,14 @@ export function GalnetPage() {
                   onClick={() => setSelectedUid(a.uid)}
                   className={`w-full text-left px-4 py-2.5 transition-colors cursor-pointer ${
                     isSelected
-                      ? "bg-[#3B9EFF]/14 border-l-2 border-[#3B9EFF]"
-                      : "hover:bg-[#131722]/70 border-l-2 border-transparent"
+                      ? "bg-accent/14 border-l-2 border-accent"
+                      : "hover:bg-surface-panel/70 border-l-2 border-transparent"
                   }`}
                 >
-                  <div className="text-[10px] font-mono-tabular uppercase text-[#6CC6FF]">
+                  <div className="text-micro font-mono-tabular uppercase text-accent-hi">
                     {a.galnetDate}
                   </div>
-                  <div className="text-xs font-medium text-[#EDF2FA] mt-0.5 line-clamp-2">
+                  <div className="text-xs font-medium text-ink mt-0.5 line-clamp-2">
                     {a.title}
                   </div>
                 </button>
@@ -249,9 +249,9 @@ export function GalnetPage() {
           {/* Primary Transmission Panel (Dynamic Height) */}
           <section className="flex-1 min-w-0 xl:overflow-y-auto p-5 lg:p-6">
             {active ? (
-              <article className="flex flex-col bg-[#101218]/92 border border-[#2B3345] shadow-[0_12px_36px_rgba(0,0,0,0.45)]">
-                <div className="px-5 py-3 border-b border-[#242936] bg-[#141822]/90 flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-[10px] uppercase tracking-[0.16em]">
-                  <span className="text-[#6CC6FF] inline-flex items-center gap-1.5">
+              <article className="flex flex-col bg-surface-panel/92 border border-line-strong shadow-[0_12px_36px_rgba(0,0,0,0.45)]">
+                <div className="px-5 py-3 border-b border-hairline bg-surface-elevated/90 flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-micro uppercase tracking-[0.16em]">
+                  <span className="text-accent-hi inline-flex items-center gap-1.5">
                     <Newspaper className="w-3.5 h-3.5" />
                     <span>GALNET TRANSMISSION // {active.galnetDate}</span>
                   </span>
@@ -261,76 +261,76 @@ export function GalnetPage() {
                       type="button"
                       onClick={() => stepDispatch(-1)}
                       title="Newer dispatch"
-                      className="p-1 border border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#EDF2FA] hover:border-[#3B9EFF] cursor-pointer"
+                      className="p-1 border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink hover:border-accent cursor-pointer"
                     >
                       <ChevronLeft className="w-3.5 h-3.5" />
                     </button>
-                    <span className="text-[10px] text-[#5A6275] px-1">
+                    <span className="text-micro text-ink-tertiary px-1">
                       {activeIdx + 1}/{filtered.length}
                     </span>
                     <button
                       type="button"
                       onClick={() => stepDispatch(1)}
                       title="Older dispatch"
-                      className="p-1 border border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#EDF2FA] hover:border-[#3B9EFF] cursor-pointer"
+                      className="p-1 border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink hover:border-accent cursor-pointer"
                     >
                       <ChevronRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
 
-                <div className="px-6 py-5 border-b border-[#242936]/80">
-                  <h2 className="text-xl font-display font-semibold text-[#EDF2FA] tracking-wide leading-snug">
+                <div className="px-6 py-5 border-b border-hairline/80">
+                  <h2 className="text-xl font-display font-semibold text-ink tracking-wide leading-snug">
                     {active.title}
                   </h2>
                 </div>
 
-                <div className="p-6 text-[13.5px] leading-7 text-[#D4DAE6] whitespace-pre-wrap">
+                <div className="p-6 text-body leading-7 text-ink whitespace-pre-wrap">
                   {active.body}
                 </div>
               </article>
             ) : (
-              <div className="p-6 border border-[#242936] bg-[#101218]/90 text-xs font-mono-tabular text-[#8B93A7]">
+              <div className="p-6 border border-hairline bg-surface-panel/90 text-xs font-mono-tabular text-ink-secondary">
                 Select a GalNet dispatch from the list to read its transmission.
               </div>
             )}
           </section>
 
           {/* Right Context & Adjacent Dispatches Rail */}
-          <aside className="xl:w-80 2xl:w-96 border-t xl:border-t-0 xl:border-l border-[#242936] bg-[#0B0D12]/90 p-4 space-y-4 shrink-0 xl:overflow-y-auto font-mono-tabular">
+          <aside className="xl:w-80 2xl:w-96 border-t xl:border-t-0 xl:border-l border-hairline bg-surface-inset/90 p-4 space-y-4 shrink-0 xl:overflow-y-auto font-mono-tabular">
             {active && (
               <>
-                <div className="border border-[#242936] bg-[#101218] p-3.5 space-y-2 text-[11px]">
-                  <div className="text-[10px] uppercase tracking-[0.14em] text-[#EDF2FA]">
+                <div className="border border-hairline bg-surface-panel p-3.5 space-y-2 text-caption">
+                  <div className="text-micro uppercase tracking-[0.14em] text-ink">
                     Dispatch Telemetry
                   </div>
-                  <div className="flex justify-between gap-2 text-[#8B93A7]">
+                  <div className="flex justify-between gap-2 text-ink-secondary">
                     <span>Galactic Date</span>
-                    <span className="text-[#6CC6FF]">{active.galnetDate}</span>
+                    <span className="text-accent-hi">{active.galnetDate}</span>
                   </div>
-                  <div className="flex justify-between gap-2 text-[#8B93A7]">
+                  <div className="flex justify-between gap-2 text-ink-secondary">
                     <span>Year Bucket</span>
-                    <span className="text-[#E6E8EE]">
+                    <span className="text-ink">
                       {extractYear(active.galnetDate)}
                     </span>
                   </div>
-                  <div className="flex justify-between gap-2 text-[#8B93A7]">
+                  <div className="flex justify-between gap-2 text-ink-secondary">
                     <span>Length</span>
-                    <span className="text-[#E6E8EE]">
+                    <span className="text-ink">
                       {active.body.trim().split(/\s+/).length} words
                     </span>
                   </div>
-                  <div className="flex justify-between gap-2 text-[#8B93A7]">
+                  <div className="flex justify-between gap-2 text-ink-secondary">
                     <span>Archive Position</span>
-                    <span className="text-[#E6E8EE]">
+                    <span className="text-ink">
                       #{activeIdx + 1} of {filtered.length}
                     </span>
                   </div>
                 </div>
 
                 {adjacentDispatches.length > 0 && (
-                  <div className="border border-[#242936] bg-[#101218] p-3.5 space-y-2">
-                    <div className="text-[10px] uppercase tracking-[0.14em] text-[#8B93A7]">
+                  <div className="border border-hairline bg-surface-panel p-3.5 space-y-2">
+                    <div className="text-micro uppercase tracking-[0.14em] text-ink-secondary">
                       Adjacent Dispatches
                     </div>
                     <div className="space-y-1.5">
@@ -339,12 +339,12 @@ export function GalnetPage() {
                           key={a.uid}
                           type="button"
                           onClick={() => setSelectedUid(a.uid)}
-                          className="w-full text-left p-2 border border-[#242936] bg-[#090A0D] hover:border-[#3B9EFF] cursor-pointer"
+                          className="w-full text-left p-2 border border-hairline bg-surface-canvas hover:border-accent cursor-pointer"
                         >
-                          <div className="text-[10px] text-[#6CC6FF]">
+                          <div className="text-micro text-accent-hi">
                             {a.galnetDate}
                           </div>
-                          <div className="text-[11px] text-[#E6E8EE] line-clamp-2 mt-0.5">
+                          <div className="text-caption text-ink line-clamp-2 mt-0.5">
                             {a.title}
                           </div>
                         </button>

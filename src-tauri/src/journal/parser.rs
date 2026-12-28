@@ -5,7 +5,7 @@ use crate::db::{
 };
 use crate::journal::models::{
     normalize_commodity_symbol, CargoItem, CarrierCargoItem, DepotResource, IngestReport,
-    PilotState, HIP_88323_ADDRESS, HIP_88323_NAME,
+    PilotState,
 };
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -25,6 +25,385 @@ fn is_journal_log_filename(name: &str) -> bool {
     lower.starts_with("journal.") && lower.ends_with(".log")
 }
 
+/// Plan 52 F-02: fast zero-allocation extractor for `"event":"Name"` in Elite Dangerous
+/// journal JSONL lines so backfills skip ~85-90% of lines without invoking `serde_json`.
+pub fn extract_event_name(line: &str) -> Option<&str> {
+    let idx = line.find("\"event\"")?;
+    let bytes = line.as_bytes();
+    let mut i = idx + 7;
+    while i < bytes.len() && (bytes[i] == b' ' || bytes[i] == b'\t') {
+        i += 1;
+    }
+    if i >= bytes.len() || bytes[i] != b':' {
+        return None;
+    }
+    i += 1;
+    while i < bytes.len() && (bytes[i] == b' ' || bytes[i] == b'\t') {
+        i += 1;
+    }
+    if i >= bytes.len() || bytes[i] != b'"' {
+        return None;
+    }
+    i += 1;
+    let start = i;
+    while i < bytes.len() {
+        if bytes[i] == b'"' {
+            return Some(&line[start..i]);
+        }
+        if bytes[i] == b'\\' {
+            return None;
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Returns how many of the 8 journal history backfill modules are still pending.
+pub fn count_pending_backfills(conn: &Connection) -> usize {
+    let nav_done = conn
+        .query_row(
+            "SELECT 1 FROM app_settings WHERE key = ?1",
+            params![crate::journal::nav_route::NAV_ROUTE_BACKFILL_KEY],
+            |_| Ok(()),
+        )
+        .optional()
+        .ok()
+        .flatten()
+        .is_some();
+    let flags = [
+        nav_done,
+        db::get_setting_bool(conn, db::HANGAR_BACKFILL_KEY).unwrap_or(false),
+        db::get_setting_bool(conn, db::BGS_MISSIONS_BACKFILL_KEY).unwrap_or(false),
+        db::get_setting_bool(conn, db::COLONIZATION_TIMELINE_BACKFILL_KEY).unwrap_or(false),
+        db::get_setting_bool(conn, db::CAREER_BACKFILL_KEY).unwrap_or(false),
+        db::get_setting_bool(conn, db::ENGINEERING_BACKFILL_KEY).unwrap_or(false),
+        db::get_setting_bool(conn, db::INCIDENTS_BACKFILL_KEY).unwrap_or(false),
+        db::get_setting_bool(conn, db::NPC_BACKFILL_KEY).unwrap_or(false),
+    ];
+    flags.iter().filter(|&&done| !done).count()
+}
+
+/// Plan 52 F-02: Unified single-pass transactional backfill coordinator across all 8 modules
+/// (nav_route, hangar, bgs_missions, colonization_timeline, career, engineering, incidents,
+/// npc_encounters). Reads each `Journal.*.log` file once via `BufReader`, pre-filters by
+/// event name before JSON parsing, keeps contexts in memory, and commits one transaction per file.
+pub fn run_pending_backfills(conn: &Connection, dir: &Path) -> Result<usize, String> {
+    use std::io::{BufRead, BufReader};
+
+    if !dir.exists() {
+        return Ok(0);
+    }
+
+    let need_nav = conn
+        .query_row(
+            "SELECT 1 FROM app_settings WHERE key = ?1",
+            params![crate::journal::nav_route::NAV_ROUTE_BACKFILL_KEY],
+            |_| Ok(()),
+        )
+        .optional()
+        .ok()
+        .flatten()
+        .is_none();
+    let need_hangar = !db::get_setting_bool(conn, db::HANGAR_BACKFILL_KEY).unwrap_or(false);
+    let need_bgs = !db::get_setting_bool(conn, db::BGS_MISSIONS_BACKFILL_KEY).unwrap_or(false);
+    let need_col =
+        !db::get_setting_bool(conn, db::COLONIZATION_TIMELINE_BACKFILL_KEY).unwrap_or(false);
+    let need_career = !db::get_setting_bool(conn, db::CAREER_BACKFILL_KEY).unwrap_or(false);
+    let need_eng = !db::get_setting_bool(conn, db::ENGINEERING_BACKFILL_KEY).unwrap_or(false);
+    let need_inc = !db::get_setting_bool(conn, db::INCIDENTS_BACKFILL_KEY).unwrap_or(false);
+    let need_npc = !db::get_setting_bool(conn, db::NPC_BACKFILL_KEY).unwrap_or(false);
+    let need_screenshots = !db::get_setting_bool(
+        conn,
+        crate::journal::screenshot_events::SCREENSHOT_GEOTAG_BACKFILL_KEY,
+    )
+    .unwrap_or(false);
+    let need_carrier_jumps = !db::get_setting_bool(
+        conn,
+        crate::journal::carrier_jumps::CARRIER_JUMP_BACKFILL_KEY,
+    )
+    .unwrap_or(false);
+    let need_on_foot_crew = !db::get_setting_bool(conn, db::ON_FOOT_CREW_BACKFILL_KEY).unwrap_or(false);
+    let need_cost_ledger = !db::get_setting_bool(conn, db::COST_LEDGER_BACKFILL_KEY).unwrap_or(false);
+
+    let pending_count = [
+        need_nav, need_hangar, need_bgs, need_col, need_career, need_eng, need_inc, need_npc,
+        need_screenshots, need_carrier_jumps, need_on_foot_crew, need_cost_ledger,
+    ]
+    .iter()
+    .filter(|&&b| b)
+    .count();
+    if pending_count == 0 {
+        return Ok(0);
+    }
+
+    let t0 = std::time::Instant::now();
+    crate::diagnostics::log_line(
+        "INFO",
+        "backfill",
+        &format!("Starting unified single-pass backfill ({pending_count} pending modules)"),
+    );
+
+    if need_hangar {
+        crate::journal::hangar::reset_for_backfill(conn)?;
+    }
+    if need_bgs {
+        crate::journal::bgs_missions::reset_for_backfill(conn)?;
+    }
+    if need_col {
+        crate::journal::colonization_timeline::reset_for_backfill(conn)?;
+    }
+    if need_career {
+        db::ensure_career_schema(conn)?;
+        db::reset_career_history(conn)?;
+    }
+    if need_eng {
+        db::ensure_engineering_schema(conn)?;
+        db::reset_engineering_history(conn)?;
+    }
+    if need_inc {
+        db::ensure_incidents_schema(conn)?;
+        db::reset_incidents(conn)?;
+    }
+    if need_npc {
+        crate::journal::npc_encounters::reset_capture_state(conn);
+    }
+    if need_carrier_jumps {
+        crate::journal::carrier_jumps::ensure_carrier_jump_schedule_schema(conn)?;
+    }
+    if need_on_foot_crew {
+        db::ensure_on_foot_crew_schema(conn)?;
+    }
+    if need_cost_ledger {
+        db::ensure_cost_ledger_schema(conn)?;
+    }
+
+    let mut journal_files: Vec<String> = fs::read_dir(dir)
+        .map_err(|e| format!("read journal dir for backfill: {e}"))?
+        .filter_map(|e| e.ok())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|name| is_journal_log_filename(name))
+        .collect();
+    journal_files.sort();
+
+    let mut nav_state = crate::journal::nav_route::NavRouteState::default();
+    let mut hangar_ctx = crate::journal::hangar::HangarContext::default();
+    let mut bgs_ctx = crate::journal::bgs_missions::LocationCtx::default();
+    let mut col_ctx = crate::journal::colonization_timeline::LocationCtx::default();
+    let mut inc_loc = db::IncidentLocation::default();
+    let mut npc_pilot = PilotState::default();
+
+    let mut events_dispatched = 0usize;
+
+    for file_name in &journal_files {
+        let Ok(file) = File::open(dir.join(file_name)) else {
+            continue;
+        };
+        let _file_guard = crate::journal::npc_encounters::CurrentFileGuard::set(file_name);
+        let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
+            .map_err(|e| format!("begin unified backfill tx ({file_name}): {e}"))?;
+        let mut reader = BufReader::new(file);
+        let mut line = String::new();
+
+        while reader.read_line(&mut line).unwrap_or(0) > 0 {
+            let trimmed = line.trim();
+            if !trimmed.is_empty() {
+                if let Some(ev_name) = extract_event_name(trimmed) {
+                    let want_nav = need_nav && crate::journal::nav_route::is_nav_route_event(ev_name);
+                    let want_hangar = need_hangar && crate::journal::hangar::is_hangar_event(ev_name);
+                    let want_bgs = need_bgs && crate::journal::bgs_missions::is_bgs_mission_event(ev_name);
+                    let want_col_loc = need_col && crate::journal::colonization_timeline::is_location_event(ev_name);
+                    let want_col_ev = need_col && crate::journal::colonization_timeline::is_colonization_timeline_event(ev_name);
+                    let want_career = need_career && crate::journal::career::is_career_event(ev_name);
+                    let want_eng = need_eng && crate::journal::engineering::is_engineering_event(ev_name);
+                    let want_inc_ev = need_inc && crate::journal::incidents::is_incident_event(ev_name);
+                    let want_inc_loc = need_inc && crate::journal::incidents::is_location_event(ev_name);
+                    let want_npc = need_npc && crate::journal::npc_encounters::is_backfill_event(ev_name);
+                    let want_screenshot = need_screenshots
+                        && crate::journal::screenshot_events::is_screenshot_event(ev_name);
+                    let want_carrier_jump = need_carrier_jumps
+                        && crate::journal::carrier_jumps::is_carrier_jump_event(ev_name);
+                    let want_on_foot_crew = need_on_foot_crew
+                        && crate::journal::on_foot_crew::is_on_foot_crew_event(ev_name);
+                    let want_cost_ledger = need_cost_ledger
+                        && crate::journal::cost_ledger::is_cost_ledger_event(ev_name);
+
+                    if want_nav
+                        || want_hangar
+                        || want_bgs
+                        || want_col_loc
+                        || want_col_ev
+                        || want_career
+                        || want_eng
+                        || want_inc_ev
+                        || want_inc_loc
+                        || want_npc
+                        || want_screenshot
+                        || want_carrier_jump
+                        || want_on_foot_crew
+                        || want_cost_ledger
+                    {
+                        if let Ok(ev) = serde_json::from_str::<Value>(trimmed) {
+                            let ts = ev.get("timestamp").and_then(Value::as_str).unwrap_or("");
+                            events_dispatched += 1;
+
+                            if want_nav {
+                                crate::journal::nav_route::apply_route_event_pub(
+                                    &mut nav_state,
+                                    ev_name,
+                                    &ev,
+                                    ts,
+                                );
+                            }
+                            if want_hangar {
+                                crate::journal::hangar::handle_event_with_ctx(
+                                    &tx,
+                                    ev_name,
+                                    &ev,
+                                    ts,
+                                    &mut hangar_ctx,
+                                    false,
+                                )?;
+                            }
+                            if want_bgs {
+                                crate::journal::bgs_missions::handle_event_with_ctx(
+                                    &tx,
+                                    ev_name,
+                                    &ev,
+                                    ts,
+                                    &mut bgs_ctx,
+                                    false,
+                                )?;
+                            }
+                            if want_col_loc {
+                                crate::journal::colonization_timeline::track_location_pub(
+                                    &mut col_ctx,
+                                    &ev,
+                                );
+                            }
+                            if want_col_ev && !ts.is_empty() {
+                                crate::journal::colonization_timeline::dispatch_pub(
+                                    &tx, ev_name, &ev, &col_ctx, ts,
+                                )?;
+                            }
+                            if want_career && !ts.is_empty() {
+                                crate::journal::career::handle_event(&tx, ev_name, &ev, ts)?;
+                            }
+                            if want_eng && !ts.is_empty() {
+                                crate::journal::engineering::handle_event(&tx, ev_name, &ev, ts)?;
+                            }
+                            if want_inc_ev && !ts.is_empty() {
+                                db::record_incident(&tx, ev_name, &ev, ts, &inc_loc)?;
+                            }
+                            if want_inc_loc {
+                                crate::journal::incidents::track_location_pub(
+                                    &mut inc_loc,
+                                    ev_name,
+                                    &ev,
+                                );
+                            }
+                            if want_npc {
+                                crate::journal::npc_encounters::replay_line_for_backfill_pub(
+                                    &tx,
+                                    &ev,
+                                    &mut npc_pilot,
+                                )?;
+                            }
+                            if want_screenshot {
+                                crate::journal::screenshot_events::handle_event(
+                                    &tx, ev_name, &ev, ts,
+                                )?;
+                            }
+                            if want_carrier_jump {
+                                crate::journal::carrier_jumps::handle_event(
+                                    &tx, ev_name, &ev, ts,
+                                )?;
+                            }
+                            if want_on_foot_crew {
+                                crate::journal::on_foot_crew::handle_event(
+                                    &tx, ev_name, &ev, ts,
+                                )?;
+                            }
+                            if want_cost_ledger {
+                                crate::journal::cost_ledger::handle_event(
+                                    &tx, ev_name, &ev, ts,
+                                )?;
+                            }
+                        }
+                    }
+                }
+            }
+            line.clear();
+        }
+        tx.commit()
+            .map_err(|e| format!("commit unified backfill tx ({file_name}): {e}"))?;
+    }
+
+    let fin_tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e| format!("begin backfill finalize tx: {e}"))?;
+    if need_nav {
+        crate::journal::nav_route::finalize_backfill(&fin_tx, dir, nav_state)?;
+    }
+    if need_hangar {
+        crate::journal::hangar::save_ctx_pub(&fin_tx, &hangar_ctx)?;
+        let _ = crate::journal::hangar::read_modules_info_file(&fin_tx, dir);
+        db::set_setting_bool(&fin_tx, db::HANGAR_BACKFILL_KEY, true)?;
+    }
+    if need_bgs {
+        crate::journal::bgs_missions::save_ctx_pub(&fin_tx, &bgs_ctx)?;
+        db::set_setting_bool(&fin_tx, db::BGS_MISSIONS_BACKFILL_KEY, true)?;
+    }
+    if need_col {
+        db::set_setting_bool(&fin_tx, db::COLONIZATION_TIMELINE_BACKFILL_KEY, true)?;
+    }
+    if need_career {
+        db::set_setting_bool(&fin_tx, db::CAREER_BACKFILL_KEY, true)?;
+    }
+    if need_eng {
+        db::set_setting_bool(&fin_tx, db::ENGINEERING_BACKFILL_KEY, true)?;
+    }
+    if need_inc {
+        db::set_setting_bool(&fin_tx, db::INCIDENTS_BACKFILL_KEY, true)?;
+    }
+    if need_npc {
+        crate::journal::npc_encounters::reset_capture_state(&fin_tx);
+        db::set_setting_bool(&fin_tx, db::NPC_BACKFILL_KEY, true)?;
+    }
+    if need_screenshots {
+        db::set_setting_bool(
+            &fin_tx,
+            crate::journal::screenshot_events::SCREENSHOT_GEOTAG_BACKFILL_KEY,
+            true,
+        )?;
+    }
+    if need_carrier_jumps {
+        db::set_setting_bool(
+            &fin_tx,
+            crate::journal::carrier_jumps::CARRIER_JUMP_BACKFILL_KEY,
+            true,
+        )?;
+    }
+    if need_on_foot_crew {
+        db::set_setting_bool(&fin_tx, db::ON_FOOT_CREW_BACKFILL_KEY, true)?;
+    }
+    if need_cost_ledger {
+        db::set_setting_bool(&fin_tx, db::COST_LEDGER_BACKFILL_KEY, true)?;
+    }
+    fin_tx
+        .commit()
+        .map_err(|e| format!("commit backfill finalize tx: {e}"))?;
+
+    let elapsed_ms = t0.elapsed().as_millis();
+    crate::diagnostics::log_line(
+        "INFO",
+        "backfill",
+        &format!(
+            "Unified backfill finished: {pending_count} modules, {} files, {events_dispatched} events in {elapsed_ms} ms",
+            journal_files.len()
+        ),
+    );
+    Ok(events_dispatched)
+}
+
 /// Incrementally ingests all Journal.*.log files plus Cargo.json and Market.json in `dir`.
 ///
 /// Resilient against mid-write partial lines: cursor byte offsets ONLY advance across complete
@@ -33,6 +412,24 @@ pub fn ingest_directory(conn: &Connection, dir: &Path) -> Result<IngestReport, S
     let mut report = IngestReport::default();
     if !dir.exists() {
         return Ok(report);
+    }
+
+    // Plan 52 F-02: single-pass transactional backfill across all 8 history modules (incl. NPC encounters).
+    // Retry transiently if another connection holds a write lock past busy_timeout.
+    for attempt in 0..3u32 {
+        match run_pending_backfills(conn, dir) {
+            Ok(_) => break,
+            Err(e) => {
+                let lower = e.to_ascii_lowercase();
+                let is_busy = lower.contains("database is locked") || lower.contains("database is busy");
+                if is_busy && attempt < 2 {
+                    std::thread::sleep(std::time::Duration::from_millis(150 * u64::from(attempt + 1)));
+                    continue;
+                }
+                crate::diagnostics::log_line("ERROR", "backfill", &format!("Unified backfill error: {e}"));
+                break;
+            }
+        }
     }
 
     let mut pilot = db::load_pilot_state(conn)?;
@@ -74,6 +471,22 @@ pub fn ingest_directory(conn: &Connection, dir: &Path) -> Result<IngestReport, S
         if let Ok(changed) = crate::journal::docked_market::cache_market_file(conn, dir) {
             report.journal_changed |= changed;
         }
+    }
+
+    // Plan 42: NavRoute.json is the source of truth for plotted hops (read after journal
+    // events so a NavRouteClear in the same batch is reconciled by file timestamp).
+    if let Ok(changed) = crate::journal::nav_route::read_nav_route_file(conn, dir) {
+        report.journal_changed |= changed;
+    }
+
+    // Plan 43: ModulesInfo.json carries Power / Priority per slot for the current ship.
+    if let Ok(changed) = crate::journal::hangar::read_modules_info_file(conn, dir) {
+        report.journal_changed |= changed;
+    }
+
+    // Plan 48: cache Outfitting.json / Shipyard.json per MarketID (station catalogue).
+    if let Ok(changed) = crate::journal::station_catalog::cache_station_catalog_files(conn, dir) {
+        report.journal_changed |= changed;
     }
 
     if report.journal_changed || report.lines_processed > 0 {
@@ -131,7 +544,11 @@ fn ingest_single_journal_file(
     let complete_slice = &buf[..complete_len];
     let text = String::from_utf8_lossy(complete_slice);
 
-    let mut pending_drop = load_pending_drop(conn);
+    // Plan 52 F-02 + F-07: wrap single-file ingest in one SQLite transaction and guard CURRENT_FILE.
+    let _file_guard = crate::journal::npc_encounters::CurrentFileGuard::set(file_name);
+    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e| format!("begin journal tx {file_name}: {e}"))?;
+    let mut pending_drop = load_pending_drop(&tx);
     for raw_line in text.lines() {
         let trimmed = raw_line.trim();
         if trimmed.is_empty() {
@@ -141,13 +558,17 @@ fn ingest_single_journal_file(
             continue;
         };
         report.lines_processed += 1;
-        apply_journal_event(conn, &ev, pilot, &mut pending_drop, &mut report)?;
+        // Plan 35 M35.3a: feed Layer 1 ship voice (in-memory ring, zero-AI).
+        if let Some(voice_event) = ev.get("event").and_then(Value::as_str) {
+            crate::journal::ship_voice::record_journal_event(voice_event, &ev);
+        }
+        apply_journal_event(&tx, path, &ev, pilot, &mut pending_drop, &mut report)?;
     }
-    save_pending_drop(conn, pending_drop.as_ref())?;
+    save_pending_drop(&tx, pending_drop.as_ref())?;
 
     let new_offset = (start_offset + complete_len as u64) as i64;
     let now = Utc::now().to_rfc3339();
-    conn.execute(
+    tx.execute(
         r#"
         INSERT INTO journal_cursor (file_name, byte_offset, updated_at)
         VALUES (?1, ?2, ?3)
@@ -158,23 +579,40 @@ fn ingest_single_journal_file(
         params![file_name, new_offset, now],
     )
     .map_err(|e| format!("save cursor {file_name}: {e}"))?;
+    tx.commit()
+        .map_err(|e| format!("commit journal tx {file_name}: {e}"))?;
 
     Ok(report)
 }
 
-fn is_hip_88323(ev: &Value, pilot: &PilotState) -> bool {
+/// Resolves the `system_address` if this journal event belongs to any registered managed system
+/// (always including Primary Home HIP 88323 and any dynamically adopted colony like HIP 88536).
+/// Returns `None` when the event explicitly names an unmanaged star system (e.g. Sol).
+fn resolve_managed_system_address(
+    conn: &Connection,
+    ev: &Value,
+    pilot: &PilotState,
+) -> Option<i64> {
     if let Some(addr) = ev.get("SystemAddress").and_then(Value::as_i64) {
-        return addr == HIP_88323_ADDRESS;
+        return if db::is_managed_system(conn, addr) {
+            Some(addr)
+        } else {
+            None
+        };
     }
     if let Some(sys) = ev.get("StarSystem").and_then(Value::as_str) {
-        return sys.eq_ignore_ascii_case(HIP_88323_NAME);
+        return db::find_managed_system_by_name(conn, sys);
     }
-    pilot.current_system_address == Some(HIP_88323_ADDRESS)
-        || pilot
-            .current_system
-            .as_deref()
-            .map(|s| s.eq_ignore_ascii_case(HIP_88323_NAME))
-            .unwrap_or(false)
+    if let Some(addr) = pilot.current_system_address {
+        if db::is_managed_system(conn, addr) {
+            return Some(addr);
+        }
+        return None;
+    }
+    pilot
+        .current_system
+        .as_deref()
+        .and_then(|s| db::find_managed_system_by_name(conn, s))
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -203,6 +641,7 @@ fn save_pending_drop(conn: &Connection, drop_info: Option<&PendingDrop>) -> Resu
 
 fn bind_drop_target_to_body(
     conn: &Connection,
+    system_address: i64,
     drop_info: &PendingDrop,
     body_id: i64,
 ) -> Result<bool, String> {
@@ -226,8 +665,8 @@ fn bind_drop_target_to_body(
     if !clean_name.is_empty() && !clean_name.starts_with('$') {
         let sig_updated = conn
             .execute(
-                "UPDATE system_signals SET body_id = ?1 WHERE LOWER(signal_name) = LOWER(?2) AND (body_id IS NULL OR body_id != ?1)",
-                params![body_id, clean_name],
+                "UPDATE system_signals SET body_id = ?1 WHERE system_address = ?2 AND LOWER(signal_name) = LOWER(?3) AND (body_id IS NULL OR body_id != ?1)",
+                params![body_id, system_address, clean_name],
             )
             .map_err(|e| format!("bind dropped signal body: {e}"))?;
         changed |= sig_updated > 0;
@@ -237,6 +676,7 @@ fn bind_drop_target_to_body(
 
 fn apply_journal_event(
     conn: &Connection,
+    journal_path: &Path,
     ev: &Value,
     pilot: &mut PilotState,
     pending_drop: &mut Option<PendingDrop>,
@@ -250,6 +690,137 @@ fn apply_journal_event(
         .and_then(Value::as_str)
         .map(str::to_string)
         .unwrap_or_else(|| Utc::now().to_rfc3339());
+
+    // Plan 41: NPC encounter registry (ShipTargeted / Bounty / ReceiveText, plus
+    // FSDJump / LoadGame which close the pending target). Never fails ingest.
+    if matches!(
+        event_name,
+        "ShipTargeted" | "Bounty" | "ReceiveText" | "FSDJump" | "LoadGame"
+    ) {
+        let _ = crate::journal::npc_encounters::handle_event(conn, event_name, ev, pilot, &ts);
+    }
+
+    // Plan 42: plotted route progress (NavRouteClear / FSDTarget / hyperspace StartJump / FSDJump).
+    if matches!(
+        event_name,
+        "NavRouteClear" | "FSDTarget" | "StartJump" | "FSDJump"
+    ) {
+        if crate::journal::nav_route::handle_journal_event(conn, event_name, ev, &ts) {
+            report.journal_changed = true;
+        }
+    }
+
+    // Plan 43: ship hangar & stored modules (Loadout, StoredShips, StoredModules,
+    // shipyard swaps/transfers/sales/renames, module storage moves, location context).
+    if crate::journal::hangar::is_hangar_event(event_name) {
+        match crate::journal::hangar::handle_event(conn, event_name, ev, &ts) {
+            Ok(changed) => report.journal_changed |= changed,
+            Err(e) => crate::diagnostics::log_line("WARN", "journal.hangar", &format!("hangar event {event_name} skipped: {e}")),
+        }
+    }
+
+    // Plan 44: BGS mission influence ledger (MissionAccepted, Missions, CargoDepot,
+    // MissionCompleted.FactionEffects, MissionFailed / MissionAbandoned / MissionRedirected,
+    // plus Location / FSDJump / CarrierJump for origin system and system names).
+    // Runs alongside the existing MissionCompleted finance write, which is unchanged.
+    if crate::journal::bgs_missions::is_bgs_mission_event(event_name) {
+        match crate::journal::bgs_missions::handle_event(conn, event_name, ev, &ts) {
+            Ok(changed) => report.journal_changed |= changed,
+            Err(e) => crate::diagnostics::log_line("WARN", "journal.bgs_missions", &format!("bgs mission event {event_name} skipped: {e}")),
+        }
+    }
+
+    // Plan 45: colonization timeline (ColonisationSystemClaim, ColonisationBeaconDeployed,
+    // depot milestones derived from ColonisationConstructionDepot, Statistics.Squadron bank
+    // counters). Runs beside the existing depot handling, which is unchanged.
+    if crate::journal::colonization_timeline::is_colonization_timeline_event(event_name) {
+        match crate::journal::colonization_timeline::handle_event(conn, event_name, ev, pilot, &ts) {
+            Ok(changed) => report.journal_changed |= changed,
+            Err(e) => crate::diagnostics::log_line("WARN", "journal.colonization_timeline", &format!("colonization timeline event {event_name} skipped: {e}")),
+        }
+    }
+
+    // Plan 46: commander career snapshots (Statistics, Rank, Progress, Reputation,
+    // SquadronStartup). Stores a snapshot only when the payload changes. Plan 45's
+    // squadron_bank_snapshots writer is unchanged; career only reads that table.
+    if crate::journal::career::is_career_event(event_name) {
+        match crate::journal::career::handle_event(conn, event_name, ev, &ts) {
+            Ok(changed) => report.journal_changed |= changed,
+            Err(e) => crate::diagnostics::log_line("WARN", "journal.career", &format!("career event {event_name} skipped: {e}")),
+        }
+    }
+
+    // Plan 47: engineering bench (EngineerProgress list or single form, EngineerCraft rolls,
+    // Synthesis). Engineered modules are read from Plan 43 hangar tables at query time.
+    if crate::journal::engineering::is_engineering_event(event_name) {
+        match crate::journal::engineering::handle_event(conn, event_name, ev, &ts) {
+            Ok(changed) => report.journal_changed |= changed,
+            Err(e) => crate::diagnostics::log_line("WARN", "journal.engineering", &format!("engineering event {event_name} skipped: {e}")),
+        }
+    }
+
+    // Plan 49: cockpit incident log (HeatWarning, HeatDamage, ShieldState, HullDamage,
+    // UnderAttack, SystemsShutdown, DockingDenied, Died, Resurrect). Location is read from
+    // pilot_state; pilot_state itself is not modified here.
+    if crate::journal::incidents::is_incident_event(event_name) {
+        match crate::journal::incidents::handle_event(conn, event_name, ev, pilot, &ts) {
+            Ok(changed) => report.journal_changed |= changed,
+            Err(e) => crate::diagnostics::log_line("WARN", "journal.incidents", &format!("cockpit incident {event_name} skipped: {e}")),
+        }
+    }
+
+    // Plan 57: authoritative journal Screenshot geotags (Filename, System, Body, Latitude, Longitude, Heading, Altitude).
+    if crate::journal::screenshot_events::is_screenshot_event(event_name) {
+        match crate::journal::screenshot_events::handle_event(conn, event_name, ev, &ts) {
+            Ok(changed) => report.journal_changed |= changed,
+            Err(e) => crate::diagnostics::log_line("WARN", "journal.screenshot_events", &format!("Screenshot event skipped: {e}")),
+        }
+    }
+
+    // Plan 59: Squadron/Fleet Carrier jump schedule & countdown.
+    if crate::journal::carrier_jumps::is_carrier_jump_event(event_name) {
+        match crate::journal::carrier_jumps::handle_event(conn, event_name, ev, &ts) {
+            Ok(changed) => {
+                if changed {
+                    report.carrier_changed = true;
+                    report.journal_changed = true;
+                }
+            }
+            Err(e) => crate::diagnostics::log_line("WARN", "journal.carrier_jumps", &format!("carrier jump event {event_name} skipped: {e}")),
+        }
+    }
+
+    // Plan 60: On-foot kit (suit loadouts, backpack) & hired NPC crew wages ledger.
+    if crate::journal::on_foot_crew::is_on_foot_crew_event(event_name) {
+        match crate::journal::on_foot_crew::handle_event(conn, event_name, ev, &ts) {
+            Ok(changed) => report.journal_changed |= changed,
+            Err(e) => crate::diagnostics::log_line("WARN", "journal.on_foot_crew", &format!("on-foot/crew event {event_name} skipped: {e}")),
+        }
+    }
+
+    // Plan 61: Crime, fines & cost of mistakes ledger.
+    if crate::journal::cost_ledger::is_cost_ledger_event(event_name) {
+        match crate::journal::cost_ledger::handle_event(conn, event_name, ev, &ts) {
+            Ok(changed) => report.journal_changed |= changed,
+            Err(e) => crate::diagnostics::log_line("WARN", "journal.cost_ledger", &format!("cost ledger event {event_name} skipped: {e}")),
+        }
+    }
+
+    // Plan 48: Outfitting / Shipyard / Market events are snapshot markers for the
+    // per-station outfitting and shipyard catalogue.
+    if crate::journal::station_catalog::is_station_catalog_event(event_name) {
+        // Read companion files from the directory that holds this journal.
+        let catalog_dir = journal_path.parent().unwrap_or_else(|| Path::new("."));
+        match crate::journal::station_catalog::handle_journal_event(
+            conn,
+            catalog_dir,
+            event_name,
+            ev,
+        ) {
+            Ok(changed) => report.journal_changed |= changed,
+            Err(e) => crate::diagnostics::log_line("WARN", "journal.station_catalog", &format!("station catalogue event {event_name} skipped: {e}")),
+        }
+    }
 
     match event_name {
         "Commander" => {
@@ -325,30 +896,37 @@ fn apply_journal_event(
                         .get("StationType")
                         .and_then(Value::as_str)
                         .unwrap_or("");
-                    if pilot.docked && is_hip_88323(ev, pilot) {
-                        let is_carrier = st_type.eq_ignore_ascii_case("FleetCarrier")
-                            || st_type.eq_ignore_ascii_case("SquadronCarrier");
-                        if is_construction_depot_station(ev, st_type) {
-                            if register_docked_construction_depot(conn, mid, st, pilot, &ts)? {
-                                report.depot_changed = true;
+                    if pilot.docked {
+                        if let Some(sys_addr) = resolve_managed_system_address(conn, ev, pilot) {
+                            let is_carrier = st_type.eq_ignore_ascii_case("FleetCarrier")
+                                || st_type.eq_ignore_ascii_case("SquadronCarrier");
+                            if is_construction_depot_station(ev, st_type) {
+                                if register_docked_construction_depot(
+                                    conn, sys_addr, mid, st, pilot, &ts,
+                                )? {
+                                    report.depot_changed = true;
+                                }
+                            } else if !is_carrier && !st_type.is_empty() {
+                                upsert_docked_station_metadata(
+                                    conn,
+                                    sys_addr,
+                                    ev,
+                                    mid,
+                                    st,
+                                    st_type,
+                                    pilot.current_body_id,
+                                    &ts,
+                                )?;
+                                mark_matching_depot_completed_if_permanent(conn, mid, &ts)?;
                             }
-                        } else if !is_carrier && !st_type.is_empty() {
-                            upsert_docked_station_metadata(
-                                conn,
-                                ev,
-                                mid,
-                                st,
-                                st_type,
-                                pilot.current_body_id,
-                                &ts,
-                            )?;
-                            mark_matching_depot_completed_if_permanent(conn, mid, &ts)?;
                         }
                     }
                 }
             }
-            if is_hip_88323(ev, pilot) && ingest_system_bgs_event(conn, ev, &ts)? {
-                report.body_changed = true;
+            if let Some(sys_addr) = resolve_managed_system_address(conn, ev, pilot) {
+                if ingest_system_bgs_event(conn, sys_addr, ev, &ts)? {
+                    report.body_changed = true;
+                }
             }
             pilot.updated_at = Some(ts);
             report.journal_changed = true;
@@ -359,17 +937,19 @@ fn apply_journal_event(
         "SupercruiseExit" | "ApproachBody" => {
             if let Some(bid) = ev.get("BodyID").and_then(Value::as_i64) {
                 pilot.current_body_id = Some(bid);
-                if event_name == "SupercruiseExit" && is_hip_88323(ev, pilot) {
-                    let btype = ev.get("BodyType").and_then(Value::as_str).unwrap_or("");
-                    let is_physical_body = matches!(btype, "Planet" | "Star" | "Moon" | "");
-                    if is_physical_body {
-                        if let Some(drop_info) = pending_drop.take() {
-                            if bind_drop_target_to_body(conn, &drop_info, bid)? {
-                                report.body_changed = true;
+                if event_name == "SupercruiseExit" {
+                    if let Some(sys_addr) = resolve_managed_system_address(conn, ev, pilot) {
+                        let btype = ev.get("BodyType").and_then(Value::as_str).unwrap_or("");
+                        let is_physical_body = matches!(btype, "Planet" | "Star" | "Moon" | "");
+                        if is_physical_body {
+                            if let Some(drop_info) = pending_drop.take() {
+                                if bind_drop_target_to_body(conn, sys_addr, &drop_info, bid)? {
+                                    report.body_changed = true;
+                                }
                             }
+                        } else {
+                            *pending_drop = None;
                         }
-                    } else {
-                        *pending_drop = None;
                     }
                 }
             }
@@ -409,20 +989,23 @@ fn apply_journal_event(
                 }
             }
 
-            // Record permanent stations in HIP 88323, and register Space/PlanetaryConstructionDepots
+            // Record permanent stations in any managed system, and register Space/PlanetaryConstructionDepots
             // directly in active_depots even if Elite Dangerous skips emitting ColonisationConstructionDepot.
-            if is_hip_88323(ev, pilot) {
+            if let Some(sys_addr) = resolve_managed_system_address(conn, ev, pilot) {
                 if let Some(mid) = market_id {
                     let is_depot = is_construction_depot_station(ev, station_type);
                     let is_carrier = station_type.eq_ignore_ascii_case("FleetCarrier")
                         || station_type.eq_ignore_ascii_case("SquadronCarrier");
                     if is_depot {
-                        if register_docked_construction_depot(conn, mid, station_name, pilot, &ts)? {
+                        if register_docked_construction_depot(
+                            conn, sys_addr, mid, station_name, pilot, &ts,
+                        )? {
                             report.depot_changed = true;
                         }
                     } else if !is_carrier {
                         upsert_docked_station_metadata(
                             conn,
+                            sys_addr,
                             ev,
                             mid,
                             station_name,
@@ -473,7 +1056,7 @@ fn apply_journal_event(
                     report.journal_changed = true;
                 }
             }
-            if is_hip_88323(ev, pilot) {
+            if resolve_managed_system_address(conn, ev, pilot).is_some() {
                 if let Some(st) = dest_name {
                     if !st.starts_with('$') {
                         *pending_drop = Some(PendingDrop {
@@ -485,7 +1068,11 @@ fn apply_journal_event(
             }
         }
         "FSSSignalDiscovered" => {
-            if ev.get("SystemAddress").and_then(Value::as_i64) == Some(HIP_88323_ADDRESS) {
+            if let Some(sys_addr) = ev
+                .get("SystemAddress")
+                .and_then(Value::as_i64)
+                .filter(|&a| db::is_managed_system(conn, a))
+            {
                 let sig_type = ev
                     .get("SignalType")
                     .and_then(Value::as_str)
@@ -521,15 +1108,22 @@ fn apply_journal_event(
                     );
                     conn.execute(
                         r#"
-                        INSERT INTO system_signals (signal_key, signal_name, signal_type, is_station, updated_at)
-                        VALUES (?1, ?2, ?3, ?4, ?5)
-                        ON CONFLICT(signal_key) DO UPDATE SET
+                        INSERT INTO system_signals (system_address, signal_key, signal_name, signal_type, is_station, updated_at)
+                        VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                        ON CONFLICT(system_address, signal_key) DO UPDATE SET
                             signal_name = excluded.signal_name,
                             signal_type = excluded.signal_type,
                             is_station = excluded.is_station,
                             updated_at = excluded.updated_at
                         "#,
-                        params![key, sig_name, sig_type, if is_station { 1 } else { 0 }, ts],
+                        params![
+                            sys_addr,
+                            key,
+                            sig_name,
+                            sig_type,
+                            if is_station { 1 } else { 0 },
+                            ts
+                        ],
                     )
                     .map_err(|e| format!("upsert signal: {e}"))?;
                     report.journal_changed = true;
@@ -540,23 +1134,31 @@ fn apply_journal_event(
             if let Some(bname) = ev.get("BodyName").and_then(Value::as_str) {
                 let _ = db::record_exploration_event(conn, &ts, "scan", bname);
             }
-            if ev.get("SystemAddress").and_then(Value::as_i64) == Some(HIP_88323_ADDRESS)
-                && handle_hip_88323_scan(conn, ev, &ts)?
+            if let Some(sys_addr) = ev
+                .get("SystemAddress")
+                .and_then(Value::as_i64)
+                .filter(|&a| db::is_managed_system(conn, a))
             {
-                report.body_changed = true;
-                report.journal_changed = true;
+                if handle_managed_system_scan(conn, sys_addr, ev, &ts)? {
+                    report.body_changed = true;
+                    report.journal_changed = true;
+                }
             }
         }
         "SAASignalsFound" | "FSSBodySignals" => {
-            if ev.get("SystemAddress").and_then(Value::as_i64) == Some(HIP_88323_ADDRESS)
-                && handle_saa_signals_found(conn, ev, &ts)?
+            if let Some(sys_addr) = ev
+                .get("SystemAddress")
+                .and_then(Value::as_i64)
+                .filter(|&a| db::is_managed_system(conn, a))
             {
-                report.body_changed = true;
-                report.journal_changed = true;
+                if handle_saa_signals_found(conn, sys_addr, ev, &ts)? {
+                    report.body_changed = true;
+                    report.journal_changed = true;
+                }
             }
         }
         "ApproachSettlement" => {
-            if is_hip_88323(ev, pilot) {
+            if let Some(sys_addr) = resolve_managed_system_address(conn, ev, pilot) {
                 if let (Some(bid), Some(name)) = (
                     ev.get("BodyID").and_then(Value::as_i64),
                     ev.get("Name_Localised")
@@ -565,7 +1167,16 @@ fn apply_journal_event(
                 ) {
                     let lat = ev.get("Latitude").and_then(Value::as_f64);
                     let lon = ev.get("Longitude").and_then(Value::as_f64);
-                    let _ = db::record_surface_poi(conn, bid, name, "settlement", lat, lon, &ts);
+                    let _ = db::record_surface_poi_for_system(
+                        conn,
+                        sys_addr,
+                        bid,
+                        name,
+                        "settlement",
+                        lat,
+                        lon,
+                        &ts,
+                    );
                     report.journal_changed = true;
                 }
             }
@@ -886,7 +1497,12 @@ fn apply_journal_event(
     Ok(())
 }
 
-fn handle_hip_88323_scan(conn: &Connection, ev: &Value, ts: &str) -> Result<bool, String> {
+fn handle_managed_system_scan(
+    conn: &Connection,
+    system_address: i64,
+    ev: &Value,
+    ts: &str,
+) -> Result<bool, String> {
     let Some(body_id) = ev.get("BodyID").and_then(Value::as_i64) else {
         return Ok(false);
     };
@@ -1034,7 +1650,7 @@ fn handle_hip_88323_scan(conn: &Connection, ev: &Value, ts: &str) -> Result<bool
     conn.execute(
         r#"
         INSERT INTO system_bodies (
-            body_id, name, body_type, sub_type, parent_id, parent_type,
+            system_address, body_id, name, body_type, sub_type, parent_id, parent_type,
             distance_to_arrival_ls, radius_m, mass, mass_unit, surface_temp_k,
             gravity_g, landable, atmosphere_type, volcanism_type,
             semi_major_axis_m, eccentricity, inclination_rad, periapsis_rad,
@@ -1043,16 +1659,16 @@ fn handle_hip_88323_scan(conn: &Connection, ev: &Value, ts: &str) -> Result<bool
             composition_json, materials_json,
             source, updated_at
         ) VALUES (
-            ?1, ?2, ?3, ?4, ?5, ?6,
-            ?7, ?8, ?9, ?10, ?11,
-            ?12, ?13, ?14, ?15,
-            ?16, ?17, ?18, ?19,
-            ?20, ?21, ?22,
-            ?23, ?24, ?25, ?26,
-            ?27, ?28,
-            'local_journal', ?29
+            ?1, ?2, ?3, ?4, ?5, ?6, ?7,
+            ?8, ?9, ?10, ?11, ?12,
+            ?13, ?14, ?15, ?16,
+            ?17, ?18, ?19, ?20,
+            ?21, ?22, ?23,
+            ?24, ?25, ?26, ?27,
+            ?28, ?29,
+            'local_journal', ?30
         )
-        ON CONFLICT(body_id) DO UPDATE SET
+        ON CONFLICT(system_address, body_id) DO UPDATE SET
             name = excluded.name,
             distance_to_arrival_ls = COALESCE(excluded.distance_to_arrival_ls, system_bodies.distance_to_arrival_ls),
             radius_m = COALESCE(excluded.radius_m, system_bodies.radius_m),
@@ -1075,7 +1691,7 @@ fn handle_hip_88323_scan(conn: &Connection, ev: &Value, ts: &str) -> Result<bool
             updated_at = excluded.updated_at
         "#,
         params![
-            body_id, body_name, body_type, sub_type, parent_id, parent_type,
+            system_address, body_id, body_name, body_type, sub_type, parent_id, parent_type,
             dist_ls, radius_m, mass, mass_unit, temp_k,
             gravity_g, if landable { 1 } else { 0 }, atmosphere, volcanism,
             sma_m, ecc, inc_rad, peri_rad,
@@ -1085,12 +1701,17 @@ fn handle_hip_88323_scan(conn: &Connection, ev: &Value, ts: &str) -> Result<bool
             ts
         ],
     )
-    .map_err(|e| format!("upsert scan body {body_id}: {e}"))?;
+    .map_err(|e| format!("upsert scan body {body_id} ({system_address}): {e}"))?;
 
     Ok(true)
 }
 
-fn handle_saa_signals_found(conn: &Connection, ev: &Value, ts: &str) -> Result<bool, String> {
+fn handle_saa_signals_found(
+    conn: &Connection,
+    system_address: i64,
+    ev: &Value,
+    ts: &str,
+) -> Result<bool, String> {
     let Some(body_id) = ev.get("BodyID").and_then(Value::as_i64) else {
         return Ok(false);
     };
@@ -1130,8 +1751,8 @@ fn handle_saa_signals_found(conn: &Connection, ev: &Value, ts: &str) -> Result<b
         if let (Some("Ring"), Some(letter), Some(parent)) = (ring_word, ring_letter, parent_name) {
             let parent_id: Option<i64> = conn
                 .query_row(
-                    "SELECT body_id FROM system_bodies WHERE LOWER(name) = LOWER(?1) LIMIT 1",
-                    params![parent],
+                    "SELECT body_id FROM system_bodies WHERE system_address = ?1 AND LOWER(name) = LOWER(?2) LIMIT 1",
+                    params![system_address, parent],
                     |r| r.get::<_, i64>(0),
                 )
                 .optional()
@@ -1140,8 +1761,8 @@ fn handle_saa_signals_found(conn: &Connection, ev: &Value, ts: &str) -> Result<b
                 let ring_label = format!("{letter} Ring");
                 let existing_raw: String = conn
                     .query_row(
-                        "SELECT ring_hotspots_json FROM system_bodies WHERE body_id = ?1",
-                        params![pid],
+                        "SELECT ring_hotspots_json FROM system_bodies WHERE system_address = ?1 AND body_id = ?2",
+                        params![system_address, pid],
                         |r| r.get::<_, String>(0),
                     )
                     .unwrap_or_else(|_| "[]".to_string());
@@ -1159,8 +1780,8 @@ fn handle_saa_signals_found(conn: &Connection, ev: &Value, ts: &str) -> Result<b
                 let json = serde_json::to_string(&hotspots).unwrap_or_else(|_| "[]".to_string());
                 let updated = conn
                     .execute(
-                        "UPDATE system_bodies SET ring_hotspots_json = ?1, updated_at = ?2 WHERE body_id = ?3",
-                        params![json, ts, pid],
+                        "UPDATE system_bodies SET ring_hotspots_json = ?1, updated_at = ?2 WHERE system_address = ?3 AND body_id = ?4",
+                        params![json, ts, system_address, pid],
                     )
                     .map_err(|e| format!("update ring hotspots {pid}: {e}"))?;
                 return Ok(updated > 0);
@@ -1206,8 +1827,8 @@ fn handle_saa_signals_found(conn: &Connection, ev: &Value, ts: &str) -> Result<b
         let json = serde_json::to_string(&parsed).unwrap_or_else(|_| "[]".to_string());
         let updated = conn
             .execute(
-                "UPDATE system_bodies SET surface_signals_json = ?1, updated_at = ?2 WHERE body_id = ?3",
-                params![json, ts, body_id],
+                "UPDATE system_bodies SET surface_signals_json = ?1, updated_at = ?2 WHERE system_address = ?3 AND body_id = ?4",
+                params![json, ts, system_address, body_id],
             )
             .map_err(|e| format!("update saa signals {body_id}: {e}"))?;
         changed |= updated > 0;
@@ -1216,8 +1837,8 @@ fn handle_saa_signals_found(conn: &Connection, ev: &Value, ts: &str) -> Result<b
         let gjson = serde_json::to_string(&genuses).unwrap_or_else(|_| "[]".to_string());
         let updated = conn
             .execute(
-                "UPDATE system_bodies SET surface_genuses_json = ?1, updated_at = ?2 WHERE body_id = ?3",
-                params![gjson, ts, body_id],
+                "UPDATE system_bodies SET surface_genuses_json = ?1, updated_at = ?2 WHERE system_address = ?3 AND body_id = ?4",
+                params![gjson, ts, system_address, body_id],
             )
             .map_err(|e| format!("update saa genuses {body_id}: {e}"))?;
         changed |= updated > 0;
@@ -1329,6 +1950,7 @@ fn is_construction_depot_station(ev: &Value, station_type: &str) -> bool {
 /// even when Elite Dangerous omits the subsequent `ColonisationConstructionDepot` commodity pulse.
 fn register_docked_construction_depot(
     conn: &Connection,
+    system_address: i64,
     market_id: i64,
     station_name: &str,
     pilot: &PilotState,
@@ -1374,12 +1996,13 @@ fn register_docked_construction_depot(
     conn.execute(
         r#"
         INSERT INTO active_depots (
-            market_id, body_id, station_name, progress, complete, failed,
+            market_id, system_address, body_id, station_name, progress, complete, failed,
             resources_json, source_cmdr, updated_at
-        ) VALUES (?1, ?2, ?3, 0.0, 0, 0, '[]', ?4, ?5)
+        ) VALUES (?1, ?2, ?3, ?4, 0.0, 0, 0, '[]', ?5, ?6)
         "#,
         params![
             market_id,
+            system_address,
             pilot.current_body_id,
             display_name,
             pilot.cmdr_name,
@@ -1430,19 +2053,23 @@ fn handle_construction_depot(
         return Ok(false);
     };
 
-    // Check if depot belongs to HIP 88323 (either pilot is currently in HIP 88323 or market_id is already tracked)
-    let known_depot: Option<(String, f64, i64, i64, String)> = conn
+    // Check if depot belongs to any managed system (or market_id is already tracked)
+    let known_depot: Option<(i64, String, f64, i64, i64, String)> = conn
         .query_row(
-            "SELECT station_name, progress, complete, failed, resources_json FROM active_depots WHERE market_id = ?1",
+            "SELECT system_address, station_name, progress, complete, failed, resources_json FROM active_depots WHERE market_id = ?1",
             params![market_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
         )
         .optional()
         .map_err(|e| format!("check known depot: {e}"))?;
 
-    if !is_hip_88323(ev, pilot) && known_depot.is_none() {
+    let managed_addr = resolve_managed_system_address(conn, ev, pilot);
+    if managed_addr.is_none() && known_depot.is_none() {
         return Ok(false);
     }
+    let system_address = managed_addr
+        .or_else(|| known_depot.as_ref().map(|(a, _, _, _, _, _)| *a))
+        .unwrap_or(560182888811);
 
     let progress = ev
         .get("ConstructionProgress")
@@ -1492,13 +2119,13 @@ fn handle_construction_depot(
     } else {
         known_depot
             .as_ref()
-            .map(|(n, _, _, _, _)| n.clone())
+            .map(|(_, n, _, _, _, _)| n.clone())
             .unwrap_or_else(|| format!("Construction Depot #{market_id}"))
     };
 
     // Deduplicate identical 15-second pulses while parked on a construction pad,
     // UNLESS the depot's name changed (e.g. an in-game rename)!
-    if let Some((prev_name, prev_prog, prev_comp, prev_fail, prev_res)) = known_depot {
+    if let Some((_, prev_name, prev_prog, prev_comp, prev_fail, prev_res)) = known_depot {
         let same_name = prev_name == station_name;
         let same_progress = (prev_prog - progress).abs() < 1e-6;
         let same_flags = (prev_comp != 0) == complete && (prev_fail != 0) == failed;
@@ -1510,9 +2137,9 @@ fn handle_construction_depot(
     conn.execute(
         r#"
         INSERT INTO active_depots (
-            market_id, body_id, station_name, progress, complete, failed,
+            market_id, system_address, body_id, station_name, progress, complete, failed,
             resources_json, source_cmdr, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
         ON CONFLICT(market_id) DO UPDATE SET
             body_id = COALESCE(excluded.body_id, active_depots.body_id),
             station_name = CASE
@@ -1528,6 +2155,7 @@ fn handle_construction_depot(
         "#,
         params![
             market_id,
+            system_address,
             pilot.current_body_id,
             station_name,
             progress,
@@ -1566,7 +2194,7 @@ fn handle_construction_contribution(
         .optional()
         .map_err(|e| format!("load depot for contribution: {e}"))?;
 
-    if !is_hip_88323(ev, pilot) && existing.is_none() {
+    if resolve_managed_system_address(conn, ev, pilot).is_none() && existing.is_none() {
         return Ok(false);
     }
 
@@ -1946,8 +2574,10 @@ fn mark_matching_depot_completed_if_permanent(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn upsert_docked_station_metadata(
     conn: &Connection,
+    system_address: i64,
     ev: &Value,
     mid: i64,
     station_name: &str,
@@ -2017,11 +2647,12 @@ fn upsert_docked_station_metadata(
     conn.execute(
         r#"
         INSERT INTO system_stations (
-            market_id, body_id, name, station_type, controlling_faction, primary_economy,
+            market_id, system_address, body_id, name, station_type, controlling_faction, primary_economy,
             economies_json, services_json, distance_to_arrival_ls, landing_pads_json,
             state, source, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL, 'local_journal', ?11)
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, NULL, 'local_journal', ?12)
         ON CONFLICT(market_id) DO UPDATE SET
+            system_address = excluded.system_address,
             body_id = COALESCE(excluded.body_id, system_stations.body_id),
             name = excluded.name,
             station_type = excluded.station_type,
@@ -2036,6 +2667,7 @@ fn upsert_docked_station_metadata(
         "#,
         params![
             mid,
+            system_address,
             body_id,
             station_name,
             station_type,
@@ -2052,14 +2684,19 @@ fn upsert_docked_station_metadata(
 
     if let Some(bid) = body_id {
         let _ = conn.execute(
-            "UPDATE system_signals SET body_id = ?1 WHERE LOWER(signal_name) = LOWER(?2) AND body_id IS NULL",
-            params![bid, station_name],
+            "UPDATE system_signals SET body_id = ?1 WHERE system_address = ?2 AND LOWER(signal_name) = LOWER(?3) AND body_id IS NULL",
+            params![bid, system_address, station_name],
         );
     }
     Ok(())
 }
 
-fn ingest_system_bgs_event(conn: &Connection, ev: &Value, ts: &str) -> Result<bool, String> {
+fn ingest_system_bgs_event(
+    conn: &Connection,
+    system_address: i64,
+    ev: &Value,
+    ts: &str,
+) -> Result<bool, String> {
     let factions_arr = ev.get("Factions").and_then(Value::as_array);
     let pop = ev.get("Population").and_then(Value::as_i64);
     if factions_arr.is_none() && pop.is_none() {
@@ -2245,7 +2882,7 @@ fn ingest_system_bgs_event(conn: &Connection, ev: &Value, ts: &str) -> Result<bo
         conflicts,
     };
 
-    db::upsert_system_bgs_snapshot(conn, &snap)?;
+    db::upsert_system_bgs_snapshot_for_system(conn, system_address, &snap)?;
     Ok(true)
 }
 
@@ -2253,6 +2890,7 @@ fn ingest_system_bgs_event(conn: &Connection, ev: &Value, ts: &str) -> Result<bo
 mod tests {
     use super::*;
     use crate::db::{initialize_schema_and_seed, load_active_depots, load_fleet_carriers};
+    use crate::journal::models::HIP_88323_ADDRESS;
     use std::io::Write;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -2643,5 +3281,210 @@ mod tests {
         assert_eq!(db::count_galnet_articles(&conn), 1);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ingests_adopted_second_system_isolated_from_hip_88323() {
+        let dir = make_temp_dir("multi_sys");
+        let log_path = dir.join("Journal.2026-12-27T100000.01.log");
+        let conn = Connection::open_in_memory().unwrap();
+        initialize_schema_and_seed(&conn).unwrap();
+
+        let hip_88536_addr: i64 = 560182999999;
+        db::upsert_managed_system(
+            &conn,
+            &db::ManagedSystem {
+                system_address: hip_88536_addr,
+                name: "HIP 88536".to_string(),
+                star_pos_ly: [-250.0, 140.0, 50.0],
+                overseen_faction: "Xenological Protection Agency".to_string(),
+                is_home: false,
+                body_count: 0,
+                region_id: None,
+                control_status: "controlled".to_string(),
+                population: 42_000,
+                primary_economy: "Colony".to_string(),
+                hydrated: false,
+                adopted_at: "2026-12-27T09:00:00Z".to_string(),
+            },
+        )
+        .unwrap();
+
+        let lines = [
+            format!(
+                r#"{{"timestamp":"2026-12-27T10:00:00Z","event":"FSDJump","StarSystem":"HIP 88536","SystemAddress":{hip_88536_addr},"Population":42000,"SystemAllegiance":"Independent","SystemGovernment_Localised":"Corporate","SystemSecurity_Localised":"Low Security","SystemEconomy_Localised":"Colony","SystemFaction":{{"Name":"Xenological Protection Agency"}},"Factions":[{{"Name":"Xenological Protection Agency","FactionState":"None","Government":"Corporate","Influence":0.85,"Allegiance":"Independent"}}]}}"#
+            ),
+            format!(
+                r#"{{"timestamp":"2026-12-27T10:01:00Z","event":"Scan","SystemAddress":{hip_88536_addr},"BodyID":1,"BodyName":"HIP 88536 A","StarType":"K","DistanceFromArrivalLS":0.0,"Radius":500000000.0,"StellarMass":0.7,"SurfaceTemperature":4800.0}}"#
+            ),
+            format!(
+                r#"{{"timestamp":"2026-12-27T10:02:00Z","event":"Docked","StarSystem":"HIP 88536","SystemAddress":{hip_88536_addr},"StationName":"XPA Outpost Alpha","StationType":"Outpost","MarketID":4299887766,"StationFaction":{{"Name":"Xenological Protection Agency"}},"StationEconomy_Localised":"Colony"}}"#
+            ),
+            format!(
+                r#"{{"timestamp":"2026-12-27T10:03:00Z","event":"Docked","StarSystem":"HIP 88536","SystemAddress":{hip_88536_addr},"StationName":"Orbital Construction Site: XPA Relay","StationType":"SpaceConstructionDepot","MarketID":3999887766}}"#
+            ),
+        ];
+        fs::write(&log_path, lines.join("\n") + "\n").unwrap();
+
+        let rep = ingest_directory(&conn, &dir).unwrap();
+        assert!(rep.body_changed);
+        assert!(rep.depot_changed);
+
+        // HIP 88323 remains cleanly isolated!
+        let hip_88323 = db::load_system_snapshot(&conn, None).unwrap();
+        assert_eq!(hip_88323.system_address, 560182888811);
+        assert!(hip_88323.bodies.iter().any(|b| b.name == "HIP 88323 A"));
+        assert!(!hip_88323.bodies.iter().any(|b| b.name == "HIP 88536 A"));
+        assert!(!hip_88323.stations.iter().any(|s| s.market_id == 4299887766));
+        assert!(!hip_88323.depots.iter().any(|d| d.market_id == 3999887766));
+
+        // Switch active system to HIP 88536 and verify all ingested records appear
+        db::set_active_system_address(&conn, hip_88536_addr).unwrap();
+        let hip_88536 = db::load_system_snapshot(&conn, None).unwrap();
+        assert_eq!(hip_88536.system_address, hip_88536_addr);
+        assert_eq!(hip_88536.system_name, "HIP 88536");
+        assert_eq!(hip_88536.bodies.len(), 1);
+        assert_eq!(hip_88536.bodies[0].name, "HIP 88536 A");
+        assert!(hip_88536.stations.iter().any(|s| s.market_id == 4299887766));
+        assert!(hip_88536.depots.iter().any(|d| d.market_id == 3999887766));
+        assert_eq!(
+            hip_88536
+                .system_bgs
+                .as_ref()
+                .and_then(|b| b.controlling_faction.as_deref()),
+            Some("Xenological Protection Agency")
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod plan52_backfill_tests {
+    use super::*;
+
+    #[test]
+    fn plan52_extract_event_name_fast_scanner() {
+        assert_eq!(
+            extract_event_name(r#"{"timestamp":"2026-12-28T01:00:00Z","event":"FSDJump","StarSystem":"HIP 88323"}"#),
+            Some("FSDJump")
+        );
+        assert_eq!(
+            extract_event_name(r#"{"event" : "MissionAccepted", "MissionID": 42}"#),
+            Some("MissionAccepted")
+        );
+        assert_eq!(extract_event_name(r#"{"timestamp":"2026-12-28T01:00:00Z"}"#), None);
+    }
+
+    #[test]
+    fn plan52_unified_single_pass_backfill_sets_all_8_flags_and_populates_tables() {
+        let conn = Connection::open_in_memory().unwrap();
+        db::initialize_schema_and_seed(&conn).unwrap();
+
+        let tmp = std::env::temp_dir().join(format!("ai_relic_p52_bf_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        let sample_log = [
+            r#"{"timestamp":"2026-12-28T01:00:00Z","event":"Location","StarSystem":"HIP 88323","SystemAddress":560182888811,"Docked":false}"#,
+            r#"{"timestamp":"2026-12-28T01:01:00Z","event":"LoadGame","Commander":"Dylan","Ship":"CobraMkIII","ShipID":7}"#,
+            r#"{"timestamp":"2026-12-28T01:02:00Z","event":"MissionAccepted","MissionID":9001,"Name":"Mission_Delivery","Faction":"YKE Technologies","Influence":"++","Reputation":"+"}"#,
+            r#"{"timestamp":"2026-12-28T01:03:00Z","event":"ColonisationSystemClaim","StarSystem":"HIP 88536","SystemAddress":999888777}"#,
+            r#"{"timestamp":"2026-12-28T01:04:00Z","event":"Rank","Combat":3,"Trade":5,"Explore":4,"Soldier":0,"Exobiologist":1,"Empire":0,"Federation":0,"CQC":0}"#,
+            r#"{"timestamp":"2026-12-28T01:05:00Z","event":"Synthesis","Name":"FSD Injection","Materials":[{"Name":"vanadium","Count":1}]}"#,
+            r#"{"timestamp":"2026-12-28T01:06:00Z","event":"HeatWarning"}"#,
+            r#"{"timestamp":"2026-12-28T01:07:00Z","event":"ShipTargeted","TargetLocked":true,"PilotName":"$npc_name_decorate:#name=Vex Calder;","PilotName_Localised":"Vex Calder","Ship":"sidewinder"}"#,
+        ].join("\n");
+        fs::write(tmp.join("Journal.2026-12-28T010000.01.log"), sample_log).unwrap();
+
+        assert_eq!(count_pending_backfills(&conn), 8);
+        let dispatched = run_pending_backfills(&conn, &tmp).expect("unified backfill");
+        assert!(dispatched >= 8, "expected >=8 dispatched events, got {dispatched}");
+        assert_eq!(count_pending_backfills(&conn), 0, "all 8 flags must be marked done");
+
+        // Second call is an immediate no-op
+        assert_eq!(run_pending_backfills(&conn, &tmp).unwrap(), 0);
+
+        let ships: i64 = conn.query_row("SELECT COUNT(*) FROM hangar_ships", [], |r| r.get(0)).unwrap();
+        let missions: i64 = conn.query_row("SELECT COUNT(*) FROM pilot_missions", [], |r| r.get(0)).unwrap();
+        let events: i64 = conn.query_row("SELECT COUNT(*) FROM colonization_events", [], |r| r.get(0)).unwrap();
+        let career: i64 = conn.query_row("SELECT COUNT(*) FROM career_snapshots", [], |r| r.get(0)).unwrap();
+        let synth: i64 = conn.query_row("SELECT COUNT(*) FROM synthesis_log", [], |r| r.get(0)).unwrap();
+        let inc: i64 = conn.query_row("SELECT COUNT(*) FROM cockpit_incidents", [], |r| r.get(0)).unwrap();
+        assert!(ships >= 1);
+        assert_eq!(missions, 1);
+        assert_eq!(events, 1);
+        assert!(career >= 1);
+        assert_eq!(synth, 1);
+        assert_eq!(inc, 1);
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn plan52_local_only_mode_guard_blocks_online_actions() {
+        let conn = Connection::open_in_memory().unwrap();
+        db::initialize_schema_and_seed(&conn).unwrap();
+        db::set_setting_bool(&conn, "local_only_mode", false).unwrap();
+        assert!(db::require_online_mode(&conn).is_ok());
+
+        db::set_setting_bool(&conn, "local_only_mode", true).unwrap();
+        assert!(db::is_local_only_mode(&conn));
+        let err = db::require_online_mode(&conn).unwrap_err();
+        assert!(err.contains("Local-Only Mode"));
+    }
+
+    #[test]
+    fn unified_backfill_waits_for_concurrent_writer_instead_of_locking() {
+        let base = std::env::temp_dir().join(format!(
+            "ai_relic_bf_lock_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let db_path = base.join("test_lock.db");
+
+        // Initialize schema on connection 1 (WAL + 5s busy_timeout)
+        let conn1 = crate::db::open_worker_connection(&db_path).unwrap();
+        db::initialize_schema_and_seed(&conn1).unwrap();
+        // Seed an existing npc_crew_members row so backfill executes SELECT then UPDATE
+        db::record_npc_crew_wage(&conn1, 167647169, "Test Crew", 1000, "2026-12-28T00:00:00Z").unwrap();
+
+        let sample_log = [
+            r#"{"timestamp":"2026-12-28T01:00:00Z","event":"NpcCrewPaidWage","NpcCrewId":167647169,"NpcCrewName":"Test Crew","Amount":5000}"#,
+            r#"{"timestamp":"2026-12-28T01:01:00Z","event":"LoadGame","Commander":"Dylan","Ship":"CobraMkIII","ShipID":7}"#,
+        ]
+        .join("
+");
+        fs::write(base.join("Journal.2026-12-28T010000.01.log"), sample_log).unwrap();
+
+        // Hold an IMMEDIATE write transaction on conn1 for ~200 ms while conn2 runs backfill
+        let (tx_locked, rx_locked) = std::sync::mpsc::channel();
+        let db_path_writer = db_path.clone();
+        let writer = std::thread::spawn(move || {
+            let c = crate::db::open_worker_connection(&db_path_writer).unwrap();
+            let tx = rusqlite::Transaction::new_unchecked(&c, rusqlite::TransactionBehavior::Immediate).unwrap();
+            db::set_setting_bool(&tx, "lock_test_marker", true).unwrap();
+            let _ = tx_locked.send(());
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            tx.commit().unwrap();
+        });
+
+        rx_locked.recv().unwrap();
+        let conn2 = crate::db::open_worker_connection(&db_path).unwrap();
+        let dispatched = run_pending_backfills(&conn2, &base)
+            .expect("unified backfill should wait for busy_timeout instead of failing with database is locked");
+        writer.join().unwrap();
+
+        assert!(dispatched >= 2, "expected >=2 events, got {dispatched}");
+        assert_eq!(count_pending_backfills(&conn2), 0);
+
+        drop(conn2);
+        drop(conn1);
+        let _ = fs::remove_dir_all(&base);
     }
 }

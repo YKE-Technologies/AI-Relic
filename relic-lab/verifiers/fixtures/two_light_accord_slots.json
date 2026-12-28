@@ -1,0 +1,618 @@
+[
+ {
+  "id": "accord-e0-01-kuleshov",
+  "era": 0,
+  "bodyId": 23,
+  "slotKind": "orbital",
+  "facilityKey": "outpost_commercial",
+  "status": "built"
+ },
+ {
+  "id": "accord-e0-02-shore",
+  "era": 0,
+  "bodyId": 7,
+  "slotKind": "surface",
+  "facilityKey": "planetary_port_outpost",
+  "status": "built"
+ },
+ {
+  "id": "accord-e0-03-a2a-hub",
+  "era": 0,
+  "bodyId": 7,
+  "slotKind": "surface",
+  "facilityKey": "hub_refinery",
+  "status": "built"
+ },
+ {
+  "id": "accord-e0-04-pascali",
+  "era": 0,
+  "bodyId": 13,
+  "slotKind": "surface",
+  "facilityKey": "planetary_port_outpost",
+  "status": "built"
+ },
+ {
+  "id": "accord-e0-05-a6a-hub",
+  "era": 0,
+  "bodyId": 13,
+  "slotKind": "surface",
+  "facilityKey": "hub_refinery",
+  "status": "built"
+ },
+ {
+  "id": "accord-e0-06-chaviano",
+  "era": 0,
+  "bodyId": 1,
+  "slotKind": "orbital",
+  "facilityKey": "installation_comms",
+  "status": "built"
+ },
+ {
+  "id": "accord-e0-07-lees",
+  "era": 0,
+  "bodyId": 42,
+  "slotKind": "orbital",
+  "facilityKey": "installation_comms",
+  "status": "built"
+ },
+ {
+  "id": "accord-e0-08-hertz",
+  "era": 0,
+  "bodyId": 4,
+  "slotKind": "orbital",
+  "facilityKey": "installation_satellite",
+  "status": "built"
+ },
+ {
+  "id": "accord-e0-09-tsiolkovsky",
+  "era": 0,
+  "bodyId": 40,
+  "slotKind": "orbital",
+  "facilityKey": "installation_satellite",
+  "status": "built"
+ },
+ {
+  "id": "accord-e0-10-vasyluk",
+  "era": 0,
+  "bodyId": 38,
+  "slotKind": "surface",
+  "facilityKey": "settlement_military",
+  "status": "built"
+ },
+ {
+  "id": "accord-e0-11-north",
+  "era": 0,
+  "bodyId": 38,
+  "slotKind": "orbital",
+  "facilityKey": "installation_military",
+  "status": "built"
+ },
+ {
+  "id": "accord-e0-12-friend",
+  "era": 0,
+  "bodyId": 23,
+  "slotKind": "orbital",
+  "facilityKey": "installation_security",
+  "status": "built"
+ },
+ {
+  "id": "accord-e0-13-dhillon",
+  "era": 0,
+  "bodyId": 6,
+  "slotKind": "surface",
+  "facilityKey": "settlement_mining_small",
+  "status": "built"
+ },
+ {
+  "id": "accord-e0-14-evangelisti",
+  "era": 0,
+  "bodyId": 7,
+  "slotKind": "orbital",
+  "facilityKey": "starport_coriolis",
+  "status": "built"
+ },
+ {
+  "id": "accord-e1-01-a8-ring",
+  "era": 1,
+  "bodyId": 15,
+  "slotKind": "orbital",
+  "facilityKey": "installation_mining_outpost",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e1-02-a1-gate",
+  "era": 1,
+  "bodyId": 5,
+  "slotKind": "orbital",
+  "facilityKey": "outpost_commercial",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e1-03-a2-nadir-lab",
+  "era": 1,
+  "bodyId": 6,
+  "slotKind": "surface",
+  "facilityKey": "settlement_research_large",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e1-04-a2-hightech",
+  "era": 1,
+  "bodyId": 6,
+  "slotKind": "surface",
+  "facilityKey": "hub_hightech",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e1-05-a2-scientific",
+  "era": 1,
+  "bodyId": 6,
+  "slotKind": "surface",
+  "facilityKey": "hub_scientific",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e1-06-a2-ocellus",
+  "era": 1,
+  "bodyId": 6,
+  "slotKind": "orbital",
+  "facilityKey": "starport_ocellus",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e2-01-bc1e-port",
+  "era": 2,
+  "bodyId": 52,
+  "slotKind": "surface",
+  "facilityKey": "planetary_port_outpost",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e2-02-bc1e-hydro",
+  "era": 2,
+  "bodyId": 52,
+  "slotKind": "surface",
+  "facilityKey": "settlement_agri_small",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e2-03-bc1e-dome",
+  "era": 2,
+  "bodyId": 52,
+  "slotKind": "orbital",
+  "facilityKey": "installation_space_farm",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e2-04-bc1e-estates",
+  "era": 2,
+  "bodyId": 52,
+  "slotKind": "surface",
+  "facilityKey": "settlement_agri_large",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e2-05-bc1e-botanical",
+  "era": 2,
+  "bodyId": 52,
+  "slotKind": "surface",
+  "facilityKey": "settlement_agri_large",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e2-06-bc1e-medical",
+  "era": 2,
+  "bodyId": 52,
+  "slotKind": "orbital",
+  "facilityKey": "installation_medical",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e2-07-bc1b-cons",
+  "era": 2,
+  "bodyId": 49,
+  "slotKind": "orbital",
+  "facilityKey": "outpost_civilian",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e2-08-bc1b-farm",
+  "era": 2,
+  "bodyId": 49,
+  "slotKind": "surface",
+  "facilityKey": "settlement_mining_small",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e2-09-bc1b-retreat",
+  "era": 2,
+  "bodyId": 49,
+  "slotKind": "surface",
+  "facilityKey": "settlement_tourism_large",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e2-10-bc1b-resort",
+  "era": 2,
+  "bodyId": 49,
+  "slotKind": "surface",
+  "facilityKey": "settlement_tourism_large",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e2-11-bc1b-lounge",
+  "era": 2,
+  "bodyId": 49,
+  "slotKind": "orbital",
+  "facilityKey": "installation_tourist_bar",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e2-12-c6-port",
+  "era": 2,
+  "bodyId": 43,
+  "slotKind": "surface",
+  "facilityKey": "planetary_port_outpost",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e2-13-c6-bore",
+  "era": 2,
+  "bodyId": 43,
+  "slotKind": "surface",
+  "facilityKey": "settlement_mining_small",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e2-14-c6-ore",
+  "era": 2,
+  "bodyId": 43,
+  "slotKind": "surface",
+  "facilityKey": "settlement_mining_large",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e2-15-c4a-port",
+  "era": 2,
+  "bodyId": 40,
+  "slotKind": "surface",
+  "facilityKey": "planetary_port_outpost",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e2-16-c4a-smelter",
+  "era": 2,
+  "bodyId": 40,
+  "slotKind": "surface",
+  "facilityKey": "hub_refinery",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e2-17-bc2b-port",
+  "era": 2,
+  "bodyId": 59,
+  "slotKind": "surface",
+  "facilityKey": "planetary_port_industrial",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e2-18-bc2b-foundry",
+  "era": 2,
+  "bodyId": 59,
+  "slotKind": "surface",
+  "facilityKey": "settlement_mining_small",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e2-19-bc2b-fab",
+  "era": 2,
+  "bodyId": 59,
+  "slotKind": "surface",
+  "facilityKey": "settlement_mining_large",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e2-20-bc2b-charter",
+  "era": 2,
+  "bodyId": 59,
+  "slotKind": "orbital",
+  "facilityKey": "installation_government",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e3-01-a4-waystation",
+  "era": 3,
+  "bodyId": 10,
+  "slotKind": "orbital",
+  "facilityKey": "outpost_civilian",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e3-02-a5-overlook",
+  "era": 3,
+  "bodyId": 11,
+  "slotKind": "orbital",
+  "facilityKey": "outpost_civilian",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e3-03-a5-lounge",
+  "era": 3,
+  "bodyId": 11,
+  "slotKind": "orbital",
+  "facilityKey": "installation_tourist_bar",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e3-04-stara-directorate",
+  "era": 3,
+  "bodyId": 1,
+  "slotKind": "orbital",
+  "facilityKey": "installation_government",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e3-05-starb-patrol",
+  "era": 3,
+  "bodyId": 3,
+  "slotKind": "orbital",
+  "facilityKey": "installation_government",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e3-06-a7-orbis",
+  "era": 3,
+  "bodyId": 14,
+  "slotKind": "orbital",
+  "facilityKey": "starport_orbis",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-01-bc1-ring",
+  "era": 4,
+  "bodyId": 46,
+  "slotKind": "orbital",
+  "facilityKey": "outpost_industrial",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-02-bc1c-stratum",
+  "era": 4,
+  "bodyId": 50,
+  "slotKind": "surface",
+  "facilityKey": "settlement_agri_small",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-03-bc1c-tubus",
+  "era": 4,
+  "bodyId": 50,
+  "slotKind": "surface",
+  "facilityKey": "settlement_agri_small",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-04-bc1c-seed",
+  "era": 4,
+  "bodyId": 50,
+  "slotKind": "orbital",
+  "facilityKey": "installation_space_farm",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-05-bc1d-frutexa",
+  "era": 4,
+  "bodyId": 51,
+  "slotKind": "surface",
+  "facilityKey": "settlement_agri_small",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-06-bc1d-tussock",
+  "era": 4,
+  "bodyId": 51,
+  "slotKind": "surface",
+  "facilityKey": "settlement_agri_small",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-07-bc1d-biodome",
+  "era": 4,
+  "bodyId": 51,
+  "slotKind": "orbital",
+  "facilityKey": "installation_space_farm",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-08-bc1f-meadow",
+  "era": 4,
+  "bodyId": 53,
+  "slotKind": "surface",
+  "facilityKey": "settlement_agri_small",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-09-bc1f-canopy",
+  "era": 4,
+  "bodyId": 53,
+  "slotKind": "surface",
+  "facilityKey": "settlement_agri_small",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-10-bc1f-lodge",
+  "era": 4,
+  "bodyId": 53,
+  "slotKind": "surface",
+  "facilityKey": "settlement_tourism_large",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-11-bc1f-bar",
+  "era": 4,
+  "bodyId": 53,
+  "slotKind": "orbital",
+  "facilityKey": "outpost_civilian",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-12-bc2a-assay",
+  "era": 4,
+  "bodyId": 57,
+  "slotKind": "surface",
+  "facilityKey": "settlement_mining_small",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-13-bc2a-tender",
+  "era": 4,
+  "bodyId": 57,
+  "slotKind": "orbital",
+  "facilityKey": "outpost_commercial",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-14-bc2c-tellurium",
+  "era": 4,
+  "bodyId": 60,
+  "slotKind": "surface",
+  "facilityKey": "settlement_mining_small",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-15-bc2c-fab",
+  "era": 4,
+  "bodyId": 60,
+  "slotKind": "surface",
+  "facilityKey": "planetary_port_industrial",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-16-bc2d-rhino",
+  "era": 4,
+  "bodyId": 61,
+  "slotKind": "surface",
+  "facilityKey": "settlement_mining_small",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-17-bc2e-camp",
+  "era": 4,
+  "bodyId": 62,
+  "slotKind": "surface",
+  "facilityKey": "settlement_mining_small",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-18-c5-ore",
+  "era": 4,
+  "bodyId": 42,
+  "slotKind": "surface",
+  "facilityKey": "settlement_mining_small",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-19-c5-crust",
+  "era": 4,
+  "bodyId": 42,
+  "slotKind": "surface",
+  "facilityKey": "settlement_mining_small",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-20-c4-bore",
+  "era": 4,
+  "bodyId": 39,
+  "slotKind": "surface",
+  "facilityKey": "settlement_mining_small",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-21-c7-mine",
+  "era": 4,
+  "bodyId": 44,
+  "slotKind": "surface",
+  "facilityKey": "settlement_mining_small",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-22-c8-depot",
+  "era": 4,
+  "bodyId": 45,
+  "slotKind": "surface",
+  "facilityKey": "settlement_mining_small",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-23-b3-annex",
+  "era": 4,
+  "bodyId": 23,
+  "slotKind": "surface",
+  "facilityKey": "settlement_mining_small",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-24-b1-smelter",
+  "era": 4,
+  "bodyId": 21,
+  "slotKind": "orbital",
+  "facilityKey": "outpost_industrial",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-25-a6a-waystation",
+  "era": 4,
+  "bodyId": 13,
+  "slotKind": "orbital",
+  "facilityKey": "outpost_civilian",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-26-bc2-asteroid",
+  "era": 4,
+  "bodyId": 54,
+  "slotKind": "orbital",
+  "facilityKey": "starport_asteroid",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-27-c2-skunkworks",
+  "era": 4,
+  "bodyId": 37,
+  "slotKind": "surface",
+  "facilityKey": "settlement_research_large",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-28-c2-containment",
+  "era": 4,
+  "bodyId": 37,
+  "slotKind": "surface",
+  "facilityKey": "hub_hightech",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-29-c2-xenolab",
+  "era": 4,
+  "bodyId": 37,
+  "slotKind": "orbital",
+  "facilityKey": "installation_research",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-30-c2-vaultsec",
+  "era": 4,
+  "bodyId": 37,
+  "slotKind": "orbital",
+  "facilityKey": "installation_government",
+  "status": "planned"
+ },
+ {
+  "id": "accord-e4-31-c2-coriolis",
+  "era": 4,
+  "bodyId": 37,
+  "slotKind": "orbital",
+  "facilityKey": "starport_coriolis",
+  "status": "planned"
+ }
+]

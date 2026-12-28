@@ -1,14 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  BarChart2,
   Crosshair,
   Hammer,
   Hash,
   Headphones,
+  HeadphoneOff,
   KeyRound,
   Lock,
   MessageSquareLock,
+  Mic,
+  MicOff,
+  MonitorOff,
+  MonitorUp,
+  Navigation,
   Paperclip,
+  PhoneOff,
+  Pin,
+  Radio,
   RefreshCw,
+  Reply,
+  Search,
   Send,
   ShieldCheck,
   Ship,
@@ -18,7 +30,9 @@ import {
 import {
   deleteCommsMessage,
   getE2eeIdentity,
+  getRealtimeAuthTicket,
   listCommsMessages,
+  rotateSquadronChannelKey,
   sendChannelMessage,
   sendEncryptedDm,
   setVoiceWingUrl,
@@ -26,6 +40,11 @@ import {
 } from "../../lib/ipc";
 import { inferDepotBuildType } from "../../lib/trailblazers/planner";
 import { extractJumpTag, labelForJumpView } from "../../lib/comms/shareCard";
+import {
+  VoiceWingClient,
+  type VoiceWingSnapshot,
+} from "../../lib/comms/voiceWing";
+import { logSilentError } from "../../lib/diagnostics/errorReporter";
 import type {
   CommsAttachment,
   CommsMessageDto,
@@ -51,7 +70,46 @@ const SQUADRON_CHANNELS = [
   },
 ] as const;
 
-type PickerMode = "none" | "body" | "depot" | "carrier";
+type PickerMode = "none" | "body" | "depot" | "carrier" | "poll";
+type ForumFilter = "all" | "polls" | "beacons" | "telemetry" | "pinned";
+
+const TACTICAL_ACKS = ["COPY", "EN ROUTE", "DONE", "⚠"] as const;
+const VOTE_CONTROL_RE = /^\[VOTE:([^:\]]+):(\d+)\]$/;
+
+function parseVoteControl(text: string): { pollId: string; optionIdx: number } | null {
+  const m = text.trim().match(VOTE_CONTROL_RE);
+  if (!m) return null;
+  return { pollId: m[1], optionIdx: Number(m[2]) };
+}
+
+function StreamVideo({
+  stream,
+  label,
+}: {
+  stream: MediaStream;
+  label: string;
+}) {
+  const ref = useRef<HTMLVideoElement | null>(null);
+  useEffect(() => {
+    if (ref.current) {
+      ref.current.srcObject = stream;
+    }
+  }, [stream]);
+  return (
+    <div className="relative bg-surface-canvas border border-accent/45 overflow-hidden">
+      <video
+        ref={ref}
+        autoPlay
+        playsInline
+        muted
+        className="w-full max-h-56 object-contain bg-black"
+      />
+      <div className="absolute bottom-1.5 left-1.5 px-2 py-0.5 bg-surface-canvas/85 border border-hairline text-micro font-mono-tabular text-accent-hi">
+        {label}
+      </div>
+    </div>
+  );
+}
 
 function formatShortTime(iso: string): string {
   const d = new Date(iso);
@@ -63,8 +121,10 @@ export function CommsPage() {
   const snapshot = useAppStore((s) => s.snapshot);
   const catalog = useAppStore((s) => s.catalog);
   const authStatus = useAppStore((s) => s.authStatus);
+  const liveTelemetry = useAppStore((s) => s.liveTelemetry);
   const activeCommsRoomId = useAppStore((s) => s.activeCommsRoomId);
   const activeCommsPeerId = useAppStore((s) => s.activeCommsPeerId);
+  const commsUnreadByRoom = useAppStore((s) => s.commsUnreadByRoom);
   const commsRealtimeNonce = useAppStore((s) => s.commsRealtimeNonce);
   const setActiveCommsRoom = useAppStore((s) => s.setActiveCommsRoom);
   const setActiveView = useAppStore((s) => s.setActiveView);
@@ -73,6 +133,7 @@ export function CommsPage() {
   const refreshJournalStatus = useAppStore((s) => s.refreshJournalStatus);
 
   const profile = snapshot?.activeProfile ?? null;
+  const myUserId = profile?.userId ?? "local:default";
   const roster = snapshot?.roster ?? [];
   const bodies = snapshot?.bodies ?? [];
   const depots = useMemo(
@@ -82,12 +143,249 @@ export function CommsPage() {
   const carriers = snapshot?.carriers ?? [];
 
   const [identity, setIdentity] = useState<E2eeIdentityInfo | null>(null);
+  const [identityLoadErr, setIdentityLoadErr] = useState<string | null>(null);
   const [messages, setMessages] = useState<CommsMessageDto[]>([]);
   const [safetyNumber, setSafetyNumber] = useState<string | null>(null);
+  const [channelKeyEpoch, setChannelKeyEpoch] = useState<number | null>(null);
+  const [channelKeyFp, setChannelKeyFp] = useState<string | null>(null);
+  const [rotatingChannelKey, setRotatingChannelKey] = useState(false);
   const [voiceUrl, setVoiceUrl] = useState<string | null>(null);
   const [voiceDraft, setVoiceDraft] = useState("");
   const [editingVoice, setEditingVoice] = useState(false);
   const [showKeyDetails, setShowKeyDetails] = useState(false);
+  const [pttEnabled, setPttEnabled] = useState(false);
+  const [pttHolding, setPttHolding] = useState(false);
+
+  // Stage A Native Built-In P2P WebRTC Voice Wing (Plan 13)
+  const [voiceSnap, setVoiceSnap] = useState<VoiceWingSnapshot>({
+    status: "disconnected",
+    error: null,
+    micMuted: false,
+    deafened: false,
+    radioFilter: false,
+    screenSharing: false,
+    localScreenStream: null,
+    remoteScreens: [],
+    peers: [],
+  });
+  const [micConsentOpen, setMicConsentOpen] = useState(false);
+  const voiceClientRef = useRef<VoiceWingClient | null>(null);
+
+  // Chat ergonomics + Forum mode: filter, polls, wing beacons, reply quoting, pinned messages, tactical acks
+  const [searchQuery, setSearchQuery] = useState("");
+  const [forumFilter, setForumFilter] = useState<ForumFilter>("all");
+  const [pollQuestion, setPollQuestion] = useState("");
+  const [pollOptionsRaw, setPollOptionsRaw] = useState("A 2 Mining T1, A 2 a Coriolis, C 2 Shipyard");
+  const [pollVotes, setPollVotes] = useState<Record<string, Record<string, number>>>(() => {
+    try {
+      return JSON.parse(
+        window.localStorage.getItem("airelic.comms.pollVotes.v1") ?? "{}"
+      ) as Record<string, Record<string, number>>;
+    } catch {
+      return {};
+    }
+  });
+  const [replyTo, setReplyTo] = useState<CommsMessageDto | null>(null);
+  const [pinnedIds, setPinnedIds] = useState<Record<string, string[]>>(() => {
+    try {
+      return JSON.parse(
+        window.localStorage.getItem("airelic.comms.pins.v1") ?? "{}"
+      ) as Record<string, string[]>;
+    } catch {
+      return {};
+    }
+  });
+  const [acksByMsg, setAcksByMsg] = useState<Record<string, string[]>>(() => {
+    try {
+      return JSON.parse(
+        window.localStorage.getItem("airelic.comms.acks.v1") ?? "{}"
+      ) as Record<string, string[]>;
+    } catch {
+      return {};
+    }
+  });
+
+  const togglePin = (msgId: string) => {
+    setPinnedIds((prev) => {
+      const cur = prev[activeCommsRoomId] ?? [];
+      const next = cur.includes(msgId)
+        ? cur.filter((id) => id !== msgId)
+        : [msgId, ...cur];
+      const updated = { ...prev, [activeCommsRoomId]: next };
+      try {
+        window.localStorage.setItem("airelic.comms.pins.v1", JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+      return updated;
+    });
+  };
+
+  const castPollVote = async (msgId: string, optionIdx: number) => {
+    setPollVotes((prev) => {
+      const cur = prev[msgId] ?? {};
+      const updated = {
+        ...prev,
+        [msgId]: { ...cur, [myUserId]: optionIdx },
+      };
+      try {
+        window.localStorage.setItem("airelic.comms.pollVotes.v1", JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+      return updated;
+    });
+    if (!isDmRoom) {
+      try {
+        const roomKind = activeDepotThread ? "depot" : "channel";
+        const sent = await sendChannelMessage(
+          activeCommsRoomId,
+          roomKind,
+          `[VOTE:${msgId}:${optionIdx}]`,
+          null
+        );
+        setMessages((prev) => [...prev, sent]);
+      } catch {
+        // optimistic local vote already recorded
+      }
+    }
+  };
+
+  // Separate real forum posts from hidden [VOTE:id:idx] control messages and aggregate multi-user tallies
+  const { forumMessages, syncedPollTallies, filterCounts } = useMemo(() => {
+    const posts: CommsMessageDto[] = [];
+    const tallies: Record<string, Record<string, { idx: number; cmdr: string }>> = {};
+
+    // Seed from optimistic localStorage votes first
+    for (const [pid, byUser] of Object.entries(pollVotes)) {
+      tallies[pid] = {};
+      for (const [uid, idx] of Object.entries(byUser)) {
+        tallies[pid][uid] = { idx, cmdr: uid === myUserId ? (profile?.cmdrName ?? "You") : uid };
+      }
+    }
+
+    // Layer authoritative synced channel messages in chronological order (latest vote per user wins)
+    for (const m of messages) {
+      const vote = !m.roomId.startsWith("dm:") && !m.decryptionFailed && m.text ? parseVoteControl(m.text) : null;
+      if (vote) {
+        if (!tallies[vote.pollId]) tallies[vote.pollId] = {};
+        tallies[vote.pollId][m.senderId] = { idx: vote.optionIdx, cmdr: m.senderCmdr };
+      } else {
+        posts.push(m);
+      }
+    }
+
+    const roomPins = pinnedIds[activeCommsRoomId] ?? [];
+    let polls = 0;
+    let beacons = 0;
+    let telemetry = 0;
+    let pinned = 0;
+    for (const m of posts) {
+      if (m.attachment?.kind === "poll") polls++;
+      else if (m.attachment?.kind === "wing_beacon") beacons++;
+      else if (m.attachment) telemetry++;
+      if (roomPins.includes(m.id)) pinned++;
+    }
+
+    return {
+      forumMessages: posts,
+      syncedPollTallies: tallies,
+      filterCounts: { all: posts.length, polls, beacons, telemetry, pinned },
+    };
+  }, [messages, pollVotes, myUserId, profile?.cmdrName, pinnedIds, activeCommsRoomId]);
+
+  const handleStageWingBeacon = () => {
+    const p = snapshot?.pilot;
+    const anchor = liveTelemetry?.selfAnchor;
+    const loc =
+      p?.docked && p.dockedStation
+        ? `Docked @ ${p.dockedStation}`
+        : anchor?.latLonAlt?.bodyName
+          ? `Orbit / Surface @ ${anchor.latLonAlt.bodyName}`
+          : p?.currentBodyName
+            ? `Near ${p.currentBodyName}`
+            : "HIP 88323 Sector";
+    setStagedAttachment({
+      kind: "wing_beacon",
+      cmdrName: p?.cmdrName ?? profile?.cmdrName ?? "YTEC Pilot",
+      shipType: p?.shipType ?? "Starship",
+      systemName: p?.currentSystem ?? snapshot?.systemName ?? "HIP 88323",
+      bodyId: anchor?.latLonAlt?.bodyId ?? p?.currentBodyId ?? null,
+      locationLabel: loc,
+      cargoSummary: `${p?.cargoCount ?? 0} / ${profile?.shipCargoCapacity ?? 720} t`,
+      objective: draft.trim() || "Wing Rally & Colony Hauling Loop",
+    });
+    setPickerMode("none");
+  };
+
+  const toggleAck = (msgId: string, ack: string) => {
+    setAcksByMsg((prev) => {
+      const cur = prev[msgId] ?? [];
+      const next = cur.includes(ack) ? cur.filter((a) => a !== ack) : [...cur, ack];
+      const updated = { ...prev, [msgId]: next };
+      try {
+        window.localStorage.setItem("airelic.comms.acks.v1", JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+      return updated;
+    });
+  };
+
+  useEffect(() => {
+    const client = new VoiceWingClient(setVoiceSnap);
+    voiceClientRef.current = client;
+    return () => {
+      client.leave();
+      voiceClientRef.current = null;
+    };
+  }, []);
+
+  const joinNativeVoiceDirect = async () => {
+    const client = voiceClientRef.current;
+    if (!client) return;
+    try {
+      const ticket = await getRealtimeAuthTicket();
+      if (!ticket) {
+        setErr("Sign in as an approved YTEC member to join Native Voice Wing.");
+        return;
+      }
+      await client.join(ticket, profile?.cmdrName ?? "YTEC Pilot");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const handleToggleNativeVoice = async () => {
+    const client = voiceClientRef.current;
+    if (!client) return;
+    if (voiceSnap.status === "connected" || voiceSnap.status === "connecting") {
+      client.leave();
+      return;
+    }
+    const alreadyAuthorized = (() => {
+      try {
+        return window.localStorage.getItem("airelic.voice.micConsent.v1") === "1";
+      } catch {
+        return false;
+      }
+    })();
+    if (!alreadyAuthorized) {
+      setMicConsentOpen(true);
+      return;
+    }
+    await joinNativeVoiceDirect();
+  };
+
+  const liveByCmdr = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const a of liveTelemetry?.remoteAnchors ?? []) {
+      const key = a.cmdrName.trim().toLowerCase();
+      const loc = a.latLonAlt?.bodyName ?? a.originStationName ?? "HIP 88323";
+      map.set(key, `${a.shipType ?? "Ship"} · ${loc.replace(/^HIP 88323\s*/i, "")}`);
+    }
+    return map;
+  }, [liveTelemetry?.remoteAnchors]);
 
   const [draft, setDraft] = useState("");
   const [pickerMode, setPickerMode] = useState<PickerMode>("none");
@@ -99,8 +397,6 @@ export function CommsPage() {
   const [err, setErr] = useState<string | null>(null);
 
   const feedRef = useRef<HTMLDivElement | null>(null);
-
-  const myUserId = profile?.userId ?? "local:default";
 
   const activeChannel = useMemo(
     () => SQUADRON_CHANNELS.find((c) => c.id === activeCommsRoomId) ?? null,
@@ -127,23 +423,89 @@ export function CommsPage() {
     return roster.find((m) => m.userId === targetId) ?? null;
   }, [isDmRoom, activeCommsPeerId, myUserId, profile, roster, identity]);
 
+  const loadRoomSeqRef = useRef(0);
+
   const loadRoom = useCallback(async () => {
+    const seq = ++loadRoomSeqRef.current;
     setErr(null);
     try {
       const peerPub = isDmRoom ? activeDmPeer?.encryptionPubkey ?? null : null;
       const bundle = await listCommsMessages(activeCommsRoomId, peerPub);
+      if (seq !== loadRoomSeqRef.current) return;
       setMessages(bundle.messages);
       setSafetyNumber(bundle.safetyNumber);
+      setChannelKeyEpoch(bundle.channelKeyEpoch ?? null);
+      setChannelKeyFp(bundle.channelKeyFingerprint ?? null);
       setVoiceUrl(bundle.voiceWingUrl);
     } catch (e) {
+      if (seq !== loadRoomSeqRef.current) return;
       setErr(e instanceof Error ? e.message : String(e));
     }
   }, [activeCommsRoomId, isDmRoom, activeDmPeer?.encryptionPubkey]);
 
+  // Push-to-Talk hold-key listener (Backquote ` key outside text inputs)
+  useEffect(() => {
+    if (!pttEnabled || voiceSnap.status !== "connected") {
+      setPttHolding(false);
+      return;
+    }
+    voiceClientRef.current?.setMicMuted(true);
+    const isTypingTarget = (el: EventTarget | null) => {
+      if (!(el instanceof HTMLElement)) return false;
+      const tag = el.tagName;
+      return tag === "INPUT" || tag === "TEXTAREA" || el.isContentEditable;
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === "Backquote" && !e.repeat && !isTypingTarget(e.target)) {
+        setPttHolding(true);
+        voiceClientRef.current?.setMicMuted(false);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === "Backquote") {
+        setPttHolding(false);
+        voiceClientRef.current?.setMicMuted(true);
+      }
+    };
+    const onBlur = () => {
+      setPttHolding(false);
+      voiceClientRef.current?.setMicMuted(true);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [pttEnabled, voiceSnap.status]);
+
+  const handleRotateChannelKey = async () => {
+    setRotatingChannelKey(true);
+    setErr(null);
+    try {
+      const info = await rotateSquadronChannelKey();
+      setChannelKeyEpoch(info.epoch);
+      setChannelKeyFp(info.fingerprint);
+      await loadRoom();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRotatingChannelKey(false);
+    }
+  };
+
   useEffect(() => {
     void getE2eeIdentity()
-      .then((info) => setIdentity(info))
-      .catch(() => {});
+      .then((info) => {
+        setIdentity(info);
+        setIdentityLoadErr(null);
+      })
+      .catch((err) => {
+        logSilentError("comms:getE2eeIdentity", err);
+        setIdentityLoadErr("Couldn't load encryption identity.");
+      });
   }, []);
 
   useEffect(() => {
@@ -184,8 +546,11 @@ export function CommsPage() {
   };
 
   const handleSend = async () => {
-    const text = draft.trim();
-    if ((!text && !stagedAttachment) || sending) return;
+    const rawText = draft.trim();
+    if ((!rawText && !stagedAttachment) || sending) return;
+    const text = replyTo
+      ? `> @${replyTo.senderHandle || replyTo.senderCmdr}: ${replyTo.text.replace(/\s+/g, " ").slice(0, 90)}\n${rawText}`
+      : rawText;
     setSending(true);
     setErr(null);
     try {
@@ -222,6 +587,7 @@ export function CommsPage() {
         setMessages((prev) => [...prev, sent]);
       }
       setDraft("");
+      setReplyTo(null);
       setStagedAttachment(null);
       setPickerMode("none");
     } catch (e) {
@@ -260,6 +626,14 @@ export function CommsPage() {
       setActiveView("construction");
     } else if (att.kind === "carrier") {
       setActiveView("carriers");
+    } else if (att.kind === "screenshot") {
+      setActiveView("gallery");
+    } else if (att.kind === "wing_beacon") {
+      if (att.bodyId != null) {
+        setSelectedBodyId(att.bodyId);
+        requestCameraFocus("selected_body", att.bodyId);
+        setActiveView("map3d");
+      }
     }
   };
 
@@ -273,46 +647,184 @@ export function CommsPage() {
   return (
     <div className="flex-1 min-h-0 flex overflow-hidden">
       {/* Left Comms Room Sidebar */}
-      <aside className="w-60 bg-[#0E1016] border-r border-[#242936] flex flex-col shrink-0 overflow-y-auto select-none">
+      <aside className="w-60 bg-surface-inset border-r border-hairline flex flex-col shrink-0 overflow-y-auto select-none">
         {/* Squadron Channels */}
-        <div className="p-3 border-b border-[#242936]/80 space-y-1">
-          <div className="px-1.5 pb-1 text-[10px] font-mono-tabular uppercase tracking-[0.16em] text-[#5A6275]">
+        <div className="p-3 border-b border-hairline/80 space-y-1">
+          <div className="px-1.5 pb-1 text-micro font-mono-tabular uppercase tracking-[0.16em] text-ink-tertiary">
             YTEC Channels
           </div>
           {SQUADRON_CHANNELS.map((ch) => {
             const active = activeCommsRoomId === ch.id;
+            const unread = commsUnreadByRoom[ch.id] ?? 0;
             return (
               <button
                 key={ch.id}
                 type="button"
                 onClick={() => setActiveCommsRoom(ch.id, null)}
-                className={`w-full px-2 py-1.5 text-left text-xs font-mono-tabular flex items-center gap-2 transition-colors cursor-pointer ${
+                className={`w-full px-2 py-1.5 text-left text-xs font-mono-tabular flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                   active
-                    ? "bg-[#3B9EFF]/15 text-[#EDF2FA] border border-[#3B9EFF]/40"
-                    : "text-[#8B93A7] hover:bg-[#161922] hover:text-[#E6E8EE] border border-transparent"
+                    ? "bg-accent/15 text-ink border border-accent/40"
+                    : "text-ink-secondary hover:bg-surface-hover hover:text-ink border border-transparent"
                 }`}
               >
-                <Hash className="w-3.5 h-3.5 text-[#6CC6FF] shrink-0" />
-                <span className="truncate">{ch.name}</span>
+                <span className="flex items-center gap-2 min-w-0">
+                  <Hash className="w-3.5 h-3.5 text-accent-hi shrink-0" />
+                  <span className="truncate">{ch.name}</span>
+                </span>
+                {unread > 0 && (
+                  <span className="px-1.5 py-0.25 text-micro bg-status-critical text-ink font-semibold shrink-0">
+                    {unread}
+                  </span>
+                )}
               </button>
             );
           })}
         </div>
 
+        {/* Voice Channels (Discord-style visible seated participants) */}
+        <div className="p-3 border-b border-hairline/80 space-y-1.5 font-mono-tabular">
+          <div className="px-1.5 pb-0.5 text-micro uppercase tracking-[0.14em] text-ink-tertiary flex items-center justify-between gap-2">
+            <span>Voice</span>
+            {voiceSnap.status === "connected" && (
+              <span className="px-1.5 py-0.25 text-micro border border-status-complete/45 bg-status-complete/12 text-status-complete shrink-0 tracking-wider">
+                {voiceSnap.peers.length + 1} LIVE
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (voiceSnap.status !== "connected" && voiceSnap.status !== "connecting") {
+                void handleToggleNativeVoice();
+              }
+            }}
+            className={`w-full px-2 py-1.5 text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+              voiceSnap.status === "connected"
+                ? "bg-status-complete/15 text-ink border border-status-complete/45"
+                : "text-ink-secondary hover:bg-surface-hover hover:text-ink border border-transparent"
+            }`}
+          >
+            <span className="inline-flex items-center gap-2 min-w-0">
+              <Headphones
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  voiceSnap.status === "connected"
+                    ? "text-status-complete"
+                    : "text-accent-hi"
+                }`}
+              />
+              <span className="truncate">Squadron Voice Wing</span>
+            </span>
+            {voiceSnap.status === "connecting" && (
+              <span className="text-micro text-status-active">...</span>
+            )}
+          </button>
+
+          {/* Seated Voice Participants */}
+          {voiceSnap.status === "connected" && (
+            <div className="pl-2.5 ml-2 border-l border-hairline space-y-1 pt-0.5">
+              {/* Local Commander */}
+              <div className="flex items-center justify-between gap-1.5 px-2 py-1 bg-surface-panel border border-hairline/70 text-micro">
+                <span className="inline-flex items-center gap-2 min-w-0 text-ink">
+                  <span
+                    className={`relative w-5 h-5 rounded-full overflow-hidden border shrink-0 flex items-center justify-center bg-surface-canvas text-micro font-semibold ${
+                      voiceSnap.micMuted
+                        ? "border-status-critical"
+                        : "border-status-complete shadow-[0_0_6px_rgba(79,179,154,0.65)]"
+                    }`}
+                  >
+                    {profile?.avatarDataUrl ? (
+                      <img
+                        src={profile.avatarDataUrl}
+                        alt=""
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span>
+                        {(profile?.cmdrName ?? "YT").slice(0, 2).toUpperCase()}
+                      </span>
+                    )}
+                  </span>
+                  <span className="truncate">
+                    {profile?.handle
+                      ? `@${profile.handle}`
+                      : profile?.cmdrName ?? "You"}
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1 shrink-0 text-ink-secondary">
+                  {voiceSnap.screenSharing && (
+                    <span className="px-1 text-micro bg-status-critical/20 border border-status-critical/50 text-status-critical">
+                      LIVE
+                    </span>
+                  )}
+                  {voiceSnap.micMuted && (
+                    <MicOff className="w-3 h-3 text-status-warning" />
+                  )}
+                  {voiceSnap.deafened && (
+                    <HeadphoneOff className="w-3 h-3 text-status-warning" />
+                  )}
+                </span>
+              </div>
+
+              {/* Connected Remote Pilots */}
+              {voiceSnap.peers.map((p) => {
+                const peerProfile = roster.find((m) => m.userId === p.userId);
+                return (
+                  <div
+                    key={p.userId}
+                    className="flex items-center justify-between gap-1.5 px-2 py-1 bg-surface-inset border border-hairline text-micro"
+                  >
+                    <span className="inline-flex items-center gap-2 min-w-0 text-ink">
+                      <span
+                        className={`relative w-5 h-5 rounded-full overflow-hidden border shrink-0 flex items-center justify-center bg-surface-canvas text-micro font-semibold ${
+                          p.muted
+                            ? "border-status-critical"
+                            : p.connected
+                              ? "border-status-complete"
+                              : "border-status-active"
+                        }`}
+                      >
+                        {peerProfile?.avatarDataUrl ? (
+                          <img
+                            src={peerProfile.avatarDataUrl}
+                            alt=""
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <span>{p.cmdrName.slice(0, 2).toUpperCase()}</span>
+                        )}
+                      </span>
+                      <span className="truncate">{p.cmdrName}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 shrink-0">
+                      {p.hasVideo && (
+                        <span className="px-1 text-micro bg-accent/20 border border-accent/50 text-accent-hi">
+                          LIVE
+                        </span>
+                      )}
+                      {p.muted && <MicOff className="w-3 h-3 text-status-warning" />}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
         {/* Active Depot Threads */}
-        <div className="p-3 border-b border-[#242936]/80 space-y-1">
-          <div className="px-1.5 pb-1 text-[10px] font-mono-tabular uppercase tracking-[0.16em] text-[#5A6275] flex items-center justify-between">
+        <div className="p-3 border-b border-hairline/80 space-y-1">
+          <div className="px-1.5 pb-1 text-micro font-mono-tabular uppercase tracking-[0.16em] text-ink-tertiary flex items-center justify-between">
             <span>Depot Threads</span>
             <span>{depots.length}</span>
           </div>
           {depots.length === 0 ? (
-            <div className="px-2 py-1 text-[10px] font-mono-tabular text-[#5A6275]">
+            <div className="px-2 py-1 text-micro font-mono-tabular text-ink-tertiary">
               No active HIP 88323 depots
             </div>
           ) : (
             depots.map((d) => {
               const roomId = `depot:${d.marketId}`;
               const active = activeCommsRoomId === roomId;
+              const unread = commsUnreadByRoom[roomId] ?? 0;
               const shortName = d.stationName
                 .replace(/^Orbital Construction Site:\s*/i, "")
                 .replace(/^Planetary Construction Site:\s*/i, "");
@@ -322,18 +834,25 @@ export function CommsPage() {
                   type="button"
                   onClick={() => setActiveCommsRoom(roomId, null)}
                   title={`${d.stationName} (${(d.progress * 100).toFixed(1)}%)`}
-                  className={`w-full px-2 py-1.5 text-left text-[11px] font-mono-tabular flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                  className={`w-full px-2 py-1.5 text-left text-caption font-mono-tabular flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                     active
-                      ? "bg-[#D99B38]/15 text-[#EDF2FA] border border-[#D99B38]/45"
-                      : "text-[#8B93A7] hover:bg-[#161922] hover:text-[#E6E8EE] border border-transparent"
+                      ? "bg-status-active/15 text-ink border border-status-active/45"
+                      : "text-ink-secondary hover:bg-surface-hover hover:text-ink border border-transparent"
                   }`}
                 >
                   <span className="flex items-center gap-1.5 min-w-0">
-                    <Hammer className="w-3 h-3 text-[#D99B38] shrink-0" />
+                    <Hammer className="w-3 h-3 text-status-active shrink-0" />
                     <span className="truncate">{shortName}</span>
                   </span>
-                  <span className="text-[9px] text-[#D99B38] shrink-0">
-                    {Math.round(d.progress * 100)}%
+                  <span className="inline-flex items-center gap-1 shrink-0">
+                    {unread > 0 && (
+                      <span className="px-1 text-micro bg-status-critical text-ink font-semibold">
+                        {unread}
+                      </span>
+                    )}
+                    <span className="text-micro text-status-active">
+                      {Math.round(d.progress * 100)}%
+                    </span>
                   </span>
                 </button>
               );
@@ -343,7 +862,7 @@ export function CommsPage() {
 
         {/* End-to-End Encrypted Direct Messages */}
         <div className="p-3 space-y-1 flex-1">
-          <div className="px-1.5 pb-1 text-[10px] font-mono-tabular uppercase tracking-[0.16em] text-[#4FB39A] flex items-center gap-1.5">
+          <div className="px-1.5 pb-1 text-micro font-mono-tabular uppercase tracking-[0.16em] text-status-complete flex items-center gap-1.5">
             <Lock className="w-3 h-3" />
             <span>Encrypted DMs</span>
           </div>
@@ -352,14 +871,14 @@ export function CommsPage() {
           <button
             type="button"
             onClick={() => setActiveCommsRoom(selfDmRoomId, myUserId)}
-            className={`w-full px-2 py-1.5 text-left text-[11px] font-mono-tabular flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+            className={`w-full px-2 py-1.5 text-left text-caption font-mono-tabular flex items-center justify-between gap-2 transition-colors cursor-pointer ${
               activeCommsRoomId === selfDmRoomId
-                ? "bg-[#4FB39A]/15 text-[#EDF2FA] border border-[#4FB39A]/45"
-                : "text-[#8B93A7] hover:bg-[#161922] hover:text-[#E6E8EE] border border-transparent"
+                ? "bg-status-complete/15 text-ink border border-status-complete/45"
+                : "text-ink-secondary hover:bg-surface-hover hover:text-ink border border-transparent"
             }`}
           >
             <span className="flex items-center gap-1.5 min-w-0">
-              <MessageSquareLock className="w-3 h-3 text-[#4FB39A] shrink-0" />
+              <MessageSquareLock className="w-3 h-3 text-status-complete shrink-0" />
               <span className="truncate">Personal Log</span>
             </span>
           </button>
@@ -368,55 +887,278 @@ export function CommsPage() {
             const pair = [myUserId, member.userId].sort();
             const roomId = `dm:${pair[0]}__${pair[1]}`;
             const active = activeCommsRoomId === roomId;
+            const unread = commsUnreadByRoom[roomId] ?? 0;
             const hasKey = Boolean(member.encryptionPubkey);
             return (
               <button
                 key={member.userId}
                 type="button"
                 onClick={() => setActiveCommsRoom(roomId, member.userId)}
-                className={`w-full px-2 py-1.5 text-left text-[11px] font-mono-tabular flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                className={`w-full px-2 py-1.5 text-left text-caption font-mono-tabular flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                   active
-                    ? "bg-[#4FB39A]/15 text-[#EDF2FA] border border-[#4FB39A]/45"
-                    : "text-[#8B93A7] hover:bg-[#161922] hover:text-[#E6E8EE] border border-transparent"
+                    ? "bg-status-complete/15 text-ink border border-status-complete/45"
+                    : "text-ink-secondary hover:bg-surface-hover hover:text-ink border border-transparent"
                 }`}
               >
                 <span className="flex items-center gap-1.5 min-w-0">
-                  <Lock
-                    className={`w-3 h-3 shrink-0 ${
-                      hasKey ? "text-[#4FB39A]" : "text-[#5A6275]"
-                    }`}
-                  />
+                  {liveByCmdr.has(member.cmdrName.trim().toLowerCase()) ? (
+                    <span
+                      title={`Live in system: ${liveByCmdr.get(member.cmdrName.trim().toLowerCase())}`}
+                      className="w-2 h-2 rounded-full bg-status-complete shrink-0"
+                    />
+                  ) : (
+                    <Lock
+                      className={`w-3 h-3 shrink-0 ${
+                        hasKey ? "text-status-complete" : "text-ink-tertiary"
+                      }`}
+                    />
+                  )}
                   <span className="truncate">
                     {member.handle ? `@${member.handle}` : member.cmdrName}
                   </span>
                 </span>
-                <span
-                  className={`text-[8px] px-1 border shrink-0 ${
-                    hasKey
-                      ? "border-[#4FB39A]/40 text-[#4FB39A]"
-                      : "border-[#242936] text-[#5A6275]"
-                  }`}
-                >
-                  {hasKey ? "E2EE" : "NO KEY"}
+                <span className="inline-flex items-center gap-1 shrink-0">
+                  {unread > 0 && (
+                    <span className="px-1 text-micro bg-status-critical text-ink font-semibold">
+                      {unread}
+                    </span>
+                  )}
+                  <span
+                    className={`text-micro px-1 border ${
+                      hasKey
+                        ? "border-status-complete/40 text-status-complete"
+                        : "border-hairline text-ink-tertiary"
+                    }`}
+                  >
+                    {hasKey ? "E2EE" : "NO KEY"}
+                  </span>
                 </span>
               </button>
             );
           })}
+        </div>
+
+        {/* Native Built-In P2P WebRTC Voice Wing (Plan 13 Stage A) */}
+        <div className="mt-auto border-t border-hairline bg-surface-inset p-2.5 space-y-2 font-mono-tabular">
+          <div className="flex items-center justify-between gap-2 text-micro uppercase tracking-wider">
+            <span className="inline-flex items-center gap-1.5 text-ink">
+              <Radio
+                className={`w-3.5 h-3.5 ${
+                  voiceSnap.status === "connected"
+                    ? "text-status-complete"
+                    : "text-accent-hi"
+                }`}
+              />
+              <span>Voice Wing (P2P)</span>
+            </span>
+            <span
+              className={`text-micro ${
+                voiceSnap.status === "connected"
+                  ? "text-status-complete"
+                  : voiceSnap.status === "error"
+                    ? "text-status-warning"
+                    : "text-ink-tertiary"
+              }`}
+            >
+              {voiceSnap.status === "connected"
+                ? `LIVE · ${voiceSnap.peers.length + 1}`
+                : voiceSnap.status.toUpperCase()}
+            </span>
+          </div>
+
+          {voiceSnap.error && (
+            <div className="text-micro text-status-critical bg-status-critical/15 border border-status-critical/50 px-2 py-1">
+              {voiceSnap.error}
+            </div>
+          )}
+
+          {voiceSnap.status !== "connected" ? (
+            <button
+              type="button"
+              onClick={() => void handleToggleNativeVoice()}
+              className={`w-full py-1.5 px-2 border text-micro uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                voiceSnap.status === "connecting"
+                  ? "border-status-critical/60 bg-status-critical/15 text-status-warning hover:bg-status-critical/25"
+                  : "border-status-complete/60 bg-status-complete/15 text-status-complete hover:bg-status-complete/25"
+              }`}
+            >
+              <Headphones className="w-3.5 h-3.5" />
+              <span>
+                {voiceSnap.status === "connecting"
+                  ? "Connecting..."
+                  : "Join Voice Wing"}
+              </span>
+            </button>
+          ) : (
+            <div className="grid grid-cols-5 gap-1.5 text-micro">
+              {(
+                [
+                  {
+                    id: "mute",
+                    label: voiceSnap.micMuted ? "Unmute Mic" : "Mute Mic",
+                    active: voiceSnap.micMuted,
+                    danger: voiceSnap.micMuted,
+                    onClick: () =>
+                      voiceClientRef.current?.setMicMuted(!voiceSnap.micMuted),
+                    icon: voiceSnap.micMuted ? (
+                      <MicOff className="w-3.5 h-3.5" />
+                    ) : (
+                      <Mic className="w-3.5 h-3.5" />
+                    ),
+                  },
+                  {
+                    id: "deafen",
+                    label: voiceSnap.deafened ? "Undeafen" : "Deafen",
+                    active: voiceSnap.deafened,
+                    danger: voiceSnap.deafened,
+                    onClick: () =>
+                      voiceClientRef.current?.setDeafened(!voiceSnap.deafened),
+                    icon: voiceSnap.deafened ? (
+                      <HeadphoneOff className="w-3.5 h-3.5" />
+                    ) : (
+                      <Headphones className="w-3.5 h-3.5" />
+                    ),
+                  },
+                  {
+                    id: "radio",
+                    label: voiceSnap.radioFilter
+                      ? "Radio Filter: ON"
+                      : "Radio Filter",
+                    active: voiceSnap.radioFilter,
+                    danger: false,
+                    onClick: () =>
+                      voiceClientRef.current?.setRadioFilter(
+                        !voiceSnap.radioFilter
+                      ),
+                    icon: <Radio className="w-3.5 h-3.5" />,
+                  },
+                  {
+                    id: "screen",
+                    label: voiceSnap.screenSharing
+                      ? "Stop Screen Share"
+                      : "Share Screen",
+                    active: voiceSnap.screenSharing,
+                    danger: false,
+                    onClick: () =>
+                      void voiceClientRef.current?.startScreenShare(),
+                    icon: voiceSnap.screenSharing ? (
+                      <MonitorOff className="w-3.5 h-3.5" />
+                    ) : (
+                      <MonitorUp className="w-3.5 h-3.5" />
+                    ),
+                  },
+                  {
+                    id: "leave",
+                    label: "Leave Voice",
+                    active: false,
+                    danger: true,
+                    onClick: () => void handleToggleNativeVoice(),
+                    icon: <PhoneOff className="w-3.5 h-3.5" />,
+                  },
+                ] as const
+              ).map((btn) => (
+                <div key={btn.id} className="relative group">
+                  <button
+                    type="button"
+                    aria-label={btn.label}
+                    onClick={btn.onClick}
+                    className={`w-full h-8 border flex items-center justify-center cursor-pointer transition-colors ${
+                      btn.danger
+                        ? "border-status-critical/60 bg-status-critical/15 text-status-warning hover:bg-status-critical/25"
+                        : btn.active
+                          ? "border-status-complete bg-status-complete/20 text-status-complete"
+                          : "border-hairline bg-surface-canvas text-ink hover:border-accent hover:text-accent-hi"
+                    }`}
+                  >
+                    {btn.icon}
+                  </button>
+                  <div className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 px-2 py-0.5 bg-surface-panel border border-line-strong text-micro text-ink whitespace-nowrap shadow-lg z-30">
+                    {btn.label}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {voiceSnap.status === "connected" && (
+            <div className="flex items-center justify-between gap-2 text-micro pt-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !pttEnabled;
+                  setPttEnabled(next);
+                  if (!next) {
+                    setPttHolding(false);
+                    voiceClientRef.current?.setMicMuted(false);
+                  }
+                }}
+                className={`px-1.5 py-0.5 border uppercase cursor-pointer ${
+                  pttEnabled
+                    ? pttHolding
+                      ? "border-status-complete bg-status-complete/25 text-ink"
+                      : "border-accent/60 bg-accent/15 text-accent-hi"
+                    : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
+                }`}
+              >
+                {pttEnabled
+                  ? pttHolding
+                    ? "PTT TX LIVE"
+                    : "PTT: Hold `"
+                  : "PTT: Off"}
+              </button>
+              <span className="text-ink-tertiary">DTLS-SRTP</span>
+            </div>
+          )}
+
+          {voiceSnap.status === "connected" && voiceSnap.peers.length > 0 && (
+            <div className="space-y-1.5 pt-1 border-t border-hairline">
+              {voiceSnap.peers.map((p) => (
+                <div key={p.userId} className="space-y-0.5 text-micro">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="inline-flex items-center gap-1.5 text-ink truncate">
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                          p.connected ? "bg-status-complete" : "bg-status-active"
+                        }`}
+                      />
+                      <span className="truncate">{p.cmdrName}</span>
+                    </span>
+                    <span className="text-micro text-ink-secondary">
+                      {p.muted ? "MUTED" : `${Math.round(p.volume * 100)}%`}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={150}
+                    value={Math.round(p.volume * 100)}
+                    onChange={(e) =>
+                      voiceClientRef.current?.setPeerVolume(
+                        p.userId,
+                        Number(e.target.value) / 100
+                      )
+                    }
+                    className="w-full h-1 accent-accent cursor-pointer"
+                  />
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </aside>
 
       {/* Main Comms Pane */}
       <div className="flex-1 min-w-0 flex flex-col min-h-0">
         {/* Room Header */}
-        <div className="px-4 py-2.5 border-b border-[#242936] bg-[#101218]/90 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="px-4 py-2.5 border-b border-hairline bg-surface-panel/90 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-[#EDF2FA]">
+            <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-ink">
               {isDmRoom ? (
-                <MessageSquareLock className="w-4 h-4 text-[#4FB39A] shrink-0" />
+                <MessageSquareLock className="w-4 h-4 text-status-complete shrink-0" />
               ) : activeDepotThread ? (
-                <Hammer className="w-4 h-4 text-[#D99B38] shrink-0" />
+                <Hammer className="w-4 h-4 text-status-active shrink-0" />
               ) : (
-                <Hash className="w-4 h-4 text-[#6CC6FF] shrink-0" />
+                <Hash className="w-4 h-4 text-accent-hi shrink-0" />
               )}
               <span className="truncate">
                 {activeChannel
@@ -430,7 +1172,7 @@ export function CommsPage() {
                       : activeCommsRoomId}
               </span>
             </div>
-            <div className="text-[10px] font-mono-tabular text-[#8B93A7] truncate mt-0.5">
+            <div className="text-micro font-mono-tabular text-ink-secondary truncate mt-0.5">
               {activeChannel
                 ? activeChannel.topic
                 : activeDepotThread
@@ -441,28 +1183,40 @@ export function CommsPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 font-mono-tabular text-[10px] shrink-0">
-            {isDmRoom && (
-              <button
-                type="button"
-                onClick={() => setShowKeyDetails((v) => !v)}
-                title="Inspect end-to-end encryption safety number"
-                className={`px-2 py-1 border inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${
-                  showKeyDetails
-                    ? "border-[#4FB39A]/60 bg-[#4FB39A]/15 text-[#4FB39A]"
-                    : "border-[#242936] bg-[#090A0D] text-[#4FB39A] hover:border-[#4FB39A]/50"
-                }`}
-              >
-                <ShieldCheck className="w-3 h-3" />
-                <span>Encrypted</span>
-              </button>
-            )}
+          <div className="flex items-center gap-1.5 font-mono-tabular text-micro shrink-0">
+            <div className="relative">
+              <Search className="w-3 h-3 text-ink-tertiary absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search room..."
+                className="w-32 sm:w-40 pl-6 pr-2 py-1 bg-surface-canvas border border-hairline text-micro text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-accent"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowKeyDetails((v) => !v)}
+              title={
+                isDmRoom
+                  ? "Inspect end-to-end encryption safety number"
+                  : "Inspect Squadron Channel E2EE key epoch & fingerprint"
+              }
+              className={`px-2 py-1 border inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${
+                showKeyDetails
+                  ? "border-status-complete/60 bg-status-complete/15 text-status-complete"
+                  : "border-hairline bg-surface-canvas text-status-complete hover:border-status-complete/50"
+              }`}
+            >
+              <ShieldCheck className="w-3 h-3" />
+              <span>Encrypted</span>
+            </button>
             {voiceUrl ? (
               <a
                 href={voiceUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="px-2.5 py-1 border border-[#3B9EFF]/50 bg-[#3B9EFF]/15 text-[#6CC6FF] hover:bg-[#3B9EFF]/25 inline-flex items-center gap-1.5 whitespace-nowrap"
+                className="px-2.5 py-1 border border-accent/50 bg-accent/15 text-accent-hi hover:bg-accent/25 inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <Headphones className="w-3 h-3" />
                 <span>Discord Voice Wing</span>
@@ -475,7 +1229,7 @@ export function CommsPage() {
                 setEditingVoice((v) => !v);
               }}
               title="Set YTEC Discord Voice Wing invite or channel link"
-              className="px-2 py-1 border border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#EDF2FA] hover:border-[#32394B] inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+              className="px-2 py-1 border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink hover:border-line-strong inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
             >
               <Headphones className="w-3 h-3" />
               <span>{voiceUrl ? "Edit Link" : "Link Voice Wing"}</span>
@@ -484,7 +1238,7 @@ export function CommsPage() {
               type="button"
               disabled={syncing}
               onClick={() => void handleSync()}
-              className="px-2.5 py-1 border border-[#242936] bg-[#090A0D] text-[#E6E8EE] hover:border-[#3B9EFF]/60 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-50"
+              className="px-2.5 py-1 border border-hairline bg-surface-canvas text-ink hover:border-accent/60 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-50"
             >
               <RefreshCw
                 className={`w-3 h-3 ${syncing ? "animate-spin" : ""}`}
@@ -496,25 +1250,25 @@ export function CommsPage() {
 
         {/* Inline Voice Wing Link Config */}
         {editingVoice && (
-          <div className="px-4 py-2 border-b border-[#242936] bg-[#0D0F14] flex flex-wrap items-center gap-2 font-mono-tabular text-[11px] shrink-0">
+          <div className="px-4 py-2 border-b border-hairline bg-surface-inset flex flex-wrap items-center gap-2 font-mono-tabular text-caption shrink-0">
             <input
               type="text"
               value={voiceDraft}
               onChange={(e) => setVoiceDraft(e.target.value)}
               placeholder="discord:// or https://discord.gg/... or https://discord.com/channels/..."
-              className="flex-1 min-w-[220px] bg-[#090A0D] border border-[#242936] px-2.5 py-1 text-[#E6E8EE] placeholder:text-[#5A6275]"
+              className="flex-1 min-w-[220px] bg-surface-canvas border border-hairline px-2.5 py-1 text-ink placeholder:text-ink-tertiary"
             />
             <button
               type="button"
               onClick={() => void handleSaveVoiceUrl()}
-              className="px-2.5 py-1 border border-[#3B9EFF]/60 bg-[#3B9EFF]/15 text-[#6CC6FF] text-[10px] uppercase cursor-pointer"
+              className="px-2.5 py-1 border border-accent/60 bg-accent/15 text-accent-hi text-micro uppercase cursor-pointer"
             >
               Save Voice Link
             </button>
             <button
               type="button"
               onClick={() => setEditingVoice(false)}
-              className="px-2 py-1 border border-[#242936] text-[#8B93A7] text-[10px] uppercase cursor-pointer"
+              className="px-2 py-1 border border-hairline text-ink-secondary text-micro uppercase cursor-pointer"
             >
               Cancel
             </button>
@@ -523,19 +1277,19 @@ export function CommsPage() {
 
         {/* Live Context Telemetry Banner: Depot Status OR E2EE Safety Number */}
         {activeDepotThread && (
-          <div className="px-4 py-2 border-b border-[#D99B38]/35 bg-[#D99B38]/8 flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-[11px] shrink-0">
+          <div className="px-4 py-2 border-b border-status-active/35 bg-status-active/8 flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-caption shrink-0">
             <div className="flex flex-wrap items-center gap-3">
-              <span className="text-[#F5C97B] font-semibold">
+              <span className="text-status-active font-semibold">
                 {(activeDepotThread.progress * 100).toFixed(1)}% COMPLETE
               </span>
-              <span className="text-[#8B93A7]">
+              <span className="text-ink-secondary">
                 {activeDepotThread.resources
                   .reduce((s, r) => s + Math.max(0, r.required - r.provided), 0)
                   .toLocaleString()}{" "}
                 t remaining
               </span>
             </div>
-            <div className="flex items-center gap-1.5 text-[10px]">
+            <div className="flex items-center gap-1.5 text-micro">
               {activeDepotThread.bodyId != null && (
                 <button
                   type="button"
@@ -544,7 +1298,7 @@ export function CommsPage() {
                     setActiveView("map3d");
                     requestCameraFocus("selected_body", activeDepotThread.bodyId!);
                   }}
-                  className="px-2 py-0.5 border border-[#3B9EFF]/50 bg-[#3B9EFF]/10 text-[#6CC6FF] inline-flex items-center gap-1 cursor-pointer"
+                  className="px-2 py-0.5 border border-accent/50 bg-accent/10 text-accent-hi inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Crosshair className="w-3 h-3" />
                   <span>Focus Map</span>
@@ -553,7 +1307,7 @@ export function CommsPage() {
               <button
                 type="button"
                 onClick={() => setActiveView("construction")}
-                className="px-2 py-0.5 border border-[#D99B38]/50 bg-[#D99B38]/15 text-[#F5C97B] cursor-pointer"
+                className="px-2 py-0.5 border border-status-active/50 bg-status-active/15 text-status-active cursor-pointer"
               >
                 Open Hauling
               </button>
@@ -561,91 +1315,251 @@ export function CommsPage() {
           </div>
         )}
 
-        {isDmRoom && showKeyDetails && (
-          <div className="px-4 py-2 border-b border-[#4FB39A]/35 bg-[#4FB39A]/8 flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-[10px] shrink-0">
-            <div className="flex items-center gap-2 text-[#4FB39A]">
+        {showKeyDetails && (
+          <div className="px-4 py-2 border-b border-status-complete/35 bg-status-complete/8 flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-micro shrink-0">
+            <div className="flex items-center gap-2 text-status-complete flex-wrap">
               <KeyRound className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                End-to-End Encrypted · Device key:{" "}
-                <span className="text-[#E6E8EE]">
-                  {identity?.fingerprint ?? "initializing"}
+              {isDmRoom ? (
+                <span>
+                  End-to-End Encrypted · Device key:{" "}
+                  <span
+                    className={
+                      identityLoadErr && !identity
+                        ? "text-status-warning"
+                        : "text-ink"
+                    }
+                  >
+                    {identityLoadErr && !identity
+                      ? identityLoadErr
+                      : (identity?.fingerprint ?? "initializing")}
+                  </span>
                 </span>
-              </span>
+              ) : (
+                <span>
+                  Squadron Channel E2EE ·{" "}
+                  <span className="text-ink">
+                    {channelKeyEpoch
+                      ? `Epoch #${channelKeyEpoch} · ${channelKeyFp ?? "verified"}`
+                      : "Initializes automatically on first dispatch"}
+                  </span>
+                </span>
+              )}
             </div>
-            {safetyNumber && (
-              <div className="text-[#E6E8EE]">
+            {isDmRoom && safetyNumber ? (
+              <div className="text-ink">
                 SAFETY NUMBER:{" "}
-                <span className="text-[#4FB39A] font-semibold tracking-wider">
+                <span className="text-status-complete font-semibold tracking-wider">
                   {safetyNumber}
                 </span>
               </div>
-            )}
+            ) : !isDmRoom &&
+              (!authStatus?.ytec.signedIn || authStatus.ytec.role === "architect") ? (
+              <button
+                type="button"
+                disabled={rotatingChannelKey}
+                onClick={() => void handleRotateChannelKey()}
+                className="px-2 py-0.5 border border-status-complete/50 bg-surface-canvas text-status-complete hover:bg-status-complete/15 uppercase cursor-pointer disabled:opacity-40"
+              >
+                {rotatingChannelKey ? "Rotating..." : "Rotate Channel Key"}
+              </button>
+            ) : null}
           </div>
         )}
 
         {err && (
-          <div className="mx-4 mt-3 p-2.5 border border-[#D93848]/60 bg-[#D93848]/10 text-xs font-mono-tabular text-[#FFD4D8] shrink-0">
+          <div className="mx-4 mt-3 p-2.5 border border-status-critical/60 bg-status-critical/10 text-xs font-mono-tabular text-status-critical shrink-0">
             {err}
           </div>
         )}
+
+        {/* Forum Category Filter Strip */}
+        <div className="px-4 py-1.5 border-b border-hairline bg-surface-inset flex flex-wrap items-center gap-1.5 text-micro font-mono-tabular uppercase shrink-0">
+          {(
+            [
+              { id: "all", label: "All Posts", count: filterCounts.all },
+              { id: "polls", label: "Polls & Directives", count: filterCounts.polls },
+              { id: "beacons", label: "Wing Beacons", count: filterCounts.beacons },
+              { id: "telemetry", label: "Telemetry Cards", count: filterCounts.telemetry },
+              { id: "pinned", label: "Pinned", count: filterCounts.pinned },
+            ] as const
+          ).map((f) => {
+            const active = forumFilter === f.id;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setForumFilter(f.id)}
+                className={`px-2 py-0.5 border inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  active
+                    ? "border-accent bg-accent/18 text-ink"
+                    : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
+                }`}
+              >
+                <span>{f.label}</span>
+                {f.count > 0 && (
+                  <span className="text-micro text-accent-hi">{f.count}</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Live P2P Voice Wing Screen Share Theater */}
+        {(voiceSnap.localScreenStream || voiceSnap.remoteScreens.length > 0) && (
+          <div className="px-4 pt-3 shrink-0 grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {voiceSnap.localScreenStream && (
+              <StreamVideo
+                stream={voiceSnap.localScreenStream}
+                label="YOUR SCREEN (LIVE P2P)"
+              />
+            )}
+            {voiceSnap.remoteScreens.map((rs) => (
+              <StreamVideo
+                key={rs.userId}
+                stream={rs.stream}
+                label={`CMDR ${rs.cmdrName} (LIVE P2P)`}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* Pinned Messages Strip */}
+        {(() => {
+          const roomPins = pinnedIds[activeCommsRoomId] ?? [];
+          const pinnedMsgs = messages.filter((m) => roomPins.includes(m.id));
+          if (pinnedMsgs.length === 0) return null;
+          return (
+            <div className="mx-4 mt-2.5 px-3 py-1.5 bg-surface-panel border border-accent/35 text-micro font-mono-tabular flex flex-wrap items-center gap-2 shrink-0">
+              <span className="inline-flex items-center gap-1 text-accent-hi uppercase shrink-0">
+                <Pin className="w-3 h-3" />
+                <span>Pinned ({pinnedMsgs.length}):</span>
+              </span>
+              {pinnedMsgs.slice(0, 2).map((pm) => (
+                <span
+                  key={pm.id}
+                  className="text-ink truncate max-w-[260px]"
+                  title={pm.text}
+                >
+                  <strong>{pm.senderCmdr}:</strong> {pm.text}
+                </span>
+              ))}
+            </div>
+          );
+        })()}
 
         {/* Message Stream */}
         <div
           ref={feedRef}
           className="flex-1 min-h-0 overflow-y-auto p-4 space-y-2.5"
         >
-          {messages.length === 0 ? (
-            <div className="bg-[#101218] border border-[#242936] p-5 font-mono-tabular space-y-1.5">
-              <div className="text-xs uppercase tracking-[0.14em] text-[#EDF2FA]">
-                {isDmRoom
-                  ? activeDmPeer?.userId === myUserId
-                    ? "Personal Log Ready"
-                    : "Encrypted Channel Ready"
-                  : "No Dispatches Logged Yet"}
-              </div>
-              <p className="text-xs font-sans text-[#8B93A7] leading-relaxed max-w-xl">
-                {isDmRoom
-                  ? "Messages here are encrypted on your device before leaving the app."
-                  : "Post colony updates or use the Pin Body, Pin Depot, and Pin Carrier buttons below to drop clickable HIP 88323 telemetry cards right into the feed."}
-              </p>
-            </div>
-          ) : (
-            messages.map((m) => {
+          {(() => {
+            const q = searchQuery.trim().toLowerCase();
+            const roomPins = pinnedIds[activeCommsRoomId] ?? [];
+            const visibleMessages = forumMessages.filter((m) => {
+              if (forumFilter === "polls" && m.attachment?.kind !== "poll") return false;
+              if (forumFilter === "beacons" && m.attachment?.kind !== "wing_beacon") return false;
+              if (
+                forumFilter === "telemetry" &&
+                (!m.attachment ||
+                  m.attachment.kind === "poll" ||
+                  m.attachment.kind === "wing_beacon")
+              )
+                return false;
+              if (forumFilter === "pinned" && !roomPins.includes(m.id)) return false;
+              if (!q) return true;
+              return (
+                m.text.toLowerCase().includes(q) ||
+                m.senderCmdr.toLowerCase().includes(q)
+              );
+            });
+            if (visibleMessages.length === 0) {
+              return (
+                <div className="bg-surface-panel border border-hairline p-5 font-mono-tabular space-y-1.5">
+                  <div className="text-xs uppercase tracking-[0.14em] text-ink">
+                    {q
+                      ? `No Messages Matching "${searchQuery}"`
+                      : isDmRoom
+                        ? activeDmPeer?.userId === myUserId
+                          ? "Personal Log Ready"
+                          : "Encrypted Channel Ready"
+                        : "No Dispatches Logged Yet"}
+                  </div>
+                  <p className="text-xs font-sans text-ink-secondary leading-relaxed max-w-xl">
+                    {q
+                      ? "Try a different keyword or clear the room search box."
+                      : isDmRoom
+                        ? "Messages here are encrypted on your device before leaving the app."
+                        : "Post colony updates or use the Pin Body, Pin Depot, and Pin Carrier buttons below to drop clickable HIP 88323 telemetry cards right into the feed."}
+                  </p>
+                </div>
+              );
+            }
+            return visibleMessages.map((m) => {
               const isMine = m.senderId === myUserId;
+              const isPinned = (pinnedIds[activeCommsRoomId] ?? []).includes(m.id);
+              const msgAcks = acksByMsg[m.id] ?? [];
               return (
                 <div
                   key={m.id}
                   className={`group p-3 border font-mono-tabular ${
                     m.encrypted
-                      ? "bg-[#0F1415] border-[#4FB39A]/30"
-                      : "bg-[#101218] border-[#242936]"
+                      ? "bg-surface-inset border-status-complete/30"
+                      : isPinned
+                        ? "bg-surface-panel border-accent/45"
+                        : "bg-surface-panel border-hairline"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2 text-[10px]">
+                  <div className="flex items-center justify-between gap-2 text-micro">
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-[#EDF2FA] font-semibold truncate">
+                      <span className="text-ink font-semibold truncate">
                         CMDR {m.senderCmdr}
                       </span>
                       {m.senderHandle && (
-                        <span className="text-[#6CC6FF]">
+                        <span className="text-accent-hi">
                           @{m.senderHandle}
                         </span>
                       )}
                       {m.encrypted && (
-                        <span className="inline-flex items-center gap-0.5 px-1 border border-[#4FB39A]/40 text-[#4FB39A] text-[9px]">
+                        <span className="inline-flex items-center gap-0.5 px-1 border border-status-complete/40 text-status-complete text-micro">
                           <Lock className="w-2.5 h-2.5" />
                           <span>E2EE</span>
                         </span>
                       )}
+                      {isPinned && (
+                        <span className="inline-flex items-center gap-0.5 px-1 border border-accent/45 text-accent-hi text-micro">
+                          <Pin className="w-2.5 h-2.5" />
+                          <span>PIN</span>
+                        </span>
+                      )}
                     </div>
-                    <div className="flex items-center gap-2 text-[#5A6275] shrink-0">
+                    <div className="flex items-center gap-1.5 text-ink-tertiary shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setReplyTo(m)}
+                        title="Reply with quote"
+                        className="opacity-0 group-hover:opacity-100 hover:text-accent-hi cursor-pointer transition-opacity"
+                      >
+                        <Reply className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => togglePin(m.id)}
+                        title={isPinned ? "Unpin message" : "Pin message"}
+                        className={`${
+                          isPinned
+                            ? "text-accent-hi"
+                            : "opacity-0 group-hover:opacity-100 hover:text-accent-hi"
+                        } cursor-pointer transition-opacity`}
+                      >
+                        <Pin className="w-3 h-3" />
+                      </button>
                       <span>{formatShortTime(m.createdAt)}</span>
                       {isMine && (
                         <button
                           type="button"
                           title="Delete message"
                           onClick={() => void handleDelete(m.id)}
-                          className="opacity-0 group-hover:opacity-100 text-[#8B93A7] hover:text-[#F04E5E] transition-opacity cursor-pointer"
+                          className="opacity-0 group-hover:opacity-100 text-ink-secondary hover:text-status-warning transition-opacity cursor-pointer"
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>
@@ -655,20 +1569,35 @@ export function CommsPage() {
 
                   {m.text && (() => {
                     const { cleanText, jumpView } = extractJumpTag(m.text);
+                    const lines = cleanText.split("\n");
+                    const quoteLines: string[] = [];
+                    let bodyStart = 0;
+                    while (bodyStart < lines.length && lines[bodyStart].startsWith("> ")) {
+                      quoteLines.push(lines[bodyStart].slice(2));
+                      bodyStart++;
+                    }
+                    const bodyText = lines.slice(bodyStart).join("\n").trim();
                     return (
                       <div className="mt-1.5 space-y-2">
-                        <div
-                          className={`text-xs font-sans leading-relaxed whitespace-pre-wrap ${
-                            m.decryptionFailed ? "text-[#F04E5E] italic" : "text-[#D4DAE6]"
-                          }`}
-                        >
-                          {cleanText}
-                        </div>
+                        {quoteLines.length > 0 && (
+                          <div className="border-l-2 border-accent/60 bg-surface-canvas px-2.5 py-1 text-micro font-mono-tabular text-ink-secondary truncate">
+                            {quoteLines.join(" ")}
+                          </div>
+                        )}
+                        {bodyText && (
+                          <div
+                            className={`text-xs font-sans leading-relaxed whitespace-pre-wrap ${
+                              m.decryptionFailed ? "text-status-warning italic" : "text-ink"
+                            }`}
+                          >
+                            {bodyText}
+                          </div>
+                        )}
                         {jumpView && (
                           <button
                             type="button"
                             onClick={() => setActiveView(jumpView)}
-                            className="px-2.5 py-1 border border-[#3B9EFF]/55 bg-[#3B9EFF]/12 text-[10px] font-mono-tabular uppercase text-[#6CC6FF] hover:bg-[#3B9EFF]/25 cursor-pointer"
+                            className="px-2.5 py-1 border border-accent/55 bg-accent/12 text-micro font-mono-tabular uppercase text-accent-hi hover:bg-accent/25 cursor-pointer"
                           >
                             Open {labelForJumpView(jumpView)} →
                           </button>
@@ -677,20 +1606,130 @@ export function CommsPage() {
                     );
                   })()}
 
-                  {m.attachment && (
+                  {m.attachment && m.attachment.kind === "poll" && (() => {
+                    const poll = m.attachment;
+                    const tallyMap = syncedPollTallies[m.id] ?? {};
+                    const entries = Object.entries(tallyMap);
+                    const myChoice = tallyMap[myUserId]?.idx;
+                    const totalVotes = entries.length;
+                    return (
+                      <div className="mt-2.5 p-3 bg-surface-canvas border border-accent/45 space-y-2 max-w-lg">
+                        <div className="flex items-center justify-between gap-2 text-micro uppercase tracking-wider text-accent-hi">
+                          <span className="inline-flex items-center gap-1.5">
+                            <BarChart2 className="w-3.5 h-3.5" />
+                            <span>Squadron Directive Poll (Synced)</span>
+                          </span>
+                          <span className="text-ink-secondary">
+                            {totalVotes} vote{totalVotes === 1 ? "" : "s"}
+                          </span>
+                        </div>
+                        <div className="text-xs font-semibold text-ink">
+                          {poll.question}
+                        </div>
+                        <div className="space-y-1.5">
+                          {poll.options.map((opt, idx) => {
+                            const voters = entries
+                              .filter(([, v]) => v.idx === idx)
+                              .map(([, v]) => v.cmdr);
+                            const count = voters.length;
+                            const pct = totalVotes > 0 ? Math.round((count / totalVotes) * 100) : 0;
+                            const picked = myChoice === idx;
+                            return (
+                              <button
+                                key={`${opt}-${idx}`}
+                                type="button"
+                                title={
+                                  voters.length > 0
+                                    ? `Voted by: ${voters.join(", ")}`
+                                    : "Click to vote"
+                                }
+                                onClick={() => void castPollVote(m.id, idx)}
+                                className={`relative w-full text-left px-2.5 py-1.5 border overflow-hidden cursor-pointer transition-colors ${
+                                  picked
+                                    ? "border-status-complete text-ink"
+                                    : "border-hairline hover:border-accent/60 text-ink"
+                                }`}
+                              >
+                                <div
+                                  style={{ width: `${pct}%` }}
+                                  className={`absolute inset-y-0 left-0 transition-all ${
+                                    picked ? "bg-status-complete/25" : "bg-accent/15"
+                                  }`}
+                                />
+                                <div className="relative flex items-center justify-between gap-2 text-caption">
+                                  <span>{opt}</span>
+                                  <span className="text-micro text-ink-secondary">
+                                    {count} ({pct}%)
+                                  </span>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {m.attachment && m.attachment.kind === "wing_beacon" && (() => {
+                    const bcn = m.attachment;
+                    return (
+                      <div className="mt-2.5 p-3 bg-surface-canvas border border-accent-hi/55 space-y-2 max-w-lg">
+                        <div className="flex items-center justify-between gap-2 text-micro uppercase tracking-wider">
+                          <span className="inline-flex items-center gap-1.5 text-accent-hi">
+                            <Navigation className="w-3.5 h-3.5" />
+                            <span>Live Wing Beacon · {bcn.systemName}</span>
+                          </span>
+                          <span className="text-status-complete">{bcn.shipType}</span>
+                        </div>
+                        <div className="text-xs text-ink font-semibold">
+                          {bcn.objective}
+                        </div>
+                        <div className="text-micro text-ink-secondary flex flex-wrap gap-x-3 gap-y-0.5">
+                          <span>LOC: {bcn.locationLabel}</span>
+                          <span>CARGO: {bcn.cargoSummary}</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 pt-1 text-micro">
+                          {bcn.bodyId != null && (
+                            <button
+                              type="button"
+                              onClick={() => openAttachmentTarget(bcn)}
+                              className="px-2.5 py-1 border border-accent/60 bg-accent/15 hover:bg-accent/25 text-accent-hi uppercase inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Crosshair className="w-3 h-3" />
+                              <span>Focus in 3D Map</span>
+                            </button>
+                          )}
+                          {voiceSnap.status !== "connected" && (
+                            <button
+                              type="button"
+                              onClick={() => void handleToggleNativeVoice()}
+                              className="px-2.5 py-1 border border-status-complete/60 bg-status-complete/15 hover:bg-status-complete/25 text-status-complete uppercase inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Headphones className="w-3 h-3" />
+                              <span>Rally in Voice Wing</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {m.attachment &&
+                    m.attachment.kind !== "poll" &&
+                    m.attachment.kind !== "wing_beacon" && (
                     <button
                       type="button"
                       onClick={() => openAttachmentTarget(m.attachment!)}
-                      className="mt-2 px-2.5 py-1.5 bg-[#090A0D] border border-[#32394B] hover:border-[#3B9EFF] text-left inline-flex items-center gap-2 text-[11px] font-mono-tabular cursor-pointer"
+                      className="mt-2 px-2.5 py-1.5 bg-surface-canvas border border-line-strong hover:border-accent text-left inline-flex items-center gap-2 text-caption font-mono-tabular cursor-pointer"
                     >
                       {m.attachment.kind === "body" && (
                         <>
-                          <Crosshair className="w-3.5 h-3.5 text-[#6CC6FF] shrink-0" />
-                          <span className="text-[#EDF2FA]">
+                          <Crosshair className="w-3.5 h-3.5 text-accent-hi shrink-0" />
+                          <span className="text-ink">
                             {m.attachment.name}
                           </span>
                           {m.attachment.subType && (
-                            <span className="text-[#8B93A7]">
+                            <span className="text-ink-secondary">
                               · {m.attachment.subType}
                             </span>
                           )}
@@ -698,15 +1737,15 @@ export function CommsPage() {
                       )}
                       {m.attachment.kind === "depot" && (
                         <>
-                          <Hammer className="w-3.5 h-3.5 text-[#D99B38] shrink-0" />
-                          <span className="text-[#EDF2FA]">
+                          <Hammer className="w-3.5 h-3.5 text-status-active shrink-0" />
+                          <span className="text-ink">
                             {m.attachment.stationName}
                           </span>
-                          <span className="text-[#D99B38]">
+                          <span className="text-status-active">
                             · {(m.attachment.progress * 100).toFixed(1)}%
                           </span>
                           {m.attachment.topShortage && (
-                            <span className="text-[#8B93A7]">
+                            <span className="text-ink-secondary">
                               · {m.attachment.topShortage}
                             </span>
                           )}
@@ -714,13 +1753,13 @@ export function CommsPage() {
                       )}
                       {m.attachment.kind === "carrier" && (
                         <>
-                          <Ship className="w-3.5 h-3.5 text-[#3B9EFF] shrink-0" />
-                          <span className="text-[#EDF2FA]">
+                          <Ship className="w-3.5 h-3.5 text-accent shrink-0" />
+                          <span className="text-ink">
                             {m.attachment.callsign}
                             {m.attachment.name ? ` // ${m.attachment.name}` : ""}
                           </span>
                           {m.attachment.parkedBody && (
-                            <span className="text-[#6CC6FF]">
+                            <span className="text-accent-hi">
                               · @ {m.attachment.parkedBody}
                             </span>
                           )}
@@ -731,9 +1770,9 @@ export function CommsPage() {
                           <img
                             src={m.attachment.dataUrl}
                             alt={m.attachment.fileName}
-                            className="max-w-[280px] max-h-[160px] object-cover border border-[#242936]"
+                            className="max-w-[280px] max-h-[160px] object-cover border border-hairline"
                           />
-                          <span className="text-[10px] text-[#4FB39A]">
+                          <span className="text-micro text-status-complete">
                             {m.attachment.bodyName ?? m.attachment.systemName ?? "HIP 88323"}
                             {m.attachment.latitudeDeg != null && m.attachment.longitudeDeg != null
                               ? ` (${m.attachment.latitudeDeg.toFixed(1)}°, ${m.attachment.longitudeDeg.toFixed(1)}°)`
@@ -743,17 +1782,54 @@ export function CommsPage() {
                       )}
                     </button>
                   )}
+
+                  {/* Tactical Acknowledgements */}
+                  <div className="mt-2 flex flex-wrap items-center gap-1 text-micro">
+                    {TACTICAL_ACKS.map((ack) => {
+                      const active = msgAcks.includes(ack);
+                      return (
+                        <button
+                          key={ack}
+                          type="button"
+                          onClick={() => toggleAck(m.id, ack)}
+                          className={`px-1.5 py-0.5 border cursor-pointer transition-all ${
+                            active
+                              ? "border-status-complete/60 bg-status-complete/15 text-status-complete"
+                              : "border-hairline bg-surface-canvas text-ink-tertiary opacity-0 group-hover:opacity-100 hover:text-ink"
+                          }`}
+                        >
+                          {ack}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               );
-            })
-          )}
+            });
+          })()}
         </div>
 
         {/* Composer + Telemetry Card Attachment Bar */}
-        <div className="border-t border-[#242936] bg-[#101218] p-3 space-y-2 shrink-0">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono-tabular">
+        <div className="border-t border-hairline bg-surface-panel p-3 space-y-2 shrink-0">
+          {replyTo && (
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1 bg-surface-canvas border border-accent/40 text-micro font-mono-tabular text-ink-secondary">
+              <span className="truncate">
+                <Reply className="w-3 h-3 inline mr-1 text-accent-hi" />
+                Replying to <strong className="text-ink">{replyTo.senderCmdr}</strong>:{" "}
+                {replyTo.text.slice(0, 80)}
+              </span>
+              <button
+                type="button"
+                onClick={() => setReplyTo(null)}
+                className="text-ink-secondary hover:text-ink cursor-pointer shrink-0"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-micro font-mono-tabular">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[#5A6275] inline-flex items-center gap-1">
+              <span className="text-ink-tertiary inline-flex items-center gap-1">
                 <Paperclip className="w-3 h-3" />
                 <span>Attach Telemetry:</span>
               </span>
@@ -764,8 +1840,8 @@ export function CommsPage() {
                 }
                 className={`px-2 py-0.5 border cursor-pointer ${
                   pickerMode === "body"
-                    ? "border-[#3B9EFF] bg-[#3B9EFF]/15 text-[#6CC6FF]"
-                    : "border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#E6E8EE]"
+                    ? "border-accent bg-accent/15 text-accent-hi"
+                    : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
                 }`}
               >
                 + Body
@@ -778,8 +1854,8 @@ export function CommsPage() {
                 }
                 className={`px-2 py-0.5 border cursor-pointer disabled:opacity-40 ${
                   pickerMode === "depot"
-                    ? "border-[#D99B38] bg-[#D99B38]/15 text-[#F5C97B]"
-                    : "border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#E6E8EE]"
+                    ? "border-status-active bg-status-active/15 text-status-active"
+                    : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
                 }`}
               >
                 + Depot ({depots.length})
@@ -792,16 +1868,36 @@ export function CommsPage() {
                 }
                 className={`px-2 py-0.5 border cursor-pointer disabled:opacity-40 ${
                   pickerMode === "carrier"
-                    ? "border-[#3B9EFF] bg-[#3B9EFF]/15 text-[#6CC6FF]"
-                    : "border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#E6E8EE]"
+                    ? "border-accent bg-accent/15 text-accent-hi"
+                    : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
                 }`}
               >
                 + Carrier ({carriers.length})
               </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setPickerMode(pickerMode === "poll" ? "none" : "poll")
+                }
+                className={`px-2 py-0.5 border cursor-pointer ${
+                  pickerMode === "poll"
+                    ? "border-status-complete bg-status-complete/15 text-status-complete"
+                    : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
+                }`}
+              >
+                + Poll
+              </button>
+              <button
+                type="button"
+                onClick={handleStageWingBeacon}
+                className="px-2 py-0.5 border border-accent-hi/50 bg-accent-hi/10 text-accent-hi hover:bg-accent-hi/20 cursor-pointer"
+              >
+                + Drop Wing Beacon
+              </button>
             </div>
 
             {stagedAttachment && (
-              <div className="inline-flex items-center gap-1.5 px-2 py-0.5 border border-[#3B9EFF]/50 bg-[#3B9EFF]/12 text-[#6CC6FF]">
+              <div className="inline-flex items-center gap-1.5 px-2 py-0.5 border border-accent/50 bg-accent/12 text-accent-hi">
                 <span>
                   Pinned:{" "}
                   {stagedAttachment.kind === "body"
@@ -810,7 +1906,11 @@ export function CommsPage() {
                       ? stagedAttachment.stationName
                       : stagedAttachment.kind === "carrier"
                         ? stagedAttachment.callsign
-                        : stagedAttachment.fileName}
+                        : stagedAttachment.kind === "poll"
+                          ? `Poll: ${stagedAttachment.question}`
+                          : stagedAttachment.kind === "wing_beacon"
+                            ? `Beacon: ${stagedAttachment.locationLabel}`
+                            : stagedAttachment.fileName}
                 </span>
                 <button
                   type="button"
@@ -823,8 +1923,53 @@ export function CommsPage() {
             )}
           </div>
 
-          {pickerMode !== "none" && (
-            <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto p-2 bg-[#090A0D] border border-[#242936] font-mono-tabular text-[10px]">
+          {pickerMode === "poll" && (
+            <div className="p-2.5 bg-surface-canvas border border-status-complete/45 space-y-2 font-mono-tabular text-caption">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={pollQuestion}
+                  onChange={(e) => setPollQuestion(e.target.value)}
+                  placeholder="Directive / Poll question (e.g. Next HIP 88323 build?)"
+                  className="bg-surface-panel border border-hairline px-2.5 py-1.5 text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-status-complete"
+                />
+                <input
+                  type="text"
+                  value={pollOptionsRaw}
+                  onChange={(e) => setPollOptionsRaw(e.target.value)}
+                  placeholder="Options separated by commas (2–5)"
+                  className="bg-surface-panel border border-hairline px-2.5 py-1.5 text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-status-complete"
+                />
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const q = pollQuestion.trim();
+                    const opts = pollOptionsRaw
+                      .split(",")
+                      .map((s) => s.trim())
+                      .filter(Boolean)
+                      .slice(0, 5);
+                    if (!q || opts.length < 2) return;
+                    setStagedAttachment({
+                      kind: "poll",
+                      question: q,
+                      options: opts,
+                    });
+                    setPollQuestion("");
+                    setPickerMode("none");
+                  }}
+                  className="px-3 py-1 border border-status-complete/60 bg-status-complete/15 hover:bg-status-complete/25 text-status-complete text-micro uppercase cursor-pointer"
+                >
+                  Attach Poll to Post
+                </button>
+              </div>
+            </div>
+          )}
+
+          {pickerMode !== "none" && pickerMode !== "poll" && (
+            <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto p-2 bg-surface-canvas border border-hairline font-mono-tabular text-micro">
               {pickerMode === "body" &&
                 physicalBodies.map((b) => (
                   <button
@@ -839,7 +1984,7 @@ export function CommsPage() {
                       });
                       setPickerMode("none");
                     }}
-                    className="px-2 py-0.5 border border-[#242936] bg-[#101218] text-[#E6E8EE] hover:border-[#3B9EFF] cursor-pointer"
+                    className="px-2 py-0.5 border border-hairline bg-surface-panel text-ink hover:border-accent cursor-pointer"
                   >
                     {b.name.replace(/^HIP 88323\s*/i, "")}
                   </button>
@@ -869,7 +2014,7 @@ export function CommsPage() {
                         });
                         setPickerMode("none");
                       }}
-                      className="px-2 py-0.5 border border-[#242936] bg-[#101218] text-[#F5C97B] hover:border-[#D99B38] cursor-pointer"
+                      className="px-2 py-0.5 border border-hairline bg-surface-panel text-status-active hover:border-status-active cursor-pointer"
                     >
                       {d.stationName} ({Math.round(d.progress * 100)}%)
                     </button>
@@ -894,7 +2039,7 @@ export function CommsPage() {
                         });
                         setPickerMode("none");
                       }}
-                      className="px-2 py-0.5 border border-[#242936] bg-[#101218] text-[#6CC6FF] hover:border-[#3B9EFF] cursor-pointer"
+                      className="px-2 py-0.5 border border-hairline bg-surface-panel text-accent-hi hover:border-accent cursor-pointer"
                     >
                       {c.callsign} {c.name ? `// ${c.name}` : ""}
                     </button>
@@ -924,15 +2069,15 @@ export function CommsPage() {
                     ? `Coordinate hauling for ${activeDepotThread.stationName}...`
                     : `Dispatch to #${activeChannel?.name ?? "colony-ops"}...`
               }
-              className="flex-1 bg-[#090A0D] border border-[#242936] px-3 py-2 text-xs font-mono-tabular text-[#E6E8EE] placeholder:text-[#5A6275] focus:outline-none focus:border-[#3B9EFF]"
+              className="flex-1 bg-surface-canvas border border-hairline px-3 py-2 text-xs font-mono-tabular text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-accent"
             />
             <button
               type="submit"
               disabled={sending || (!draft.trim() && !stagedAttachment)}
               className={`px-3.5 py-2 border text-xs font-mono-tabular uppercase inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-40 ${
                 isDmRoom
-                  ? "border-[#4FB39A]/60 bg-[#4FB39A]/15 text-[#4FB39A] hover:bg-[#4FB39A]/25"
-                  : "border-[#3B9EFF]/60 bg-[#3B9EFF]/15 text-[#6CC6FF] hover:bg-[#3B9EFF]/25"
+                  ? "border-status-complete/60 bg-status-complete/15 text-status-complete hover:bg-status-complete/25"
+                  : "border-accent/60 bg-accent/15 text-accent-hi hover:bg-accent/25"
               }`}
             >
               {isDmRoom ? (
@@ -945,6 +2090,62 @@ export function CommsPage() {
           </form>
         </div>
       </div>
+
+      {/* Custom Diegetic Voice Wing Microphone Authorization Modal (Replaces Native WebView2 Popup) */}
+      {micConsentOpen && (
+        <div
+          className="fixed inset-0 z-[95] bg-surface-canvas/80 backdrop-blur-xs flex items-center justify-center p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setMicConsentOpen(false);
+          }}
+        >
+          <div className="w-full max-w-md bg-surface-panel border border-line-strong shadow-[0_24px_64px_rgba(0,0,0,0.85)] font-mono-tabular">
+            <div className="px-4 py-3 border-b border-hairline bg-surface-elevated flex items-center justify-between">
+              <div className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.14em] text-ink">
+                <Mic className="w-4 h-4 text-status-complete" />
+                <span>YTEC Comms // Audio Uplink Authorization</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMicConsentOpen(false)}
+                className="text-ink-secondary hover:text-ink cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 space-y-3">
+              <p className="text-xs font-sans text-ink leading-relaxed">
+                Allow <strong className="text-ink">AI-Relic</strong> to access your microphone for the Squadron Voice Wing. Audio streams peer-to-peer over DTLS-SRTP encrypted WebRTC and is never recorded or stored on any server.
+              </p>
+              <div className="flex items-center justify-end gap-2 pt-1 text-caption">
+                <button
+                  type="button"
+                  onClick={() => setMicConsentOpen(false)}
+                  className="px-3 py-1.5 border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink uppercase cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      window.localStorage.setItem("airelic.voice.micConsent.v1", "1");
+                    } catch {
+                      // ignore
+                    }
+                    setMicConsentOpen(false);
+                    void joinNativeVoiceDirect();
+                  }}
+                  className="px-3.5 py-1.5 border border-status-complete/60 bg-status-complete/15 hover:bg-status-complete/25 text-status-complete uppercase inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Mic className="w-3.5 h-3.5" />
+                  <span>Authorize &amp; Join Voice</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

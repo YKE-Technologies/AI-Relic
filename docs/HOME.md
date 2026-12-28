@@ -17,18 +17,16 @@ Central Obsidian Map of Content for **AI-Relic** (`YKE Technologies — HIP 8832
 - **[BGS_AND_TRAILBLAZERS.md](BGS_AND_TRAILBLAZERS.md)** — BGS mechanics, influence thresholds, and Trailblazers colony interactions.
 - **[TRAILBLAZERS_MANUAL.md](TRAILBLAZERS_MANUAL.md)** — Construction point escalation (`3->3->5->7` / `6->6->12->18`), economy links, and facility catalog.
 - **[CONSTRUCTION_SLOTS.md](CONSTRUCTION_SLOTS.md)** — Verified orbital & planetary construction slot totals across HIP 88323.
+- **[HIP_88323_COLONY_PLAN.md](HIP_88323_COLONY_PLAN.md)** — Active Trailblazers v2 colony blueprint: Build #1 (Coriolis Refinery at A 2 a), 4-zone economy isolation, and T2/T3 escalation discipline.
 - **[YTEC_CLOUD_SETUP.md](YTEC_CLOUD_SETUP.md)** — Private Supabase + Discord OAuth setup guide for YTEC colleagues.
 
-## 3. Feature Specs & Brainstorm Inbox
-- **Active Plans (`docs/plans/`):**
-  - [08-social-encrypted-comms.md](plans/08-social-encrypted-comms.md)
-  - [09-4d-logistics-economy.md](plans/09-4d-logistics-economy.md)
-  - [10-live-ship-telemetry-tracking.md](plans/10-live-ship-telemetry-tracking.md)
-  - [12-planetary-terrain-capture.md](plans/12-planetary-terrain-capture.md)
-  - [13-social-e2ee-realtime-voip.md](plans/13-social-e2ee-realtime-voip.md)
-  - [14-mining-materials-rhino.md](plans/14-mining-materials-rhino.md)
-  - [15-squadron-bank-credits-and-ranks.md](plans/15-squadron-bank-credits-and-ranks.md)
-  - [TEMPLATE.md](plans/TEMPLATE.md) — Copy before starting any new major feature.
+## 3. Engineering Plans Vault & Brainstorm Inbox
+- **Plans & Obsidian Vault (TraceForge-Mirrored Single Source of Truth):**
+  - **[../PLANS.md](../PLANS.md)** — Root release history & roadmap pointer.
+  - **[../plans/README.md](../plans/README.md)** — Plans MOC (Backlog & Completed tables + token-discipline rules).
+  - **[../plans/ROADMAP.md](../plans/ROADMAP.md)** — Execution Plan-Map (Mermaid topology + stages + Inter-Stage Audit Routine).
+  - **[../plans/Plans.base](../plans/Plans.base)** — Obsidian Bases views (`Backlog`, `Completed`, `All Plans`, `AI Impact`).
+  - **[../plans/_templates/plan-template.md](../plans/_templates/plan-template.md)** — Standardized YAML frontmatter template for all new plans.
 - **Brainstorm & Issues Inbox (`docs/issues/`):**
   - [IDEAS.md](issues/IDEAS.md)
   - [ISSUES_PASS_1.md](issues/ISSUES_PASS_1.md)

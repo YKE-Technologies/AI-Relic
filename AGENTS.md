@@ -1,42 +1,53 @@
 ---
-description: Project Context
+description: Canonical Project Context, Guardrails, Commands & Workflow for AI-Relic
 ---
 
 # AI-Relic (YKE Technologies — HIP 88323 Colony Operations)
 
-Standalone Windows desktop application dedicated exclusively to developing and coordinating the **HIP 88323** (`SystemAddress: 560182888811`) Elite Dangerous Trailblazers colony for **YKE Technologies (YTEC)**, framed diegetically as an authenticated pre-ban AI Relic salvaged from the California Nebula and suspended inside a YTEC fusion containment core.
+Standalone Windows desktop application dedicated to developing and coordinating the **HIP 88323** (`SystemAddress: 560182888811`) Elite Dangerous Trailblazers colony for **YKE Technologies (YTEC)**, framed diegetically as an authenticated pre-ban AI Relic salvaged from the California Nebula and suspended inside a YTEC fusion containment core.
 
-## Read These First (Source of Truth)
+> **Single Source of Truth:** This file (`AGENTS.md`) is the canonical instruction file for all AI agents and IDE assistants (Antigravity, Continue, Cursor, and external tools). Tool-specific wrappers (such as `.continue/rules/continue.md`) defer here.
+
+## Read These First
 
 Every architectural, mathematical, and visual decision is self-contained inside these tracked files. Do not rely on prior chat memory.
 
-1. [docs/PLAN.md](docs/PLAN.md) — Frozen v1 architecture blueprint, schemas, IPC contracts, and original phase gates.
-2. [docs/ROADMAP.md](docs/ROADMAP.md) — Living phase status tracker, post-v1 chronological roadmap (Phases 6B–11), and feature planning workflow (`docs/plans/`).
+1. [PLANS.md](PLANS.md) & [plans/README.md](plans/README.md) — Active engineering plans & Obsidian vault (`plans/backlog/`, `plans/completed/`, `plans/review/`, `plans/research/`, `plans/ROADMAP.md`, `plans/_templates/plan-template.md`). Always check `plans/README.md` before opening individual plan files.
+2. [docs/PLAN.md](docs/PLAN.md) — Frozen v1 architecture blueprint, schemas, IPC contracts, and original phase gates.
 3. [docs/HIP_88323_SURVEY.md](docs/HIP_88323_SURVEY.md) — Exact astronomical bounds, unit conversions, barycentre parent reconstruction rules, scale ladder (`5 × 10^12 : 1`), and `f64` precision proof.
-4. [docs/LORE_IDENTITY.md](docs/LORE_IDENTITY.md) — Canonical ED AI Relic lore, monochrome containment chassis, blackbody thermal spectrum (`Crimson ↔ Fusion Blue`), and Suspended Fusion Core UI motif.
+4. [docs/HIP_88323_COLONY_PLAN.md](docs/HIP_88323_COLONY_PLAN.md) — Verified 4-era, 77-slot zero-cannibalization **Two-Light Accord** colony blueprint.
+5. [docs/LORE_IDENTITY.md](docs/LORE_IDENTITY.md) — Canonical ED AI Relic lore, monochrome containment chassis, blackbody thermal spectrum (`Crimson ↔ Fusion Blue`), and Suspended Fusion Core UI motif.
 
-## Locked Stack & Architecture
+## Locked Stack & Directory Map
 
-- **Desktop Runtime:** Tauri 2 (Rust backend + Windows WebView2 + React 19 + TypeScript + Vite + Tailwind CSS 4 + Three.js). Ships as a standalone taskbar-pinnable Windows `.exe`.
-- **Local Persistence:** Embedded SQLite (`rusqlite`) in `%APPDATA%/YTEC/AI-Relic/` for local journal cache, HIP 88323 baseline snapshot, personal sandbox drafts, and offline operation.
-- **Shared YTEC Backend:** Private Supabase project (Postgres + Row-Level Security + Discord OAuth + explicit YTEC member allowlist with `architect` and `hauler` roles). Serves Global HIP 88323 system data, live build plans, depot progress, and staged carrier inventories to authenticated colleagues immediately on login.
-- **Fleet Carrier Telemetry:** Frontier cAPI OAuth2 PKCE (`/fleetcarrier`, rate-limited with >=15 min cooldown or event trigger) for authoritative carrier manifests, with local `CargoTransfer` + `Market.json` + `CarrierLocation` journal fallback.
-- **Community Market Sourcing:** Strictly **one-way read-only** lookups (Spansh / Ardent) for nearby commodity supply.
+- **Desktop Runtime:** Tauri 2 (Rust backend + Windows WebView2 + React 19 + TypeScript + Vite + Tailwind CSS 4 + Three.js + Zustand). Ships as a standalone Windows `.exe` / installer.
+- **Local Persistence:** Embedded SQLite (`rusqlite`, WAL mode) in `%APPDATA%\YTEC\AI-Relic\relic.db` plus rotating diagnostics in `logs\app.log` and `logs\crash.log`.
+- **Shared YTEC Backend:** Private Supabase project (Postgres + RLS + Discord OAuth + YTEC allowlist). Optional **Local-Only Mode** disables all outbound cloud sync and presence.
+- **Directory Map:**
+  - `src/` — Frontend: `components/` (`bridge`, `carriers`, `commodities`, `construction`, `dev`, `galactic`, `map3d`, `mining`, `orrery2d`, `planetary`, `relic`, `settings`, `shell`, `social`, `status`), `lib/`, `store/appStore.ts`, `styles/tokens.css`, `App.tsx`, `main.tsx`.
+  - `src-tauri/` — Rust backend: `src/` (`ai_core`, `auth`, `crypto`, `db`, `journal`, `math`, `sourcing`, `sync`, `diagnostics.rs`, `commands.rs`, `lib.rs`, `main.rs`), `resources/lore_seed.sqlite`, `tauri.conf.json`, `Cargo.toml`.
+  - `supabase/` — `migrations/0001..0013` and `bootstrap_all.sql`.
+  - `plans/` — `backlog/`, `completed/`, `review/`, `research/`, `README.md`, `ROADMAP.md`, `_templates/`.
+  - `docs/` — Frozen blueprints, lore, and reference specs.
+  - `data/` — Static JSON datasets (commodities, baselines, orbital vectors, catalog).
+  - `relic-lab/` — Python training/eval tooling for the optional local Nadir model.
+  - `dist/` and `src-tauri/target/` — Build outputs; never edit.
 
 ## Non-Negotiable Guardrails
 
-1. **Single-System Focus:** Hard-scoped to **HIP 88323** (`560182888811`). Do not drift into a general-purpose multi-system Elite Dangerous tracker.
-2. **Zero Outbound Public Telemetry:** Never transmit YTEC build plans, carrier cargo, journals, or research notes to Raven Colonial, EDDN, EDSM, or Inara. (Optional per-user external sync is strictly deferred to Post-v1.)
-3. **`f64` Physics + Floating Origin Only:** All Keplerian 4D propagation, parent-chain transforms, and distance calculations run in `f64` SI units (`m`, `s`, `rad`). Never pass raw world meters directly to GPU `float32`; always apply either per-parent hierarchical compression or camera-relative Floating Origin subtraction (`pos_f64 - camera_f64`) before casting to `f32`.
-4. **Local AI Core Parked & Off by Default:** The bundled `llama.cpp` sidecar belongs strictly in **Phase 7**, ships **OFF by default**, downloads nothing until opted in, pins SHA-256 checksums for both binary and GGUF weights, binds `127.0.0.1` with a per-session random bearer token, and never receives shell/filesystem write tools or unconfirmed external write access.
-5. **Privacy & Hygiene:** Never commit personal ED journals, OAuth tokens, Supabase service keys, or machine-specific user paths (`C:\Users\...`) to tracked files. Store user tokens in Windows Credential Manager via Tauri keyring.
-6. **Chronological Phase Discipline:** Complete and verify each phase's acceptance gate in [docs/PLAN.md](docs/PLAN.md) before starting the next phase.
+1. **Squadron-Scoped Discipline (HIP 88323 Primary Home):** Keep **HIP 88323** (`560182888811`) pinned as YKE Technologies' Primary Home and default boot anchor. Outward expansion runs through the registered Squadron & dynamic intake architecture.
+2. **Zero Outbound Public Telemetry:** Never transmit YTEC build plans, carrier cargo, journals, or research notes to Raven Colonial, EDDN, EDSM, or Inara. Community market lookups (Spansh / Ardent) are strictly one-way read-only.
+3. **`f64` Physics + Floating Origin Only:** All Keplerian 4D propagation, parent-chain transforms, and distance calculations run in `f64` SI units (`m`, `s`, `rad`). Never pass raw world meters to GPU `float32`; always apply hierarchical compression or camera-relative Floating Origin subtraction (`pos_f64 - camera_f64`) before casting to `f32`. Never hallucinate stars — star fields must use real/in-game catalog data.
+4. **Local AI Core (Nadir) Off by Default & External:** Nadir (`llama-server.exe` + GGUF weights) stays outside the main installer, ships **OFF by default (Zero-AI Mode)**, downloads nothing until explicitly opted in into `%APPDATA%\YTEC\AI-Relic\relic_core\` with SHA-256 verification, binds `127.0.0.1` with a per-session bearer token, and keeps its 10-tool read-only charter untouched (no shell/filesystem write tools).
+5. **Privacy & Hygiene:** Never commit personal ED journals, OAuth tokens, Supabase service keys, `control-bridge.json`, or machine-specific user paths to tracked files. Store secrets in Windows Credential Manager via Tauri keyring.
+6. **Plan → Implement → Review Loop:** Create new specs in `plans/backlog/` with a concise, standalone copy-pastable **Antigravity Prompt** at the very top (right after YAML frontmatter) and a detailed follow-up prompt at the bottom. After implementation, review changes into `plans/review/<NN>-review.md`; promote a plan to `plans/completed/` and update `plans/README.md` only once code and tests pass. Keep directory structure shallow — do not churn folders just for tidiness.
 
+## Commands & Workflow (Windows PowerShell 5.1)
 
-## Commands & Environment
-
-- Windows + PowerShell. No bash syntax.
-- Dev: `npm run dev` | Build: `npm run build` | Test: `npm run test` | App: `npm run tauri dev`
-- Rust: `cargo check --manifest-path src-tauri\Cargo.toml`
-- Directory map: see `.continue/project_map.md`.
-- Never edit `dist/` or `src-tauri/target/`.
+- **Shell:** PowerShell 5.1 on Windows. Never emit bash syntax (`&&`, `export`, `rm -rf`, heredocs); chain commands with `;`. Use `npm.cmd` / `npx.cmd` so PowerShell execution policy does not block `.ps1` shims.
+- **16 GB RAM & Elite Dangerous Rule:** Pass `--jobs 4` to `cargo` commands, and **do not run `cargo` or `npm` builds/tests while `EliteDangerous64.exe` is running**.
+- **Commands (from repo root):**
+  - Dev: `npm.cmd run dev` | App: `npm.cmd run tauri dev`
+  - Frontend typecheck / tests / build: `npx.cmd tsc --noEmit` | `npx.cmd vitest run` | `npm.cmd run build`
+  - Rust check / tests: `cargo check --manifest-path src-tauri\Cargo.toml --all-targets --jobs 4` | `cargo test --manifest-path src-tauri\Cargo.toml --jobs 4`
+- **Discipline:** Read files before editing; never invent paths, symbols, or APIs; make small targeted edits; report real command output and never claim a build or test passed without running it.

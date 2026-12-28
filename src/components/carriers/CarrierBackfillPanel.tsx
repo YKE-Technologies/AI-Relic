@@ -123,25 +123,25 @@ export function CarrierBackfillPanel({
       : 0;
 
   return (
-    <section className="relic-panel">
+    <section className="relic-panel relic-hud-frame">
       <button
         type="button"
         onClick={() => sec.toggle("panel")}
-        className="w-full px-4 py-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#262D3D] hover:bg-[#181D28]/60 transition-colors cursor-pointer"
+        className="w-full px-4 py-3 flex flex-wrap items-center justify-between gap-2 border-b border-hairline hover:bg-surface-elevated/60 transition-colors cursor-pointer"
       >
-        <div className="flex items-center gap-2 text-xs font-display font-semibold tracking-wide text-[#EEF1F7]">
+        <div className="flex items-center gap-2 text-xs font-display font-semibold tracking-wide text-ink">
           {collapsed ? (
-            <ChevronRight className="w-3.5 h-3.5 text-[#9AA3B8]" />
+            <ChevronRight className="w-3.5 h-3.5 text-ink-secondary" />
           ) : (
-            <ChevronDown className="w-3.5 h-3.5 text-[#9AA3B8]" />
+            <ChevronDown className="w-3.5 h-3.5 text-ink-secondary" />
           )}
-          <Boxes className="w-4 h-4 text-[#4FB39A]" />
+          <Boxes className="w-4 h-4 text-status-complete" />
           <span>Carrier Category Roles &amp; Trailblazers Backfill Reserve</span>
         </div>
-        <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono-tabular text-[#9AA3B8]">
+        <div className="flex flex-wrap items-center gap-3 text-caption font-mono-tabular text-ink-secondary">
           <span>
             Reserve:{" "}
-            <strong className="text-[#4FB39A]">{overallFillPct}%</strong> (
+            <strong className="text-status-complete">{overallFillPct}%</strong> (
             {summary.totalSystemStaged.toLocaleString()} /{" "}
             {summary.totalSystemPar.toLocaleString()} t)
           </span>
@@ -150,15 +150,15 @@ export function CarrierBackfillPanel({
             <strong
               className={
                 summary.totalSystemBackfill > 0
-                  ? "text-[#F5C97B]"
-                  : "text-[#4FB39A]"
+                  ? "text-status-active"
+                  : "text-status-complete"
               }
             >
               {summary.totalSystemBackfill.toLocaleString()} t
             </strong>
           </span>
           {summary.immediateDepotPullTons > 0 && (
-            <span className="px-1.5 py-0.5 text-[10px] border border-[#3B9EFF]/45 bg-[#3B9EFF]/12 text-[#6CC6FF]">
+            <span className="px-1.5 py-0.5 text-micro border border-accent/45 bg-accent/12 text-accent-hi">
               <RotateCw className="w-2.5 h-2.5 inline mr-1" />
               PULL READY: {summary.immediateDepotPullTons.toLocaleString()} t
             </span>
@@ -170,22 +170,22 @@ export function CarrierBackfillPanel({
         <div className="p-4 space-y-4">
           {/* Reserve Scale Presets & Unassigned Categories */}
           <div className="relic-inset px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
-            <div className="text-xs text-[#9AA3B8]">
+            <div className="text-xs text-ink-secondary">
               Assign each carrier to Trailblazers commodity categories to keep a
               standing backfill warehouse in HIP 88323 even between builds.
             </div>
-            <div className="flex flex-wrap items-center gap-1.5 font-mono-tabular text-[10px]">
+            <div className="flex flex-wrap items-center gap-1.5 font-mono-tabular text-micro">
               <button
                 type="button"
                 onClick={() => setParTargets(buildDefaultParTargets(25_000))}
-                className="px-2.5 py-1 border border-[#3B9EFF]/45 bg-[#3B9EFF]/10 text-[#6CC6FF] hover:bg-[#3B9EFF]/20 cursor-pointer"
+                className="px-2.5 py-1 border border-accent/45 bg-accent/10 text-accent-hi hover:bg-accent/20 cursor-pointer"
               >
                 25k Standard Preset
               </button>
               <button
                 type="button"
                 onClick={() => setParTargets(buildDefaultParTargets(60_000))}
-                className="px-2.5 py-1 border border-[#4FB39A]/45 bg-[#4FB39A]/10 text-[#4FB39A] hover:bg-[#4FB39A]/20 cursor-pointer"
+                className="px-2.5 py-1 border border-status-complete/45 bg-status-complete/10 text-status-complete hover:bg-status-complete/20 cursor-pointer"
               >
                 60k Squadron Preset
               </button>
@@ -193,14 +193,14 @@ export function CarrierBackfillPanel({
           </div>
 
           {summary.unassignedCategories.length > 0 && carriers.length > 0 && (
-            <div className="text-[11px] font-mono-tabular text-[#9AA3B8] flex flex-wrap items-center gap-1.5">
-              <span className="text-[#656E85] uppercase text-[10px] mr-0.5">
+            <div className="text-caption font-mono-tabular text-ink-secondary flex flex-wrap items-center gap-1.5">
+              <span className="text-ink-tertiary uppercase text-micro mr-0.5">
                 Unassigned Categories:
               </span>
               {summary.unassignedCategories.map((cat) => (
                 <span
                   key={cat}
-                  className="px-1.5 py-0.5 text-[10px] border border-[#242936] bg-[#0B0D12] text-[#9AA3B8]"
+                  className="px-1.5 py-0.5 text-micro border border-hairline bg-surface-inset text-ink-secondary"
                 >
                   {cat}
                 </span>
@@ -209,7 +209,7 @@ export function CarrierBackfillPanel({
           )}
 
           {carriers.length === 0 ? (
-            <div className="relic-inset p-4 text-xs text-[#9AA3B8]">
+            <div className="relic-inset p-4 text-xs text-ink-secondary">
               No Fleet Carriers detected yet. Link Frontier cAPI or dock at a
               YTEC carrier to assign commodity category roles and track standing
               backfill reserves.
@@ -227,14 +227,14 @@ export function CarrierBackfillPanel({
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2.5 flex-wrap">
-                        <span className="text-sm font-display font-semibold text-[#EEF1F7]">
+                        <span className="text-sm font-display font-semibold text-ink">
                           {rep.name}
                         </span>
-                        <span className="text-[11px] font-mono-tabular text-[#6CC6FF]">
+                        <span className="text-caption font-mono-tabular text-accent-hi">
                           [{rep.callsign}]
                         </span>
                         {rep.overCapacityTons > 0 && (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9.5px] font-mono-tabular border border-[#D93848]/50 bg-[#D93848]/15 text-[#F04E5E]">
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-micro font-mono-tabular border border-status-critical/50 bg-status-critical/15 text-status-warning">
                             <AlertTriangle className="w-3 h-3" />
                             <span>
                               +{rep.overCapacityTons.toLocaleString()} t over{" "}
@@ -243,24 +243,24 @@ export function CarrierBackfillPanel({
                           </span>
                         )}
                         {rep.offRoleTons > 0 && (
-                          <span className="text-[10px] font-mono-tabular text-[#F5C97B]">
+                          <span className="text-micro font-mono-tabular text-status-active">
                             · {rep.offRoleTons.toLocaleString()} t off-role cargo
                           </span>
                         )}
                       </div>
 
-                      <div className="flex items-center gap-2.5 font-mono-tabular text-[11px]">
-                        <span className="text-[#9AA3B8]">
+                      <div className="flex items-center gap-2.5 font-mono-tabular text-caption">
+                        <span className="text-ink-secondary">
                           {rep.totalStagedRoleTons.toLocaleString()} /{" "}
                           {rep.totalParTons.toLocaleString()} t
                         </span>
-                        <div className="w-24 h-1.5 bg-[#161922] border border-[#262D3D] overflow-hidden">
+                        <div className="w-24 h-1.5 bg-surface-elevated border border-hairline overflow-hidden">
                           <div
-                            className="h-full bg-[#4FB39A]"
+                            className="h-full bg-status-complete"
                             style={{ width: `${rep.fillPct}%` }}
                           />
                         </div>
-                        <span className="text-[#4FB39A] font-semibold w-9 text-right">
+                        <span className="text-status-complete font-semibold w-9 text-right">
                           {rep.fillPct}%
                         </span>
                       </div>
@@ -268,8 +268,8 @@ export function CarrierBackfillPanel({
 
                     {/* Quick Economy Presets + Individual Category Toggle Pills */}
                     <div className="space-y-2">
-                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono-tabular">
-                        <span className="text-[#656E85] uppercase mr-1">
+                      <div className="flex flex-wrap items-center gap-1.5 text-micro font-mono-tabular">
+                        <span className="text-ink-tertiary uppercase mr-1">
                           Presets:
                         </span>
                         {CARRIER_ECONOMY_PRESETS.map((preset) => (
@@ -282,14 +282,14 @@ export function CarrierBackfillPanel({
                                 preset.categories
                               )
                             }
-                            className="px-2 py-0.5 border border-[#262D3D] bg-[#11141C] text-[#9AA3B8] hover:border-[#3B9EFF] hover:text-[#6CC6FF] cursor-pointer"
+                            className="px-2 py-0.5 border border-hairline bg-surface-panel text-ink-secondary hover:border-accent hover:text-accent-hi cursor-pointer"
                           >
                             {preset.label}
                           </button>
                         ))}
                       </div>
 
-                      <div className="flex flex-wrap gap-1.5 font-mono-tabular text-[10px]">
+                      <div className="flex flex-wrap gap-1.5 font-mono-tabular text-micro">
                         {TRAILBLAZER_CATEGORIES.map((cat) => {
                           const active = rep.assignedCategories.includes(cat);
                           const dot = getCategoryAccent(cat);
@@ -305,8 +305,8 @@ export function CarrierBackfillPanel({
                               }
                               className={`px-2 py-1 border inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                                 active
-                                  ? "border-[#4FB39A]/60 bg-[#4FB39A]/15 text-[#EEF1F7]"
-                                  : "border-[#262D3D] bg-[#11141C] text-[#656E85] hover:text-[#9AA3B8]"
+                                  ? "border-status-complete/60 bg-status-complete/15 text-ink"
+                                  : "border-hairline bg-surface-panel text-ink-tertiary hover:text-ink-secondary"
                               }`}
                             >
                               <span
@@ -322,7 +322,7 @@ export function CarrierBackfillPanel({
 
                     {/* Assigned Commodity Par & Backfill Table */}
                     {rep.rows.length > 0 && (
-                      <div className="border-t border-[#262D3D] pt-2">
+                      <div className="border-t border-hairline pt-2">
                         <button
                           type="button"
                           onClick={() =>
@@ -330,7 +330,7 @@ export function CarrierBackfillPanel({
                               String(rep.carrierMarketId)
                             )
                           }
-                          className="w-full flex items-center justify-between text-[10px] font-mono-tabular uppercase tracking-wider text-[#9AA3B8] hover:text-[#EEF1F7] cursor-pointer pb-1.5"
+                          className="w-full flex items-center justify-between text-micro font-mono-tabular uppercase tracking-wider text-ink-secondary hover:text-ink cursor-pointer pb-1.5"
                         >
                           <span className="inline-flex items-center gap-1">
                             {tableMin ? (
@@ -349,8 +349,8 @@ export function CarrierBackfillPanel({
 
                         {!tableMin && (
                           <div className="overflow-x-auto max-h-64 overflow-y-auto">
-                            <table className="w-full text-left border-collapse font-mono-tabular text-[11px]">
-                              <thead className="text-[9.5px] text-[#9AA3B8] uppercase border-b border-[#262D3D] sticky top-0 bg-[#0B0D12]">
+                            <table className="w-full text-left border-collapse font-mono-tabular text-caption">
+                              <thead className="text-micro text-ink-secondary uppercase border-b border-hairline sticky top-0 bg-surface-inset">
                                 <tr>
                                   <th className="py-1 pr-2">Commodity</th>
                                   <th className="py-1 px-2 w-24 text-right">
@@ -367,15 +367,15 @@ export function CarrierBackfillPanel({
                                   </th>
                                 </tr>
                               </thead>
-                              <tbody className="divide-y divide-[#262D3D]/50">
+                              <tbody className="divide-y divide-hairline/50">
                                 {rep.rows.map((row) => (
                                   <tr
                                     key={row.symbol}
-                                    className="hover:bg-[#181D28]/50"
+                                    className="hover:bg-surface-elevated/50"
                                   >
-                                    <td className="py-1 pr-2 text-[#EEF1F7]">
+                                    <td className="py-1 pr-2 text-ink">
                                       <span>{row.name}</span>
-                                      <span className="ml-1.5 text-[9px] text-[#656E85]">
+                                      <span className="ml-1.5 text-micro text-ink-tertiary">
                                         {row.category}
                                       </span>
                                     </td>
@@ -389,24 +389,24 @@ export function CarrierBackfillPanel({
                                         onChange={(e) =>
                                           updatePar(row.symbol, e.target.value)
                                         }
-                                        className="w-20 px-1.5 py-0.5 bg-[#11141C] border border-[#262D3D] text-[#EEF1F7] text-right"
+                                        className="w-20 px-1.5 py-0.5 bg-surface-panel border border-hairline text-ink text-right"
                                       />
                                     </td>
-                                    <td className="py-1 px-2 text-right text-[#6CC6FF]">
+                                    <td className="py-1 px-2 text-right text-accent-hi">
                                       {row.stagedOnCarrier.toLocaleString()} t
                                     </td>
                                     <td
                                       className={`py-1 px-2 text-right font-semibold ${
                                         row.backfillNeeded === 0
-                                          ? "text-[#4FB39A]"
-                                          : "text-[#F5C97B]"
+                                          ? "text-status-complete"
+                                          : "text-status-active"
                                       }`}
                                     >
                                       {row.backfillNeeded === 0
                                         ? "FULL"
                                         : `+${row.backfillNeeded.toLocaleString()} t`}
                                     </td>
-                                    <td className="py-1 pl-2 text-right text-[#4FB39A]">
+                                    <td className="py-1 pl-2 text-right text-status-complete">
                                       {row.immediatePullTons > 0
                                         ? `${row.immediatePullTons.toLocaleString()} t`
                                         : "--"}

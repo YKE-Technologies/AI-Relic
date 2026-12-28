@@ -1,5 +1,4 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
 import {
   Bell,
   Camera,
@@ -28,6 +27,7 @@ import {
   toggleLayoutXray,
 } from "../../lib/dev/layoutXray";
 import { getAppContextSnapshot } from "../../lib/telemetry/appContext";
+import { subscribeCaptureHide } from "../../lib/bridge/controlBridge";
 import { useAppStore } from "../../store/appStore";
 import { useToastStore } from "../../store/toastStore";
 
@@ -43,10 +43,49 @@ const LayoutXrayOverlay = lazy(() =>
   }))
 );
 
-function extractStemFromPath(path: string | null): string | null {
+export function extractStemFromPath(path: string | null): string | null {
   if (!path) return null;
   const base = path.split(/[\\/]/).pop() ?? "";
   return base.toLowerCase().endsWith(".png") ? base.slice(0, -4) : null;
+}
+
+export async function runDevUiSnapshotCapture(opts: {
+  inTauri: boolean;
+  activeView: string;
+  xrayOn: boolean;
+  openAnnotatorAfter?: boolean;
+  delayMs?: number;
+}): Promise<{ saved: string | null; stem: string | null; error: string | null }> {
+  if (!opts.inTauri) {
+    return { saved: null, stem: null, error: null };
+  }
+  const delay = opts.delayMs ?? 90;
+  if (delay > 0) {
+    await new Promise((r) => setTimeout(r, delay));
+  }
+  try {
+    const ctx = {
+      ...getAppContextSnapshot(),
+      ...(opts.xrayOn ? { layoutXray: measureVisibleLayoutBoxes() } : {}),
+    };
+    const saved = await captureUiReviewSnapshot(opts.activeView, JSON.stringify(ctx));
+    const stem = extractStemFromPath(saved);
+    if (saved && !opts.openAnnotatorAfter) {
+      useToastStore.getState().pushSimpleToast({
+        title: "UI Snapshot Saved",
+        detail: `Captured ${opts.activeView} + telemetry sidecar to ui-captures/.`,
+        severity: "success",
+        durationMs: 3000,
+      });
+    }
+    return { saved, stem, error: null };
+  } catch (err) {
+    return {
+      saved: null,
+      stem: null,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
 }
 
 export function DevFloatingWidget() {
@@ -86,80 +125,37 @@ export function DevFloatingWidget() {
     return subscribeLayoutXray(() => setXrayOn(isLayoutXrayEnabled()));
   }, []);
 
-  // Dev MCP Server remote navigation & visual capture hooks (dev-only)
+  // Plan 53 M53.2: hide transient dev floating overlays while the shared ControlBridgeListener captures
   useEffect(() => {
-    if (!import.meta.env.DEV || !inTauri) return;
-    let unNav: (() => void) | null = null;
-    let unCap: (() => void) | null = null;
-    void listen<{ view: string }>("dev-mcp-navigate", (ev) => {
-      const target = ev.payload?.view?.trim();
-      if (!target) return;
-      const store = useAppStore.getState();
-      if (target === "settings") {
-        store.setSettingsOpen(true);
-      } else {
-        store.setSettingsOpen(false);
-        store.setActiveView(target as import("../../lib/types").NavSection);
+    return subscribeCaptureHide((hidden) => {
+      if (hidden) {
+        setExpanded(false);
+        setNoteOpen(false);
       }
-    }).then((fn) => {
-      unNav = fn;
+      setCapturingHide(hidden);
     });
-    void listen<{ includeXray?: boolean }>("dev-mcp-capture", async () => {
-      const store = useAppStore.getState();
-      setExpanded(false);
-      setNoteOpen(false);
-      setCapturingHide(true);
-      await new Promise((r) => window.setTimeout(r, 120));
-      try {
-        const ctx = {
-          ...getAppContextSnapshot(),
-          layoutXray: measureVisibleLayoutBoxes(),
-        };
-        await captureUiReviewSnapshot(store.activeView, JSON.stringify(ctx));
-      } catch {
-        // ignore
-      } finally {
-        setCapturingHide(false);
-      }
-    }).then((fn) => {
-      unCap = fn;
-    });
-    return () => {
-      if (unNav) unNav();
-      if (unCap) unCap();
-    };
-  }, [inTauri]);
+  }, []);
 
   const handleUiSnapshot = async (openAnnotatorAfter = false): Promise<string | null> => {
     if (!inTauri || snapBusy) return null;
     setSnapBusy(true);
     setExpanded(false);
     setCapturingHide(true);
-    await new Promise((r) => window.setTimeout(r, 90));
     try {
-      const ctx = {
-        ...getAppContextSnapshot(),
-        ...(xrayOn ? { layoutXray: measureVisibleLayoutBoxes() } : {}),
-      };
-      const saved = await captureUiReviewSnapshot(activeView, JSON.stringify(ctx));
-      const stem = extractStemFromPath(saved);
+      const res = await runDevUiSnapshotCapture({
+        inTauri,
+        activeView,
+        xrayOn,
+        openAnnotatorAfter,
+      });
+      if (res.error) return null;
       setSnapSaved(true);
-      if (saved && !openAnnotatorAfter) {
-        useToastStore.getState().pushSimpleToast({
-          title: "UI Snapshot Saved",
-          detail: `Captured ${activeView} + telemetry sidecar to ui-captures/.`,
-          severity: "success",
-          durationMs: 3000,
-        });
-      }
-      if (openAnnotatorAfter && stem) {
-        setAnnotatorStem(stem);
+      if (openAnnotatorAfter && res.stem) {
+        setAnnotatorStem(res.stem);
         setAnnotatorOpen(true);
       }
       window.setTimeout(() => setSnapSaved(false), 1600);
-      return stem;
-    } catch {
-      return null;
+      return res.stem;
     } finally {
       setCapturingHide(false);
       setSnapBusy(false);
@@ -255,16 +251,16 @@ export function DevFloatingWidget() {
           className="fixed z-[72] select-none font-mono-tabular"
         >
           {noteOpen && (
-            <div className="mb-1.5 w-80 bg-[#101218]/98 border border-[#F5C97B]/60 shadow-2xl p-3 space-y-2 text-[11px]">
-              <div className="flex items-center justify-between gap-2 text-[10px] uppercase tracking-[0.14em]">
-                <span className="text-[#F5C97B] inline-flex items-center gap-1.5">
+            <div className="mb-1.5 w-80 bg-surface-panel/98 border border-status-active/60 shadow-2xl p-3 space-y-2 text-caption">
+              <div className="flex items-center justify-between gap-2 text-micro uppercase tracking-[0.14em]">
+                <span className="text-status-active inline-flex items-center gap-1.5">
                   <StickyNote className="w-3.5 h-3.5" />
                   <span>Note · {activeView}</span>
                 </span>
                 <button
                   type="button"
                   onClick={() => setNoteOpen(false)}
-                  className="text-[#8B93A7] hover:text-[#EDF2FA] cursor-pointer"
+                  className="text-ink-secondary hover:text-ink cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -283,16 +279,16 @@ export function DevFloatingWidget() {
                   }
                 }}
                 placeholder={`Quick note for "${activeView}"... (Ctrl+Enter to save)`}
-                className="w-full resize-none bg-[#090A0D] border border-[#242936] px-2.5 py-2 text-[11px] text-[#E6E8EE] placeholder:text-[#5A6275] focus:outline-none focus:border-[#F5C97B]"
+                className="w-full resize-none bg-surface-canvas border border-hairline px-2.5 py-2 text-caption text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-status-active"
               />
-              <div className="flex items-center justify-between gap-2 text-[10px]">
+              <div className="flex items-center justify-between gap-2 text-micro">
                 <button
                   type="button"
                   onClick={() => {
                     setNotesPreviewOpen((v) => !v);
                     void readDevNotes().then(setSavedNotesText).catch(() => {});
                   }}
-                  className="text-[#8B93A7] hover:text-[#6CC6FF] uppercase cursor-pointer"
+                  className="text-ink-secondary hover:text-accent-hi uppercase cursor-pointer"
                 >
                   {notesPreviewOpen ? "Hide Log" : "View Log"}
                 </button>
@@ -304,7 +300,7 @@ export function DevFloatingWidget() {
                         void clearDevNotes().then(() => setSavedNotesText(""));
                       }}
                       title="Clear ui-captures/DEV_NOTES.md"
-                      className="px-2 py-1 border border-[#D93848]/40 text-[#F04E5E] hover:bg-[#D93848]/15 uppercase inline-flex items-center gap-1 cursor-pointer"
+                      className="px-2 py-1 border border-status-critical/40 text-status-warning hover:bg-status-critical/15 uppercase inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Trash2 className="w-3 h-3" />
                       <span>Clear</span>
@@ -314,14 +310,14 @@ export function DevFloatingWidget() {
                     type="button"
                     disabled={noteSaving || !noteDraft.trim()}
                     onClick={() => void handleSaveNote()}
-                    className="px-2.5 py-1 border border-[#F5C97B]/60 bg-[#F5C97B]/15 text-[#F5C97B] hover:bg-[#F5C97B]/25 uppercase cursor-pointer disabled:opacity-40"
+                    className="px-2.5 py-1 border border-status-active/60 bg-status-active/15 text-status-active hover:bg-status-active/25 uppercase cursor-pointer disabled:opacity-40"
                   >
                     {noteSaving ? "Saving..." : "Save Note"}
                   </button>
                 </div>
               </div>
               {notesPreviewOpen && (
-                <pre className="max-h-40 overflow-y-auto p-2 bg-[#090A0D] border border-[#242936] text-[10px] text-[#9AA3B5] whitespace-pre-wrap leading-relaxed">
+                <pre className="max-h-40 overflow-y-auto p-2 bg-surface-canvas border border-hairline text-micro text-ink-secondary whitespace-pre-wrap leading-relaxed">
                   {savedNotesText.trim() || "No dev notes logged yet."}
                 </pre>
               )}
@@ -329,13 +325,13 @@ export function DevFloatingWidget() {
           )}
 
           {expanded && (
-            <div className="mb-1.5 w-56 bg-[#101218] border border-[#242936] shadow-2xl py-1 text-[11px]">
-              <div className="px-2.5 py-1 flex items-center justify-between text-[9px] uppercase tracking-[0.14em] text-[#F5C97B] border-b border-[#242936]/80">
+            <div className="mb-1.5 w-56 bg-surface-panel border border-hairline shadow-2xl py-1 text-caption">
+              <div className="px-2.5 py-1 flex items-center justify-between text-micro uppercase tracking-[0.14em] text-status-active border-b border-hairline/80">
                 <span>Dev Tools (Stripped in Build)</span>
                 <button
                   type="button"
                   onClick={() => setExpanded(false)}
-                  className="text-[#8B93A7] hover:text-[#EDF2FA] cursor-pointer"
+                  className="text-ink-secondary hover:text-ink cursor-pointer"
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -346,18 +342,18 @@ export function DevFloatingWidget() {
                     type="button"
                     disabled={snapBusy}
                     onClick={() => void handleUiSnapshot(false)}
-                    className="w-full px-2.5 py-1.5 text-left text-[#E6E8EE] hover:bg-[#161922] hover:text-[#6CC6FF] flex items-center gap-2 cursor-pointer"
+                    className="w-full px-2.5 py-1.5 text-left text-ink hover:bg-surface-hover hover:text-accent-hi flex items-center gap-2 cursor-pointer"
                   >
-                    <Camera className="w-3.5 h-3.5 text-[#8B93A7]" />
+                    <Camera className="w-3.5 h-3.5 text-ink-secondary" />
                     <span>Capture View (Ctrl+Shift+S)</span>
                   </button>
                   <button
                     type="button"
                     disabled={snapBusy}
                     onClick={() => void handleUiSnapshot(true)}
-                    className="w-full px-2.5 py-1.5 text-left text-[#E6E8EE] hover:bg-[#161922] hover:text-[#6CC6FF] flex items-center gap-2 cursor-pointer"
+                    className="w-full px-2.5 py-1.5 text-left text-ink hover:bg-surface-hover hover:text-accent-hi flex items-center gap-2 cursor-pointer"
                   >
-                    <Pencil className="w-3.5 h-3.5 text-[#F5C97B]" />
+                    <Pencil className="w-3.5 h-3.5 text-status-active" />
                     <span>Capture &amp; Annotate Now</span>
                   </button>
                   <button
@@ -367,28 +363,28 @@ export function DevFloatingWidget() {
                       setAnnotatorStem(null);
                       setAnnotatorOpen(true);
                     }}
-                    className="w-full px-2.5 py-1.5 text-left text-[#E6E8EE] hover:bg-[#161922] hover:text-[#6CC6FF] flex items-center gap-2 cursor-pointer"
+                    className="w-full px-2.5 py-1.5 text-left text-ink hover:bg-surface-hover hover:text-accent-hi flex items-center gap-2 cursor-pointer"
                   >
-                    <Images className="w-3.5 h-3.5 text-[#4FB39A]" />
+                    <Images className="w-3.5 h-3.5 text-status-complete" />
                     <span>Open Capture Gallery</span>
                   </button>
-                  <div className="my-1 border-t border-[#242936]/80" />
+                  <div className="my-1 border-t border-hairline/80" />
                 </>
               )}
               <button
                 type="button"
                 onClick={() => toggleLayoutXray()}
-                className="w-full px-2.5 py-1.5 text-left text-[#E6E8EE] hover:bg-[#161922] hover:text-[#F5C97B] flex items-center justify-between gap-2 cursor-pointer"
+                className="w-full px-2.5 py-1.5 text-left text-ink hover:bg-surface-hover hover:text-status-active flex items-center justify-between gap-2 cursor-pointer"
               >
                 <span className="inline-flex items-center gap-2">
-                  <LayoutGrid className="w-3.5 h-3.5 text-[#F5C97B]" />
+                  <LayoutGrid className="w-3.5 h-3.5 text-status-active" />
                   <span>Layout X-Ray (Ctrl+Shift+X)</span>
                 </span>
                 <span
-                  className={`px-1 text-[9px] uppercase border ${
+                  className={`px-1 text-micro uppercase border ${
                     xrayOn
-                      ? "border-[#F5C97B]/70 bg-[#F5C97B]/15 text-[#F5C97B]"
-                      : "border-[#242936] text-[#5A6275]"
+                      ? "border-status-active/70 bg-status-active/15 text-status-active"
+                      : "border-hairline text-ink-tertiary"
                   }`}
                 >
                   {xrayOn ? "ON" : "OFF"}
@@ -404,41 +400,41 @@ export function DevFloatingWidget() {
                     durationMs: 3000,
                   });
                 }}
-                className="w-full px-2.5 py-1.5 text-left text-[#E6E8EE] hover:bg-[#161922] hover:text-[#6CC6FF] flex items-center gap-2 cursor-pointer"
+                className="w-full px-2.5 py-1.5 text-left text-ink hover:bg-surface-hover hover:text-accent-hi flex items-center gap-2 cursor-pointer"
               >
-                <Bell className="w-3.5 h-3.5 text-[#8B93A7]" />
+                <Bell className="w-3.5 h-3.5 text-ink-secondary" />
                 <span>Fire Test Toast</span>
               </button>
               <button
                 type="button"
                 onClick={() => window.location.reload()}
-                className="w-full px-2.5 py-1.5 text-left text-[#E6E8EE] hover:bg-[#161922] hover:text-[#6CC6FF] flex items-center gap-2 cursor-pointer"
+                className="w-full px-2.5 py-1.5 text-left text-ink hover:bg-surface-hover hover:text-accent-hi flex items-center gap-2 cursor-pointer"
               >
-                <RotateCw className="w-3.5 h-3.5 text-[#8B93A7]" />
+                <RotateCw className="w-3.5 h-3.5 text-ink-secondary" />
                 <span>Reload Dev View</span>
               </button>
             </div>
           )}
 
           {/* Compact Draggable Pill */}
-          <div className="inline-flex items-center bg-[#101218]/95 border border-[#F5C97B]/50 shadow-lg text-[10px]">
+          <div className="inline-flex items-center bg-surface-panel/95 border border-status-active/50 shadow-lg text-micro">
             <div
               onPointerDown={onDragStart}
               onPointerMove={onDragMove}
               onPointerUp={onDragEnd}
               title="Drag Dev Widget"
-              className="px-1 py-1.5 text-[#8B93A7] hover:text-[#EDF2FA] cursor-grab active:cursor-grabbing"
+              className="px-1 py-1.5 text-ink-secondary hover:text-ink cursor-grab active:cursor-grabbing"
             >
               <GripVertical className="w-3 h-3" />
             </div>
             <button
               type="button"
               onClick={() => setExpanded((v) => !v)}
-              className="pr-2 py-1.5 inline-flex items-center gap-1.5 text-[#F5C97B] hover:text-[#EDF2FA] uppercase tracking-wider cursor-pointer"
+              className="pr-2 py-1.5 inline-flex items-center gap-1.5 text-status-active hover:text-ink uppercase tracking-wider cursor-pointer"
             >
               <Wrench className="w-3 h-3" />
               <span>DEV</span>
-              {xrayOn && <span className="w-1.5 h-1.5 rounded-full bg-[#F5C97B]" />}
+              {xrayOn && <span className="w-1.5 h-1.5 rounded-full bg-status-active" />}
             </button>
             {inTauri && (
               <>
@@ -446,10 +442,10 @@ export function DevFloatingWidget() {
                   type="button"
                   onClick={openNoteComposer}
                   title="Quick Page Note (Ctrl+Shift+N)"
-                  className={`px-2 py-1.5 border-l border-[#242936] cursor-pointer ${
+                  className={`px-2 py-1.5 border-l border-hairline cursor-pointer ${
                     noteOpen
-                      ? "text-[#F5C97B] bg-[#F5C97B]/15"
-                      : "text-[#8B93A7] hover:text-[#F5C97B]"
+                      ? "text-status-active bg-status-active/15"
+                      : "text-ink-secondary hover:text-status-active"
                   }`}
                 >
                   <StickyNote className="w-3 h-3" />
@@ -459,10 +455,10 @@ export function DevFloatingWidget() {
                   disabled={snapBusy}
                   onClick={() => void handleUiSnapshot(false)}
                   title="Quick Capture (Ctrl+Shift+S)"
-                  className={`px-2 py-1.5 border-l border-[#242936] cursor-pointer ${
+                  className={`px-2 py-1.5 border-l border-hairline cursor-pointer ${
                     snapSaved
-                      ? "text-[#4FB39A]"
-                      : "text-[#8B93A7] hover:text-[#6CC6FF]"
+                      ? "text-status-complete"
+                      : "text-ink-secondary hover:text-accent-hi"
                   }`}
                 >
                   {snapSaved ? (

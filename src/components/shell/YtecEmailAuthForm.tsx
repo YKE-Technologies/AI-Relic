@@ -8,14 +8,19 @@ import {
 
 type AuthMode = "signin" | "signup" | "reset";
 
+export const ARCHITECT_CONTACT_HINT =
+  "A YTEC Architect is a squadron admin who approves new members. Send your Approval ID to a YTEC Architect through your squadron's Discord.";
+
 interface YtecEmailAuthFormProps {
   disabled?: boolean;
-  /** Optional hook run before auth (e.g. saving Supabase URL + Anon Key in WelcomeSignInModal). */
+  /** Optional hook run before auth (e.g. saving server URL + key in WelcomeSignInModal). */
   beforeSubmit?: () => Promise<boolean>;
   onSignedIn: (message: string) => Promise<void> | void;
   onNotice: (message: string) => void;
   onError: (message: string | null) => void;
   compact?: boolean;
+  initialMode?: AuthMode;
+  initialPendingUserId?: string | null;
 }
 
 export function YtecEmailAuthForm({
@@ -25,14 +30,16 @@ export function YtecEmailAuthForm({
   onNotice,
   onError,
   compact = false,
+  initialMode = "signin",
+  initialPendingUserId = null,
 }: YtecEmailAuthFormProps) {
-  const [mode, setMode] = useState<AuthMode>("signin");
+  const [mode, setMode] = useState<AuthMode>(initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [cmdrName, setCmdrName] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [pendingUserId, setPendingUserId] = useState<string | null>(null);
+  const [pendingUserId, setPendingUserId] = useState<string | null>(initialPendingUserId);
   const [copiedUid, setCopiedUid] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -107,12 +114,12 @@ export function YtecEmailAuthForm({
   };
 
   const inputCls = compact
-    ? "w-full bg-[#090A0D] border border-[#242936] px-2.5 py-1.5 text-[11px] text-[#E6E8EE] placeholder:text-[#5A6275] focus:outline-none focus:border-[#3B9EFF]"
-    : "w-full bg-[#090A0D] border border-[#242936] px-2.5 py-2 text-[11px] text-[#E6E8EE] placeholder:text-[#5A6275] focus:outline-none focus:border-[#3B9EFF]";
+    ? "w-full bg-surface-canvas border border-hairline px-2.5 py-1.5 text-caption text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-accent"
+    : "w-full bg-surface-canvas border border-hairline px-2.5 py-2 text-caption text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-accent";
 
   return (
     <form onSubmit={(e) => void handleSubmit(e)} className="space-y-2.5 font-mono-tabular">
-      <div className="flex items-center gap-1 border-b border-[#242936] pb-1.5 text-[10px] uppercase tracking-wider">
+      <div className="flex items-center gap-1 border-b border-hairline pb-1.5 text-micro uppercase tracking-wider">
         {(
           [
             { id: "signin", label: "Sign In" },
@@ -129,8 +136,8 @@ export function YtecEmailAuthForm({
               onClick={() => switchMode(tab.id)}
               className={`px-2 py-1 transition-colors cursor-pointer ${
                 active
-                  ? "bg-[#161922] text-[#6CC6FF] border border-[#3B9EFF]/50"
-                  : "text-[#8B93A7] hover:text-[#EDF2FA] border border-transparent"
+                  ? "bg-surface-elevated text-accent-hi border border-accent/50"
+                  : "text-ink-secondary hover:text-ink border border-transparent"
               }`}
             >
               {tab.label}
@@ -181,7 +188,7 @@ export function YtecEmailAuthForm({
               onClick={() => setShowPassword((v) => !v)}
               title={showPassword ? "Hide password" : "Show password"}
               aria-label={showPassword ? "Hide password" : "Show password"}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-[#5A6275] hover:text-[#E6E8EE] cursor-pointer"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-tertiary hover:text-ink cursor-pointer"
             >
               {showPassword ? (
                 <EyeOff className="w-3.5 h-3.5" />
@@ -204,39 +211,45 @@ export function YtecEmailAuthForm({
           />
         )}
         {mode === "reset" && (
-          <div className="md:col-span-2 text-[10px] font-sans text-[#8B93A7] bg-[#090A0D] border border-[#242936] px-2.5 py-2 leading-relaxed">
-            <strong className="text-[#E6E8EE]">Desktop recovery:</strong> If Discord is linked, sign in with Discord and set a new password directly in{" "}
-            <span className="text-[#6CC6FF]">Account Menu &gt; Profile &gt; Account &amp; Security</span>. For email-only accounts, send a reset email below or ask a YTEC Architect to reset your password in Supabase.
+          <div className="md:col-span-2 text-micro font-sans text-ink-secondary bg-surface-canvas border border-hairline px-2.5 py-2 leading-relaxed">
+            <strong className="text-ink">Desktop recovery:</strong> If Discord is linked, sign in with Discord and set a new password directly in{" "}
+            <span className="text-accent-hi">Account Menu &gt; Profile &gt; Account &amp; Security</span>. For email-only accounts, send a reset email below or ask a YTEC Architect to reset your password.{" "}
+            {ARCHITECT_CONTACT_HINT}
           </div>
         )}
 
         {pendingUserId && mode === "signin" && (
-          <div className="md:col-span-2 flex items-center justify-between gap-2 bg-[#090A0D] border border-[#4FB39A]/40 px-2.5 py-1.5 text-[10px]">
-            <span className="text-[#8B93A7] truncate">
-              Approval ID:{" "}
-              <span className="text-[#4FB39A] font-semibold">{pendingUserId}</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                void navigator.clipboard?.writeText(pendingUserId);
-                setCopiedUid(true);
-                window.setTimeout(() => setCopiedUid(false), 1800);
-              }}
-              className="px-2 py-0.5 border border-[#32394B] bg-[#161922] text-[#EDF2FA] hover:border-[#4FB39A] inline-flex items-center gap-1 shrink-0 cursor-pointer"
-            >
-              {copiedUid ? (
-                <>
-                  <Check className="w-3 h-3 text-[#4FB39A]" />
-                  <span>Copied</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3 h-3" />
-                  <span>Copy ID</span>
-                </>
-              )}
-            </button>
+          <div className="md:col-span-2 space-y-1.5 bg-surface-canvas border border-status-complete/40 px-2.5 py-1.5 text-micro">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-ink-secondary truncate">
+                Approval ID:{" "}
+                <span className="text-status-complete font-semibold">{pendingUserId}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(pendingUserId);
+                  setCopiedUid(true);
+                  window.setTimeout(() => setCopiedUid(false), 1800);
+                }}
+                className="px-2 py-0.5 border border-line-strong bg-surface-elevated text-ink hover:border-status-complete inline-flex items-center gap-1 shrink-0 cursor-pointer"
+              >
+                {copiedUid ? (
+                  <>
+                    <Check className="w-3 h-3 text-status-complete" />
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3 h-3" />
+                    <span>Copy ID</span>
+                  </>
+                )}
+              </button>
+            </div>
+            <p className="font-sans text-ink-secondary leading-relaxed">
+              {ARCHITECT_CONTACT_HINT}
+            </p>
           </div>
         )}
       </div>
@@ -245,11 +258,11 @@ export function YtecEmailAuthForm({
         <button
           type="submit"
           disabled={disabled || busy}
-          className="flex-1 py-2 px-3 border border-[#32394B] bg-[#161922] hover:border-[#3B9EFF]/70 hover:text-[#EDF2FA] text-[#E6E8EE] text-[11px] uppercase tracking-wider inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40"
+          className="flex-1 py-2 px-3 border border-line-strong bg-surface-elevated hover:border-accent/70 hover:text-ink text-ink text-caption uppercase tracking-wider inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40"
         >
-          {mode === "signin" && <Mail className="w-3.5 h-3.5 text-[#6CC6FF]" />}
-          {mode === "signup" && <UserPlus className="w-3.5 h-3.5 text-[#4FB39A]" />}
-          {mode === "reset" && <KeyRound className="w-3.5 h-3.5 text-[#E5B85B]" />}
+          {mode === "signin" && <Mail className="w-3.5 h-3.5 text-accent-hi" />}
+          {mode === "signup" && <UserPlus className="w-3.5 h-3.5 text-status-complete" />}
+          {mode === "reset" && <KeyRound className="w-3.5 h-3.5 text-status-active" />}
           <span>
             {busy
               ? mode === "signin"

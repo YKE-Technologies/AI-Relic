@@ -124,19 +124,21 @@ fn record_captured_screenshot(app: &AppHandle, path: &Path) {
     let file_path = path.to_string_lossy().to_string();
 
     let state = app.state::<AppState>();
-    let lat_lon = {
+    let (sys_addr, lat_lon) = {
         let Ok(rt) = state.live_telemetry.lock() else {
             return;
         };
-        rt.self_anchor
-            .as_ref()
-            .filter(|a| a.in_hip88323)
-            .and_then(|a| a.lat_lon_alt.clone())
+        let anchor = rt.self_anchor.as_ref();
+        (
+            anchor.and_then(|a| a.system_address),
+            anchor.and_then(|a| a.lat_lon_alt.clone()),
+        )
     };
 
     let rec = PlanetCaptureRecord {
         file_path,
         file_name,
+        system_address: sys_addr,
         body_id: lat_lon.as_ref().and_then(|l| l.body_id),
         body_name: lat_lon.as_ref().map(|l| l.body_name.clone()),
         latitude_deg: lat_lon.as_ref().map(|l| l.latitude_deg),

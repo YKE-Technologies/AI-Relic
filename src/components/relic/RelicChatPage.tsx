@@ -20,22 +20,52 @@ import {
   listDevForumMessages,
   postDevForumMessage,
   queryAiCore,
+  queryAiCoreWithToolResult,
+  executeRelicToolCheck,
+  cancelAiCoreQuery,
+  searchLoreVault,
   rateRelicTurn,
   setAiCoreEnabled,
   startAiCoreVerified,
   stopAiCore,
   subscribeDevForumMessages,
 } from "../../lib/ipc";
-import type { DevForumMessage, RelicTurnRating } from "../../lib/types";
+import type { DevForumMessage, RelicQueryReply, RelicTurnRating } from "../../lib/types";
 import {
-  aggregateActiveDepots,
-  evaluateConstructionPlan,
-} from "../../lib/trailblazers/planner";
+  composeToolFallbackReply,
+  executeRelicTool,
+  resolveGroundedReply,
+  shouldRequestToolFeedback,
+  formatLoreSearchOutcome,
+  loreSearchQuery,
+  type RelicToolOutcome,
+} from "../../lib/relic/tools";
+import {
+  isCancelledQueryError,
+  shouldQuerySidecar,
+  sidecarDisplayState,
+} from "../../lib/ai/resourceBudget";
+import { aggregateActiveDepots } from "../../lib/trailblazers/planner";
+import { withCalcBlock } from "../../lib/relic/domainIntelligence";
 import { formatAppContextForNadir } from "../../lib/telemetry/appContext";
+import {
+  formatFlightContextForNadir,
+  withActiveSystemMarker,
+} from "../../lib/telemetry/liveFlightContext";
+import {
+  NADIR_V2_MODEL_SHA256,
+  LLAMA_SERVER_B13304_SHA256,
+  buildConversationHistory,
+  forumMessagesToHistorySource,
+  routeOfflineRelicCommand,
+  type RelicHistoryMessage,
+} from "../../lib/relic/conversationMemory";
 import { useAppStore } from "../../store/appStore";
+import { NadirCharterButton } from "./NadirCharterPanel";
 
 export function RelicChatPage() {
   const snapshot = useAppStore((s) => s.snapshot);
+  const liveTelemetry = useAppStore((s) => s.liveTelemetry);
   const catalog = useAppStore((s) => s.catalog);
   const aiCoreStatus = useAppStore((s) => s.aiCoreStatus);
   const entries = useAppStore((s) => s.relicChatEntries);
@@ -63,6 +93,8 @@ export function RelicChatPage() {
   const [chatMode, setChatMode] = useState<"direct" | "forum">("direct");
   const [forumMessages, setForumMessages] = useState<DevForumMessage[]>([]);
   const [forumPingNadir, setForumPingNadir] = useState(true);
+  /** Plan 27: last direct prompt that failed with an LLM error, offered for one-click Retry. */
+  const [failedPrompt, setFailedPrompt] = useState<string | null>(null);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -144,119 +176,147 @@ export function RelicChatPage() {
     }
   };
 
-  /** Executes strictly one of the 5 whitelisted reversible Relic tools against live local state. */
-  const executeWhitelistedTool = (
+  /**
+   * Executes strictly one of the whitelisted reversible Relic tools against live local state.
+   * Plan 28: search_lore is resolved asynchronously from the local read-only lore vault.
+   */
+  const runRelicTool = async (
     tool: string,
-    args: Record<string, unknown> = {}
-  ): string => {
-    const bodies = snapshot?.bodies ?? [];
-    const depots = snapshot?.depots ?? [];
-    const carriers = snapshot?.carriers ?? [];
-    const plans = snapshot?.plans ?? [];
-    const shipCap = snapshot?.activeProfile?.shipCargoCapacity ?? 720;
-
-    if (tool === "query_depot_bottleneck") {
-      const agg = aggregateActiveDepots(depots, carriers, shipCargoMap);
-      if (agg.length === 0) {
-        return "No active HIP 88323 construction depots require materials right now.";
-      }
-      const totalNet = agg.reduce((s, r) => s + r.netDeficit, 0);
-      const top5 = agg
-        .slice(0, 5)
-        .map(
-          (r, i) =>
-            `${i + 1}. ${r.name}: ${r.netDeficit.toLocaleString()} t net (${Math.ceil(r.netDeficit / shipCap)} runs @ ${shipCap}t)`
-        )
-        .join("\n");
-      return `Active Depots: ${depots.filter((d) => !d.complete && !d.failed).length} · Total Net Deficit: ${totalNet.toLocaleString()} t\nTop Bottlenecks:\n${top5}`;
-    }
-
-    if (tool === "query_carrier_staging") {
-      const hip = carriers.filter(
-        (c) => c.currentSystem?.toUpperCase() === "HIP 88323"
-      );
-      if (hip.length === 0) {
-        return `No Fleet Carriers currently recorded in HIP 88323 (${carriers.length} tracked overall).`;
-      }
-      const bodyById = new Map(bodies.map((b) => [b.bodyId, b.name]));
-      const lines = hip.map((c) => {
-        const parked =
-          c.parkedBodyId != null
-            ? (bodyById.get(c.parkedBodyId) ?? `Body #${c.parkedBodyId}`)
-            : "Unassigned orbit";
-        const cap =
-          c.cargoUsed != null && c.totalCapacity != null
-            ? `${c.cargoUsed.toLocaleString()}/${c.totalCapacity.toLocaleString()} t`
-            : "manifest pending";
-        return `• ${c.callsign}${c.name ? ` (${c.name})` : ""} @ ${parked} · ${cap}${c.tritium != null ? ` · Tritium ${c.tritium}t` : ""}`;
-      });
-      return `Staged HIP 88323 Carriers (${hip.length}):\n${lines.join("\n")}`;
-    }
-
-    if (tool === "simulate_slot_plan") {
-      if (!catalog) return "Trailblazers facility catalog not loaded.";
-      const ledger = evaluateConstructionPlan(plans, catalog, bodies);
-      const warnText =
-        ledger.warnings.length > 0
-          ? `\nWarnings:\n${ledger.warnings.map((w) => `• ${w}`).join("\n")}`
-          : "\nAll Tier 2 / Tier 3 point balances and prerequisites are valid.";
-      return `Planned/Built Slots: ${plans.length} · T2 Net: ${ledger.t2Balance >= 0 ? `+${ledger.t2Balance}` : ledger.t2Balance} · T3 Net: ${ledger.t3Balance >= 0 ? `+${ledger.t3Balance}` : ledger.t3Balance}\nNext Major Port Cost: ${ledger.nextTier2PortCost} T2 / ${ledger.nextTier3PortCost} T3 · Est. Haul: ~${ledger.totalEstimatedTons.toLocaleString()} t${warnText}`;
-    }
-
-    if (tool === "focus_body") {
-      const query = String(args.bodyName ?? args.body ?? args.name ?? "")
-        .trim()
-        .toLowerCase();
-      const target =
-        bodies.find((b) => b.name.toLowerCase() === query) ??
-        bodies.find(
-          (b) =>
-            b.name.replace(/^hip 88323\s*/i, "").toLowerCase() === query
-        ) ??
-        bodies.find((b) => b.name.toLowerCase().includes(query) && query.length > 0);
-      if (!target) {
-        return `Could not match HIP 88323 body "${query || "?"}". Try e.g. "focus BC 1", "focus A 8", or "focus B 3".`;
-      }
-      setSelectedBodyId(target.bodyId);
-      setActiveView("map3d");
-      requestCameraFocus("selected_body", target.bodyId);
-      return `Camera locked onto ${target.name} (ID #${target.bodyId}, ${target.subType ?? target.bodyType}).`;
-    }
-
-    if (tool === "set_map_epoch") {
-      if (typeof args.offsetHours === "number" && Number.isFinite(args.offsetHours)) {
-        if (args.offsetHours === 0) {
-          syncEpochNow();
-          setActiveView("map3d");
-          return "4D orbital epoch snapped back to live Galactic UTC.";
+    args: Record<string, unknown> = {},
+    applyActions = true
+  ): Promise<RelicToolOutcome> => {
+    let outcome: RelicToolOutcome;
+    if (tool === "search_lore") {
+      const query = loreSearchQuery(args);
+      if (!query) {
+        outcome = formatLoreSearchOutcome(query, null);
+      } else {
+        try {
+          outcome = formatLoreSearchOutcome(query, await searchLoreVault(query));
+        } catch (err) {
+          outcome = formatLoreSearchOutcome(query, null, err instanceof Error ? err.message : String(err));
         }
-        setEpochUtcS(epochUtcS + args.offsetHours * 3600);
-        setActiveView("map3d");
-        return `Shifted 4D System Map epoch by ${args.offsetHours > 0 ? "+" : ""}${args.offsetHours}H.`;
       }
-      const raw = String(args.offset ?? args.epoch ?? "now").trim().toLowerCase();
-      if (raw === "now" || raw === "live") {
+    } else {
+      outcome = executeRelicTool(
+        {
+          systemName: snapshot?.systemName,
+          bodies: snapshot?.bodies,
+          stations: snapshot?.stations,
+          depots: snapshot?.depots,
+          carriers: snapshot?.carriers,
+          plans: snapshot?.plans,
+          catalog,
+          shipCargoCapacity: snapshot?.activeProfile?.shipCargoCapacity ?? 720,
+          shipCargoBySymbol: shipCargoMap,
+          pilot: snapshot?.pilot,
+          selfAnchor: liveTelemetry?.selfAnchor,
+          privacyMode: liveTelemetry?.privacyMode,
+        },
+        tool,
+        args
+      );
+    }
+    if (applyActions && outcome.action) {
+      if (outcome.action.kind === "focus_body") {
+        setSelectedBodyId(outcome.action.bodyId);
+        setActiveView("map3d");
+        requestCameraFocus("selected_body", outcome.action.bodyId);
+      } else if (outcome.action.kind === "epoch_now") {
         syncEpochNow();
         setActiveView("map3d");
-        return "4D orbital epoch snapped back to live Galactic UTC.";
-      }
-      const m = /^([+-]?\d+(?:\.\d+)?)\s*(h|hr|d|day|days|y|yr|year|years)$/.exec(raw);
-      if (m) {
-        const val = Number(m[1]);
-        const unit = m[2];
-        const mult = unit.startsWith("h")
-          ? 3600
-          : unit.startsWith("d")
-            ? 86_400
-            : 365.25 * 86_400;
-        setEpochUtcS(epochUtcS + val * mult);
+      } else {
+        setEpochUtcS(epochUtcS + outcome.action.seconds);
         setActiveView("map3d");
-        return `Shifted 4D System Map epoch by ${raw.toUpperCase()}.`;
       }
-      return `Unrecognized epoch offset "${raw}". Try "+30d", "+1y", "-7d", or "now".`;
     }
+    return outcome;
+  };
 
-    return `Blocked unsupported tool "${tool}".`;
+  const executeWhitelistedTool = async (
+    tool: string,
+    args: Record<string, unknown> = {}
+  ): Promise<string> => (await runRelicTool(tool, args)).text;
+
+  /** Sandboxed-rail buttons: echo the request, then post the deterministic tool output. */
+  const runRailTool = (
+    userText: string,
+    tool: string,
+    args: Record<string, unknown> = {}
+  ): void => {
+    pushEntry("user", userText);
+    void executeWhitelistedTool(tool, args).then((out) =>
+      pushEntry("relic", out, tool, "DETERMINISTIC")
+    );
+  };
+
+  /**
+   * Plan 25 — resolves a model-proposed tool call: backend whitelist check, argument-aware
+   * execution, then at most ONE tool-result feedback round-trip so Nadir's final prose is
+   * grounded in the tool output. UI actions (focus_body, set_map_epoch) skip the second pass.
+   * Plan 29 Cancel is honored during either pass and between them (cancelEpoch echo).
+   */
+  const resolveModelToolTurn = async (
+    prompt: string,
+    fullContext: string,
+    res: RelicQueryReply,
+    applyActions: boolean,
+    history: RelicHistoryMessage[] = []
+  ): Promise<{ text: string; toolTag?: string; grounded: boolean }> => {
+    const proposal = res.toolCall;
+    if (!proposal) return { text: res.reply, grounded: false };
+    let allowed = false;
+    let blockedReason = "";
+    try {
+      allowed = await executeRelicToolCheck(proposal.tool);
+    } catch (err) {
+      blockedReason = err instanceof Error ? err.message : String(err);
+    }
+    if (!allowed) {
+      return {
+        text: composeToolFallbackReply(
+          res.reply,
+          "[CONTAINMENT SANDBOX: blocked tool " + proposal.tool + (blockedReason ? " — " + blockedReason : "") + "]"
+        ),
+        grounded: false,
+      };
+    }
+    const outcome = await runRelicTool(
+      proposal.tool,
+      (proposal.args ?? {}) as Record<string, unknown>,
+      applyActions
+    );
+    if (!shouldRequestToolFeedback(proposal.tool)) {
+      return {
+        text: composeToolFallbackReply(res.reply, outcome.text),
+        toolTag: proposal.tool,
+        grounded: false,
+      };
+    }
+    try {
+      const toolResult = (outcome.ok ? "" : "[TOOL STATUS: not ok]\n") + outcome.text;
+      const grounded = await queryAiCoreWithToolResult(
+        prompt,
+        fullContext,
+        proposal.tool,
+        toolResult,
+        res.cancelEpoch ?? null,
+        history
+      );
+      return {
+        text: resolveGroundedReply(res.reply, outcome.text, grounded.reply),
+        toolTag: proposal.tool,
+        grounded: true,
+      };
+    } catch (err) {
+      if (isCancelledQueryError(err)) throw err;
+      // Feedback pass unavailable: fall back to cleaned prose plus the tool output.
+      return {
+        text: composeToolFallbackReply(res.reply, outcome.text),
+        toolTag: proposal.tool,
+        grounded: false,
+      };
+    }
   };
 
   const compactContext = useMemo(() => {
@@ -270,8 +330,9 @@ export function RelicChatPage() {
       .slice(0, 6)
       .map((r) => `${r.name}: ${r.netDeficit.toLocaleString()} t`)
       .join(", ");
+    const activeSysUpper = (snapshot?.systemName ?? "HIP 88323").toUpperCase();
     const hipCarriers = (snapshot?.carriers ?? [])
-      .filter((c) => c.currentSystem?.toUpperCase() === "HIP 88323")
+      .filter((c) => c.currentSystem?.toUpperCase() === activeSysUpper)
       .map((c) => `${c.callsign} (${c.cargoUsed ?? "?"}/${c.totalCapacity ?? "?"} t)`)
       .join(", ");
     const bgs = snapshot?.systemBgs;
@@ -294,87 +355,88 @@ export function RelicChatPage() {
     }
     bgsParts.push(`Active Depots: ${depots.length}`);
     if (top) bgsParts.push(`Top Net Shortages: ${top}`);
-    if (hipCarriers) bgsParts.push(`Carriers In HIP 88323: ${hipCarriers}`);
+    if (hipCarriers) bgsParts.push(`Carriers In ${snapshot?.systemName ?? "HIP 88323"}: ${hipCarriers}`);
     bgsParts.push(`Planned Slots: ${snapshot?.plans.length ?? 0}`);
     bgsParts.push(`Layer: ${snapshot?.activeLayer ?? "local"}`);
     return bgsParts.join("; ");
   }, [snapshot, shipCargoMap]);
 
-  const handleSubmit = async (rawPrompt: string) => {
-    const text = rawPrompt.trim();
-    if (!text || busy) return;
-    setInput("");
-    pushEntry("user", text);
-
-    const lower = text.toLowerCase();
-
-    if (aiCoreStatus?.enabled && aiCoreStatus.running) {
-      setBusy(true);
-      try {
-        const fullContext = `${formatAppContextForNadir()}; ${compactContext}`;
-        const res = await queryAiCore(text, fullContext);
-        if (res.toolCall) {
-          const toolOut = executeWhitelistedTool(
-            res.toolCall.tool,
-            (res.toolCall.args ?? {}) as Record<string, unknown>
-          );
-          pushEntry(
-            "relic",
-            `${res.reply}\n\n${toolOut}`,
-            res.toolCall.tool,
-            "LOCAL LLM · 127.0.0.1",
-            res.turnId ?? undefined,
-            res.thinking ?? undefined
-          );
-        } else {
-          pushEntry(
-            "relic",
-            res.reply,
-            undefined,
-            "LOCAL LLM · 127.0.0.1",
-            res.turnId ?? undefined,
-            res.thinking ?? undefined
-          );
-        }
-      } catch (e) {
+  /**
+   * Plan 27: runs one direct Nadir turn. `history` is the bounded window of prior turns so
+   * follow-ups ("how many runs is that?") resolve against the earlier exchange.
+   */
+  const runDirectQuery = async (text: string, history: RelicHistoryMessage[]) => {
+    setBusy(true);
+    setFailedPrompt(null);
+    try {
+        const fullContext = withActiveSystemMarker(
+          snapshot?.systemName,
+            `${formatAppContextForNadir()}; ${compactContext}\n${formatFlightContextForNadir({
+              pilot: snapshot?.pilot,
+              selfAnchor: liveTelemetry?.selfAnchor,
+              profile: snapshot?.activeProfile,
+              depots: snapshot?.depots,
+              stations: snapshot?.stations,
+              privacyMode: liveTelemetry?.privacyMode,
+              systemName: snapshot?.systemName,
+            })}`
+        );
+        // Plan 33 M33.2b: calculator grounding for planning / deficit / slot questions.
+        const groundedContext = withCalcBlock(fullContext, text, {
+          systemName: snapshot?.systemName,
+          depots: snapshot?.depots,
+          carriers: snapshot?.carriers,
+          plans: snapshot?.plans,
+          shipCargoCapacity: snapshot?.activeProfile?.shipCargoCapacity ?? 720,
+          shipCargoBySymbol: shipCargoMap,
+        });
+        const res = await queryAiCore(text, groundedContext, history);
+        const turn = await resolveModelToolTurn(text, groundedContext, res, true, history);
         pushEntry(
           "relic",
-          `Sidecar query failed: ${e instanceof Error ? e.message : String(e)}`,
-          undefined,
-          "LLM ERROR"
+          turn.text,
+          turn.toolTag,
+          turn.grounded ? "LOCAL LLM · TOOL GROUNDED" : "LOCAL LLM · 127.0.0.1",
+          res.turnId ?? undefined,
+          res.thinking ?? undefined
         );
+      } catch (e) {
+
+        if (isCancelledQueryError(e)) {
+          pushEntry("relic", "Query cancelled. Nadir is standing by.", undefined, "CANCELLED");
+        } else {
+          setFailedPrompt(text);
+          pushEntry(
+            "relic",
+            `Sidecar query failed: ${e instanceof Error ? e.message : String(e)}`,
+            undefined,
+            "LLM ERROR"
+          );
+        }
       } finally {
         setBusy(false);
       }
+  };
+
+  const handleSubmit = async (rawPrompt: string) => {
+    const text = rawPrompt.trim();
+    if (!text || busy) return;
+    // Plan 27: history is taken before the new user bubble is appended.
+    const history = buildConversationHistory(useAppStore.getState().relicChatEntries);
+    setInput("");
+    pushEntry("user", text);
+    setFailedPrompt(null);
+
+    if (shouldQuerySidecar(aiCoreStatus)) {
+      await runDirectQuery(text, history);
       return;
     }
 
-    // Deterministic offline command router while sidecar is starting or stopped
-    if (lower.startsWith("focus ") || lower.startsWith("jump ") || lower.startsWith("go to ")) {
-      const target = text.replace(/^(focus|jump|go to)\s+/i, "");
-      const out = executeWhitelistedTool("focus_body", { body: target });
-      pushEntry("relic", out, "focus_body", "DETERMINISTIC");
-      return;
-    }
-    if (lower.startsWith("epoch ") || lower.startsWith("time ") || lower === "now") {
-      const offset = lower === "now" ? "now" : text.replace(/^(epoch|time)\s+/i, "");
-      const out = executeWhitelistedTool("set_map_epoch", { offset });
-      pushEntry("relic", out, "set_map_epoch", "DETERMINISTIC");
-      return;
-    }
-    if (lower.includes("carrier") || lower.includes("tritium") || lower.includes("staged")) {
-      const out = executeWhitelistedTool("query_carrier_staging");
-      pushEntry("relic", out, "query_carrier_staging", "DETERMINISTIC");
-      return;
-    }
-    if (lower.includes("plan") || lower.includes("point") || lower.includes("t2") || lower.includes("t3") || lower.includes("slot")) {
-      const out = executeWhitelistedTool("simulate_slot_plan");
-      pushEntry("relic", out, "simulate_slot_plan", "DETERMINISTIC");
-      return;
-    }
-    if (lower.includes("depot") || lower.includes("bottleneck") || lower.includes("haul") || lower.includes("need") || lower.includes("shortage")) {
-      const out = executeWhitelistedTool("query_depot_bottleneck");
-      pushEntry("relic", out, "query_depot_bottleneck", "DETERMINISTIC");
+    // Plan 27 M27.2: precise deterministic offline router (explicit commands only).
+    const route = routeOfflineRelicCommand(text);
+    if (route) {
+      const out = await executeWhitelistedTool(route.tool, route.args);
+      pushEntry("relic", out, route.tool, "DETERMINISTIC");
       return;
     }
 
@@ -393,11 +455,8 @@ export function RelicChatPage() {
     setSidecarErr(null);
     try {
       const binSha =
-        aiCoreStatus?.pinnedBinarySha256 ??
-        "623d1f00c4531e2bf5f23a54131297eb614f3c832444cf978b983caaf69c5f40";
-      const modSha =
-        aiCoreStatus?.pinnedModelSha256 ??
-        "ce3fd0c011112768ceca9e118429a39bfed2c68f8694f40512d95a57270fc6cf";
+        aiCoreStatus?.pinnedBinarySha256 ?? LLAMA_SERVER_B13304_SHA256;
+      const modSha = aiCoreStatus?.pinnedModelSha256 ?? NADIR_V2_MODEL_SHA256;
       const st = await startAiCoreVerified(binSha, modSha);
       setAiCoreStatus(st);
     } catch (e) {
@@ -421,55 +480,62 @@ export function RelicChatPage() {
   };
 
   const llmLive = Boolean(aiCoreStatus?.enabled && aiCoreStatus?.running);
+  const llmIdleUnloaded = sidecarDisplayState(aiCoreStatus) === "unloaded_idle";
+  const llmStopped = sidecarDisplayState(aiCoreStatus) === "stopped";
   const llmStarting = Boolean(aiCoreStatus?.enabled && aiCoreStatus?.starting && !aiCoreStatus?.running);
   const activeProfile = snapshot?.activeProfile;
   const activeDepotsCount = (snapshot?.depots ?? []).filter((d) => !d.complete && !d.failed).length;
+  const activeSystemUpper = (snapshot?.systemName ?? "HIP 88323").trim().toUpperCase();
   const hipCarriersCount = (snapshot?.carriers ?? []).filter(
-    (c) => c.currentSystem?.toUpperCase() === "HIP 88323"
+    (c) => c.currentSystem?.trim().toUpperCase() === activeSystemUpper
   ).length;
   const displayedError = sidecarErr ?? aiCoreStatus?.lastError ?? null;
 
   return (
     <div className="flex-1 min-h-0 flex overflow-hidden font-mono-tabular">
       {/* Main Full-Page Chat Column */}
-      <section className="flex-1 min-w-0 min-h-0 flex flex-col bg-[#090A0D]/75">
+      <section className="flex-1 min-w-0 min-h-0 flex flex-col bg-surface-canvas/75">
         {/* Top Control Bar */}
-        <div className="px-5 py-3 border-b border-[#242936] bg-[#101218]/90 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="px-5 py-3 border-b border-hairline bg-surface-panel/90 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex flex-wrap items-center gap-2.5 min-w-0">
             <Cpu
               className={`w-4 h-4 shrink-0 ${
                 llmLive
-                  ? "text-[#6CC6FF]"
+                  ? "text-accent-hi"
                   : llmStarting
-                    ? "text-[#D99B38]"
-                    : "text-[#F04E5E]"
+                    ? "text-status-active"
+                    : "text-status-warning"
               }`}
             />
-            <span className="text-xs uppercase tracking-[0.16em] text-[#EDF2FA] font-semibold">
+            <span className="text-xs uppercase tracking-[0.16em] text-ink font-semibold">
               Nadir (NDR-11)
             </span>
             <span
-              className={`px-2 py-0.5 text-[10px] uppercase border ${
+              className={`px-2 py-0.5 text-micro uppercase border ${
                 llmLive
-                  ? "border-[#3B9EFF]/50 bg-[#3B9EFF]/15 text-[#6CC6FF]"
+                  ? "border-accent/50 bg-accent/15 text-accent-hi"
                   : llmStarting
-                    ? "border-[#D99B38]/50 bg-[#D99B38]/15 text-[#D99B38]"
-                    : "border-[#D93848]/45 bg-[#D93848]/12 text-[#F04E5E]"
+                    ? "border-status-active/50 bg-status-active/15 text-status-active"
+                    : "border-status-critical/45 bg-status-critical/12 text-status-warning"
               }`}
             >
               {llmLive
                 ? `LOCAL LLM · ${aiCoreStatus?.boundEndpoint ?? "127.0.0.1"}`
                 : llmStarting
                   ? "VERIFYING SHA-256 & LOADING..."
-                  : "SIDECAR STANDBY"}
+                  : llmIdleUnloaded
+                    ? "UNLOADED (IDLE)"
+                    : llmStopped
+                      ? "SIDECAR STOPPED"
+                      : "SIDECAR STANDBY"}
             </span>
-            <span className="px-1.5 py-0.5 text-[10px] uppercase border border-[#242936] bg-[#090A0D] text-[#8B93A7]">
+            <span className="px-1.5 py-0.5 text-micro uppercase border border-hairline bg-surface-canvas text-ink-secondary">
               {(aiCoreStatus?.computeMode ?? "cpu").toUpperCase()}
             </span>
             {activeProfile && (
-              <span className="hidden sm:inline text-[10px] text-[#5A6275]">
+              <span className="hidden sm:inline text-micro text-ink-tertiary">
                 ACCOUNT:{" "}
-                <span className="text-[#8B93A7]">
+                <span className="text-ink-secondary">
                   {activeProfile.handle ? `@${activeProfile.handle}` : activeProfile.cmdrName}
                 </span>
               </span>
@@ -478,14 +544,14 @@ export function RelicChatPage() {
 
           <div className="flex items-center gap-2 shrink-0">
             {import.meta.env.DEV && (
-              <div className="inline-flex border border-[#242936] bg-[#090A0D] text-[10px] uppercase">
+              <div className="inline-flex border border-hairline bg-surface-canvas text-micro uppercase">
                 <button
                   type="button"
                   onClick={() => setChatMode("direct")}
                   className={`px-2 py-1 cursor-pointer ${
                     chatMode === "direct"
-                      ? "bg-[#3B9EFF]/20 text-[#6CC6FF]"
-                      : "text-[#8B93A7] hover:text-[#EDF2FA]"
+                      ? "bg-accent/20 text-accent-hi"
+                      : "text-ink-secondary hover:text-ink"
                   }`}
                 >
                   Direct
@@ -493,10 +559,10 @@ export function RelicChatPage() {
                 <button
                   type="button"
                   onClick={() => setChatMode("forum")}
-                  className={`px-2 py-1 border-l border-[#242936] cursor-pointer ${
+                  className={`px-2 py-1 border-l border-hairline cursor-pointer ${
                     chatMode === "forum"
-                      ? "bg-[#4FB39A]/20 text-[#4FB39A]"
-                      : "text-[#8B93A7] hover:text-[#EDF2FA]"
+                      ? "bg-status-complete/20 text-status-complete"
+                      : "text-ink-secondary hover:text-ink"
                   }`}
                 >
                   Dev Forum ({forumMessages.length})
@@ -513,15 +579,17 @@ export function RelicChatPage() {
                 }
               }}
               title="Clear visible chat history (saved local JSONL transcripts are untouched)"
-              className="px-2.5 py-1 border border-[#242936] bg-[#090A0D] text-[10px] uppercase text-[#8B93A7] hover:text-[#EDF2FA] hover:border-[#32394B] inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-2.5 py-1 border border-hairline bg-surface-canvas text-micro uppercase text-ink-secondary hover:text-ink hover:border-line-strong inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Trash2 className="w-3 h-3" />
               <span>Clear View</span>
             </button>
+            {/* Plan 32 — Operating Charter drawer (page is rendered inside <AiGate>) */}
+            <NadirCharterButton />
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
-              className="px-2.5 py-1 border border-[#242936] bg-[#090A0D] text-[10px] uppercase text-[#8B93A7] hover:text-[#6CC6FF] hover:border-[#3B9EFF]/50 inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-2.5 py-1 border border-hairline bg-surface-canvas text-micro uppercase text-ink-secondary hover:text-accent-hi hover:border-accent/50 inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Settings className="w-3 h-3" />
               <span>Core Settings</span>
@@ -534,8 +602,8 @@ export function RelicChatPage() {
           <div className="max-w-4xl mx-auto w-full space-y-3">
             {import.meta.env.DEV && chatMode === "forum" ? (
               forumMessages.length === 0 ? (
-                <div className="p-4 border border-[#242936] bg-[#101218] text-[11px] text-[#8B93A7] space-y-1">
-                  <div className="text-[#4FB39A] uppercase tracking-[0.14em] text-[10px]">
+                <div className="p-4 border border-hairline bg-surface-panel text-caption text-ink-secondary space-y-1">
+                  <div className="text-status-complete uppercase tracking-[0.14em] text-micro">
                     Dev-Only 3-Way Relic Forum · Stripped In Release
                   </div>
                   <div>
@@ -548,30 +616,30 @@ export function RelicChatPage() {
                     key={msg.id}
                     className={`p-3.5 border ${
                       msg.role === "user"
-                        ? "bg-[#161922] border-[#32394B] ml-10 md:ml-20"
+                        ? "bg-surface-elevated border-line-strong ml-10 md:ml-20"
                         : msg.role === "peer"
-                          ? "bg-[#0D1615] border-[#4FB39A]/50 mr-4 md:mr-14"
-                          : "bg-[#101218] border-[#242936] mr-4 md:mr-14"
+                          ? "bg-surface-inset border-status-complete/50 mr-4 md:mr-14"
+                          : "bg-surface-panel border-hairline mr-4 md:mr-14"
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2 text-[10px] uppercase text-[#5A6275] mb-1.5">
+                    <div className="flex items-center justify-between gap-2 text-micro uppercase text-ink-tertiary mb-1.5">
                       <span className="inline-flex items-center gap-1.5">
                         {msg.role === "relic" && (
-                          <Cpu className="w-3 h-3 text-[#F04E5E]" />
+                          <Cpu className="w-3 h-3 text-status-warning" />
                         )}
                         <span
                           className={
                             msg.role === "user"
-                              ? "text-[#6CC6FF]"
+                              ? "text-accent-hi"
                               : msg.role === "peer"
-                                ? "text-[#4FB39A]"
-                                : "text-[#EDF2FA]"
+                                ? "text-status-complete"
+                                : "text-ink"
                           }
                         >
                           {msg.sender}
                         </span>
                         {msg.role === "peer" && (
-                          <span className="px-1.5 py-0.2 border border-[#4FB39A]/40 text-[#4FB39A]">
+                          <span className="px-1.5 py-0.2 border border-status-complete/40 text-status-complete">
                             MCP PEER
                           </span>
                         )}
@@ -579,16 +647,16 @@ export function RelicChatPage() {
                       <span>{msg.ts}</span>
                     </div>
                     {msg.role === "relic" && msg.thinking && (
-                      <details className="mb-2 border border-[#242936] bg-[#090A0D]/80 text-[11px] font-mono-tabular">
-                        <summary className="px-2.5 py-1 text-[10px] uppercase tracking-[0.14em] text-[#8B93A7] hover:text-[#6CC6FF] cursor-pointer select-none">
+                      <details className="mb-2 border border-hairline bg-surface-canvas/80 text-caption font-mono-tabular">
+                        <summary className="px-2.5 py-1 text-micro uppercase tracking-[0.14em] text-ink-secondary hover:text-accent-hi cursor-pointer select-none">
                           Core Scratchpad ({msg.thinking.split(/\s+/).length} words)
                         </summary>
-                        <div className="px-2.5 py-2 border-t border-[#242936]/70 text-[#8B93A7] whitespace-pre-wrap leading-relaxed">
+                        <div className="px-2.5 py-2 border-t border-hairline/70 text-ink-secondary whitespace-pre-wrap leading-relaxed">
                           {msg.thinking}
                         </div>
                       </details>
                     )}
-                    <div className="whitespace-pre-wrap text-[12.5px] text-[#D4DAE6] leading-relaxed">
+                    <div className="whitespace-pre-wrap text-body-sm text-ink leading-relaxed">
                       {msg.text}
                     </div>
                   </div>
@@ -600,18 +668,18 @@ export function RelicChatPage() {
                 key={entry.id}
                 className={`p-3.5 border ${
                   entry.role === "user"
-                    ? "bg-[#161922] border-[#32394B] ml-10 md:ml-20"
-                    : "bg-[#101218] border-[#242936] mr-4 md:mr-14"
+                    ? "bg-surface-elevated border-line-strong ml-10 md:ml-20"
+                    : "bg-surface-panel border-hairline mr-4 md:mr-14"
                 }`}
               >
-                <div className="flex items-center justify-between gap-2 text-[10px] uppercase text-[#5A6275] mb-1.5">
+                <div className="flex items-center justify-between gap-2 text-micro uppercase text-ink-tertiary mb-1.5">
                   <span className="inline-flex items-center gap-1.5">
                     {entry.role === "relic" && (
-                      <Cpu className="w-3 h-3 text-[#F04E5E]" />
+                      <Cpu className="w-3 h-3 text-status-warning" />
                     )}
                     <span
                       className={
-                        entry.role === "user" ? "text-[#6CC6FF]" : "text-[#EDF2FA]"
+                        entry.role === "user" ? "text-accent-hi" : "text-ink"
                       }
                     >
                       {entry.role === "user"
@@ -619,7 +687,7 @@ export function RelicChatPage() {
                         : "NADIR · NDR-11"}
                     </span>
                     {entry.toolTag && (
-                      <span className="px-1.5 py-0.2 border border-[#3B9EFF]/40 text-[#6CC6FF]">
+                      <span className="px-1.5 py-0.2 border border-accent/40 text-accent-hi">
                         {entry.toolTag}
                       </span>
                     )}
@@ -631,24 +699,24 @@ export function RelicChatPage() {
                 </div>
 
                 {entry.role === "relic" && entry.thinking && (
-                  <details className="mb-2 border border-[#242936] bg-[#090A0D]/80 text-[11px] font-mono-tabular">
-                    <summary className="px-2.5 py-1 text-[10px] uppercase tracking-[0.14em] text-[#8B93A7] hover:text-[#6CC6FF] cursor-pointer select-none">
+                  <details className="mb-2 border border-hairline bg-surface-canvas/80 text-caption font-mono-tabular">
+                    <summary className="px-2.5 py-1 text-micro uppercase tracking-[0.14em] text-ink-secondary hover:text-accent-hi cursor-pointer select-none">
                       Core Scratchpad ({entry.thinking.split(/\s+/).length} words)
                     </summary>
-                    <div className="px-2.5 py-2 border-t border-[#242936]/70 text-[#8B93A7] whitespace-pre-wrap leading-relaxed">
+                    <div className="px-2.5 py-2 border-t border-hairline/70 text-ink-secondary whitespace-pre-wrap leading-relaxed">
                       {entry.thinking}
                     </div>
                   </details>
                 )}
 
-                <div className="whitespace-pre-wrap text-[12.5px] text-[#D4DAE6] leading-relaxed">
+                <div className="whitespace-pre-wrap text-body-sm text-ink leading-relaxed">
                   {entry.text}
                 </div>
 
                 {import.meta.env.DEV && entry.role === "relic" && entry.turnId && (
-                  <div className="mt-2.5 pt-2 border-t border-[#1D2230] flex flex-col gap-2">
-                    <div className="flex items-center justify-between gap-2 text-[10px] uppercase">
-                      <span className="text-[#5A6275]">
+                  <div className="mt-2.5 pt-2 border-t border-hairline flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-2 text-micro uppercase">
+                      <span className="text-ink-tertiary">
                         {entry.rating
                           ? `LOGGED · ${entry.rating.replace("_", " ")}`
                           : "SAVED TO LOCAL TRANSCRIPT"}
@@ -661,8 +729,8 @@ export function RelicChatPage() {
                           }
                           className={`px-2 py-0.5 border cursor-pointer ${
                             entry.rating === "good"
-                              ? "border-[#4FB39A] bg-[#4FB39A]/15 text-[#4FB39A]"
-                              : "border-[#242936] text-[#8B93A7] hover:border-[#4FB39A]/60 hover:text-[#4FB39A]"
+                              ? "border-status-complete bg-status-complete/15 text-status-complete"
+                              : "border-hairline text-ink-secondary hover:border-status-complete/60 hover:text-status-complete"
                           }`}
                         >
                           Good
@@ -677,8 +745,8 @@ export function RelicChatPage() {
                           }}
                           className={`px-2 py-0.5 border cursor-pointer ${
                             entry.rating && entry.rating !== "good"
-                              ? "border-[#D93848] bg-[#D93848]/15 text-[#F04E5E]"
-                              : "border-[#242936] text-[#8B93A7] hover:border-[#D93848]/60 hover:text-[#F04E5E]"
+                              ? "border-status-critical bg-status-critical/15 text-status-warning"
+                              : "border-hairline text-ink-secondary hover:border-status-critical/60 hover:text-status-warning"
                           }`}
                         >
                           Flag
@@ -687,7 +755,7 @@ export function RelicChatPage() {
                     </div>
 
                     {flaggingId === entry.id && (
-                      <div className="space-y-2 bg-[#090A0D] border border-[#242936] p-2.5 text-[11px]">
+                      <div className="space-y-2 bg-surface-canvas border border-hairline p-2.5 text-caption">
                         <div className="flex items-center gap-1.5">
                           {(
                             [
@@ -700,10 +768,10 @@ export function RelicChatPage() {
                               key={k}
                               type="button"
                               onClick={() => setFlagKind(k)}
-                              className={`px-2 py-0.5 border text-[10px] uppercase cursor-pointer ${
+                              className={`px-2 py-0.5 border text-micro uppercase cursor-pointer ${
                                 flagKind === k
-                                  ? "border-[#D93848] bg-[#D93848]/15 text-[#F04E5E]"
-                                  : "border-[#242936] text-[#8B93A7]"
+                                  ? "border-status-critical bg-status-critical/15 text-status-warning"
+                                  : "border-hairline text-ink-secondary"
                               }`}
                             >
                               {lbl}
@@ -715,20 +783,20 @@ export function RelicChatPage() {
                           value={flagNote}
                           onChange={(e) => setFlagNote(e.target.value)}
                           placeholder="Short note (e.g. repeated phrase, wrong date)..."
-                          className="w-full bg-[#101218] border border-[#242936] px-2.5 py-1.5 text-[11px] text-[#E6E8EE] placeholder:text-[#5A6275] focus:outline-none focus:border-[#3B9EFF]"
+                          className="w-full bg-surface-panel border border-hairline px-2.5 py-1.5 text-caption text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-accent"
                         />
                         <input
                           type="text"
                           value={flagIdeal}
                           onChange={(e) => setFlagIdeal(e.target.value)}
                           placeholder="Optional ideal reply for v2 DPO training..."
-                          className="w-full bg-[#101218] border border-[#242936] px-2.5 py-1.5 text-[11px] text-[#E6E8EE] placeholder:text-[#5A6275] focus:outline-none focus:border-[#3B9EFF]"
+                          className="w-full bg-surface-panel border border-hairline px-2.5 py-1.5 text-caption text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-accent"
                         />
                         <div className="flex justify-end gap-2">
                           <button
                             type="button"
                             onClick={() => setFlaggingId(null)}
-                            className="px-2.5 py-1 border border-[#242936] text-[10px] uppercase text-[#8B93A7] cursor-pointer"
+                            className="px-2.5 py-1 border border-hairline text-micro uppercase text-ink-secondary cursor-pointer"
                           >
                             Cancel
                           </button>
@@ -743,7 +811,7 @@ export function RelicChatPage() {
                                 flagIdeal
                               )
                             }
-                            className="px-2.5 py-1 border border-[#D93848]/70 bg-[#D93848]/15 text-[10px] uppercase text-[#F04E5E] cursor-pointer"
+                            className="px-2.5 py-1 border border-status-critical/70 bg-status-critical/15 text-micro uppercase text-status-warning cursor-pointer"
                           >
                             Save Flag
                           </button>
@@ -757,8 +825,52 @@ export function RelicChatPage() {
             )}
 
             {busy && (
-              <div className="p-3 border border-[#3B9EFF]/35 bg-[#101218] mr-14 text-[11px] text-[#6CC6FF]">
-                Nadir is processing over 127.0.0.1...
+              <div className="p-3 border border-accent/35 bg-surface-panel mr-14 text-caption text-accent-hi flex items-center justify-between gap-3">
+                <span>
+                  {llmIdleUnloaded
+                    ? "Nadir was unloaded (idle): verifying SHA-256 and reloading weights, then processing..."
+                    : "Nadir is processing over 127.0.0.1..."}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void cancelAiCoreQuery().catch(() => undefined);
+                  }}
+                  className="px-2.5 py-1 border border-hairline text-ink-secondary hover:text-ink text-caption uppercase tracking-wider cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+
+            {failedPrompt && !busy && (
+              <div className="relic-panel relic-hud-frame p-3 border border-hairline bg-surface-panel mr-14 text-caption text-ink-secondary flex items-center justify-between gap-3">
+                <span className="min-w-0 truncate">
+                  Last query failed: <span className="text-ink">{failedPrompt}</span>
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const retryText = failedPrompt;
+                      const history = buildConversationHistory(
+                        useAppStore.getState().relicChatEntries,
+                        { excludeTrailingPrompt: retryText }
+                      );
+                      void runDirectQuery(retryText, history);
+                    }}
+                    className="px-2.5 py-1 border border-accent/50 text-accent-hi hover:text-ink text-caption uppercase tracking-wider cursor-pointer"
+                  >
+                    Retry
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFailedPrompt(null)}
+                    className="px-2.5 py-1 border border-hairline text-ink-secondary hover:text-ink text-caption uppercase tracking-wider cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -775,18 +887,49 @@ export function RelicChatPage() {
               void (async () => {
                 setBusy(true);
                 try {
+                  // Plan 27: forum history is the conversation before this post.
+                  const forumHistory = buildConversationHistory(
+                    forumMessagesToHistorySource(forumMessages)
+                  );
                   await postDevForumMessage(
                     "user",
                     activeProfile?.cmdrName ?? "CMDR",
                     trimmed
                   );
-                  if (forumPingNadir && llmLive) {
-                    const fullContext = `${formatAppContextForNadir()}; ${compactContext}`;
-                    const res = await queryAiCore(trimmed, fullContext);
+                  if (forumPingNadir && (llmLive || shouldQuerySidecar(aiCoreStatus))) {
+                    const fullContext = withActiveSystemMarker(
+          snapshot?.systemName,
+            `${formatAppContextForNadir()}; ${compactContext}\n${formatFlightContextForNadir({
+              pilot: snapshot?.pilot,
+              selfAnchor: liveTelemetry?.selfAnchor,
+              profile: snapshot?.activeProfile,
+              depots: snapshot?.depots,
+              stations: snapshot?.stations,
+              privacyMode: liveTelemetry?.privacyMode,
+              systemName: snapshot?.systemName,
+            })}`
+                    );
+                    const groundedContext = withCalcBlock(fullContext, trimmed, {
+                      systemName: snapshot?.systemName,
+                      depots: snapshot?.depots,
+                      carriers: snapshot?.carriers,
+                      plans: snapshot?.plans,
+                      shipCargoCapacity: snapshot?.activeProfile?.shipCargoCapacity ?? 720,
+                      shipCargoBySymbol: shipCargoMap,
+                    });
+                    const res = await queryAiCore(trimmed, groundedContext, forumHistory);
+                    // Plan 25: the Dev Forum executes model-proposed tools too (no map side effects).
+                    const turn = await resolveModelToolTurn(
+                      trimmed,
+                      groundedContext,
+                      res,
+                      false,
+                      forumHistory
+                    );
                     await postDevForumMessage(
                       "relic",
                       "NADIR · NDR-11",
-                      res.reply,
+                      turn.toolTag ? "[tool: " + turn.toolTag + "]\n" + turn.text : turn.text,
                       res.thinking ?? null
                     );
                   }
@@ -804,20 +947,20 @@ export function RelicChatPage() {
               void handleSubmit(input);
             }
           }}
-          className="px-5 py-3.5 border-t border-[#242936] bg-[#101218] shrink-0"
+          className="px-5 py-3.5 border-t border-hairline bg-surface-panel shrink-0"
         >
           {import.meta.env.DEV && chatMode === "forum" && (
-            <div className="max-w-4xl mx-auto w-full pb-2 flex items-center justify-between text-[10px] text-[#8B93A7]">
+            <div className="max-w-4xl mx-auto w-full pb-2 flex items-center justify-between text-micro text-ink-secondary">
               <label className="inline-flex items-center gap-1.5 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={forumPingNadir}
                   onChange={(e) => setForumPingNadir(e.target.checked)}
-                  className="accent-[#4FB39A]"
+                  className="accent-status-complete"
                 />
                 <span>Also prompt Nadir (NDR-11) on send</span>
               </label>
-              <span className="text-[#5A6275]">
+              <span className="text-ink-tertiary">
                 External MCP peers reply as emerald bubbles via post_relic_forum
               </span>
             </div>
@@ -842,12 +985,12 @@ export function RelicChatPage() {
                     ? "Message Nadir (NDR-11)... (Enter to send, Shift+Enter for newline)"
                     : "Sidecar in standby · run bottleneck, carriers, plan, focus BC 1, or epoch +30d..."
               }
-              className="flex-1 resize-none bg-[#090A0D] border border-[#242936] px-3 py-2 text-xs text-[#E6E8EE] placeholder:text-[#5A6275] focus:outline-none focus:border-[#3B9EFF]"
+              className="flex-1 resize-none bg-surface-canvas border border-hairline px-3 py-2 text-xs text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-accent"
             />
             <button
               type="submit"
               disabled={busy || !input.trim()}
-              className="h-[54px] px-4 border border-[#3B9EFF]/60 bg-[#3B9EFF]/15 text-[#6CC6FF] hover:bg-[#3B9EFF]/25 disabled:opacity-40 inline-flex items-center gap-2 text-[11px] uppercase tracking-wider cursor-pointer"
+              className="h-[54px] px-4 border border-accent/60 bg-accent/15 text-accent-hi hover:bg-accent/25 disabled:opacity-40 inline-flex items-center gap-2 text-caption uppercase tracking-wider cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />
               <span>Send</span>
@@ -857,29 +1000,29 @@ export function RelicChatPage() {
       </section>
 
       {/* Right Containment Telemetry & Tools Rail */}
-      <aside className="w-72 xl:w-80 border-l border-[#242936] bg-[#101218]/90 hidden lg:flex flex-col overflow-y-auto p-3.5 space-y-3.5 shrink-0">
+      <aside className="w-72 xl:w-80 border-l border-hairline bg-surface-panel/90 hidden lg:flex flex-col overflow-y-auto p-3.5 space-y-3.5 shrink-0">
         {/* Sidecar Runtime Card */}
-        <div className="border border-[#242936] bg-[#0D0F14] p-3 space-y-2.5">
-          <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-[#EDF2FA]">
+        <div className="border border-hairline bg-surface-inset p-3 space-y-2.5">
+          <div className="flex items-center justify-between text-micro uppercase tracking-wider text-ink">
             <span>Local Sidecar</span>
             <span
               className={
                 llmLive
-                  ? "text-[#4FB39A]"
+                  ? "text-status-complete"
                   : llmStarting
-                    ? "text-[#D99B38]"
-                    : "text-[#8B93A7]"
+                    ? "text-status-active"
+                    : "text-ink-secondary"
               }
             >
               {llmLive ? "ONLINE" : llmStarting ? "STARTING" : "STANDBY"}
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-y-1 text-[10px] text-[#8B93A7]">
+          <div className="grid grid-cols-2 gap-y-1 text-micro text-ink-secondary">
             <span>llama-server.exe</span>
             <span
               className={`text-right ${
-                aiCoreStatus?.binaryPresent ? "text-[#4FB39A]" : "text-[#F04E5E]"
+                aiCoreStatus?.binaryPresent ? "text-status-complete" : "text-status-warning"
               }`}
             >
               {aiCoreStatus?.binaryPresent ? "PRESENT" : "MISSING"}
@@ -887,7 +1030,7 @@ export function RelicChatPage() {
             <span>Nadir GGUF</span>
             <span
               className={`text-right ${
-                aiCoreStatus?.modelPresent ? "text-[#4FB39A]" : "text-[#F04E5E]"
+                aiCoreStatus?.modelPresent ? "text-status-complete" : "text-status-warning"
               }`}
             >
               {aiCoreStatus?.modelPresent ? "PRESENT" : "MISSING"}
@@ -895,15 +1038,15 @@ export function RelicChatPage() {
             <span>Lore Vault</span>
             <span
               className={`text-right ${
-                aiCoreStatus?.vaultPresent ? "text-[#4FB39A]" : "text-[#8B93A7]"
+                aiCoreStatus?.vaultPresent ? "text-status-complete" : "text-ink-secondary"
               }`}
             >
               {aiCoreStatus?.vaultPresent ? "LINKED" : "OPTIONAL"}
             </span>
           </div>
 
-          <div className="space-y-1.5 pt-1 border-t border-[#242936]/70">
-            <label className="block text-[9px] uppercase text-[#5A6275]">
+          <div className="space-y-1.5 pt-1 border-t border-hairline/70">
+            <label className="block text-micro uppercase text-ink-tertiary">
               Compute Mode (Saved Per Account)
             </label>
             <select
@@ -924,7 +1067,7 @@ export function RelicChatPage() {
                   setSidecarBusy(false);
                 }
               }}
-              className="w-full bg-[#090A0D] border border-[#242936] px-2 py-1 text-[10px] text-[#E6E8EE]"
+              className="w-full bg-surface-canvas border border-hairline px-2 py-1 text-micro text-ink"
             >
               <option value="cpu">CPU Only (Zero ED VRAM impact)</option>
               <option value="vulkan">Vulkan GPU Offload</option>
@@ -936,7 +1079,7 @@ export function RelicChatPage() {
                   type="button"
                   disabled={sidecarBusy || llmStarting}
                   onClick={() => void handleStartSidecar()}
-                  className="flex-1 px-2.5 py-1.5 border border-[#3B9EFF]/60 bg-[#3B9EFF]/15 text-[#6CC6FF] hover:bg-[#3B9EFF]/25 text-[10px] uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
+                  className="flex-1 px-2.5 py-1.5 border border-accent/60 bg-accent/15 text-accent-hi hover:bg-accent/25 text-micro uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
                 >
                   <Play className="w-3 h-3" />
                   <span>{llmStarting ? "Starting..." : "Verify & Start"}</span>
@@ -946,7 +1089,7 @@ export function RelicChatPage() {
                   type="button"
                   disabled={sidecarBusy}
                   onClick={() => void handleStopSidecar()}
-                  className="flex-1 px-2.5 py-1.5 border border-[#D93848]/50 bg-[#D93848]/10 text-[#F04E5E] hover:bg-[#D93848]/20 text-[10px] uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
+                  className="flex-1 px-2.5 py-1.5 border border-status-critical/50 bg-status-critical/10 text-status-warning hover:bg-status-critical/20 text-micro uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
                 >
                   <Square className="w-3 h-3" />
                   <span>Stop Sidecar</span>
@@ -956,131 +1099,134 @@ export function RelicChatPage() {
           </div>
 
           {displayedError && (
-            <div className="p-2 border border-[#D93848]/50 bg-[#D93848]/10 text-[10px] text-[#FFD4D8] break-words">
+            <div className="p-2 border border-status-critical/50 bg-status-critical/10 text-micro text-status-critical break-words">
               {displayedError}
             </div>
           )}
         </div>
 
         {/* Sandboxed UI Tools */}
-        <div className="border border-[#242936] bg-[#0D0F14] p-3 space-y-2">
-          <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-[#EDF2FA]">
+        <div className="border border-hairline bg-surface-inset p-3 space-y-2">
+          <div className="flex items-center justify-between text-micro uppercase tracking-wider text-ink">
             <span>Sandboxed Tools</span>
-            <span className="inline-flex items-center gap-1 text-[9px] text-[#5A6275]">
+            <span className="inline-flex items-center gap-1 text-micro text-ink-tertiary">
               <Lock className="w-2.5 h-2.5" />
-              5 ALLOWED
+              10 ALLOWED
             </span>
           </div>
 
-          <div className="space-y-1.5 text-[10px]">
+          <div className="space-y-1.5 text-micro">
             <button
               type="button"
-              onClick={() => {
-                pushEntry("user", "Run depot bottleneck diagnostic");
-                pushEntry(
-                  "relic",
-                  executeWhitelistedTool("query_depot_bottleneck"),
-                  "query_depot_bottleneck",
-                  "DETERMINISTIC"
-                );
-              }}
-              className="w-full px-2.5 py-1.5 border border-[#242936] bg-[#090A0D] text-[#E6E8EE] hover:border-[#3B9EFF] flex items-center gap-2 cursor-pointer"
+              onClick={() => runRailTool("Run depot bottleneck diagnostic", "query_depot_bottleneck")}
+              className="w-full px-2.5 py-1.5 border border-hairline bg-surface-canvas text-ink hover:border-accent flex items-center gap-2 cursor-pointer"
             >
-              <Truck className="w-3.5 h-3.5 text-[#D99B38] shrink-0" />
+              <Truck className="w-3.5 h-3.5 text-status-active shrink-0" />
               <span>Depot Bottlenecks</span>
             </button>
             <button
               type="button"
-              onClick={() => {
-                pushEntry("user", "Inspect staged HIP 88323 carriers");
-                pushEntry(
-                  "relic",
-                  executeWhitelistedTool("query_carrier_staging"),
-                  "query_carrier_staging",
-                  "DETERMINISTIC"
-                );
-              }}
-              className="w-full px-2.5 py-1.5 border border-[#242936] bg-[#090A0D] text-[#E6E8EE] hover:border-[#3B9EFF] flex items-center gap-2 cursor-pointer"
+              onClick={() => runRailTool("Inspect staged HIP 88323 carriers", "query_carrier_staging")}
+              className="w-full px-2.5 py-1.5 border border-hairline bg-surface-canvas text-ink hover:border-accent flex items-center gap-2 cursor-pointer"
             >
-              <Ship className="w-3.5 h-3.5 text-[#6CC6FF] shrink-0" />
+              <Ship className="w-3.5 h-3.5 text-accent-hi shrink-0" />
               <span>Staged Carriers</span>
             </button>
             <button
               type="button"
-              onClick={() => {
-                pushEntry("user", "Evaluate Trailblazers T2/T3 ledger");
-                pushEntry(
-                  "relic",
-                  executeWhitelistedTool("simulate_slot_plan"),
-                  "simulate_slot_plan",
-                  "DETERMINISTIC"
-                );
-              }}
-              className="w-full px-2.5 py-1.5 border border-[#242936] bg-[#090A0D] text-[#E6E8EE] hover:border-[#3B9EFF] flex items-center gap-2 cursor-pointer"
+              onClick={() => runRailTool("Evaluate Trailblazers T2/T3 ledger", "simulate_slot_plan")}
+              className="w-full px-2.5 py-1.5 border border-hairline bg-surface-canvas text-ink hover:border-accent flex items-center gap-2 cursor-pointer"
             >
-              <Compass className="w-3.5 h-3.5 text-[#4FB39A] shrink-0" />
+              <Compass className="w-3.5 h-3.5 text-status-complete shrink-0" />
               <span>Slot Plan Ledger</span>
             </button>
             <button
               type="button"
-              onClick={() => {
-                pushEntry("user", "Focus System Map on BC 1");
-                pushEntry(
-                  "relic",
-                  executeWhitelistedTool("focus_body", { body: "BC 1" }),
-                  "focus_body",
-                  "DETERMINISTIC"
-                );
-              }}
-              className="w-full px-2.5 py-1.5 border border-[#242936] bg-[#090A0D] text-[#E6E8EE] hover:border-[#3B9EFF] flex items-center gap-2 cursor-pointer"
+              onClick={() => runRailTool("Focus System Map on BC 1", "focus_body", { body: "BC 1" })}
+              className="w-full px-2.5 py-1.5 border border-hairline bg-surface-canvas text-ink hover:border-accent flex items-center gap-2 cursor-pointer"
             >
-              <Crosshair className="w-3.5 h-3.5 text-[#3B9EFF] shrink-0" />
+              <Crosshair className="w-3.5 h-3.5 text-accent shrink-0" />
               <span>Focus Map: BC 1</span>
             </button>
             <button
               type="button"
-              onClick={() => {
-                pushEntry("user", "Project 4D orbits +30d");
-                pushEntry(
-                  "relic",
-                  executeWhitelistedTool("set_map_epoch", { offset: "+30d" }),
-                  "set_map_epoch",
-                  "DETERMINISTIC"
-                );
-              }}
-              className="w-full px-2.5 py-1.5 border border-[#242936] bg-[#090A0D] text-[#E6E8EE] hover:border-[#3B9EFF] flex items-center gap-2 cursor-pointer"
+              onClick={() => runRailTool("Project 4D orbits +30d", "set_map_epoch", { offset: "+30d" })}
+              className="w-full px-2.5 py-1.5 border border-hairline bg-surface-canvas text-ink hover:border-accent flex items-center gap-2 cursor-pointer"
             >
-              <Clock className="w-3.5 h-3.5 text-[#8B93A7] shrink-0" />
+              <Clock className="w-3.5 h-3.5 text-ink-secondary shrink-0" />
               <span>Project Epoch +30d</span>
+            </button>
+            {/* Plan 28 — read-only in-game tools (page is rendered inside <AiGate>) */}
+            <button
+              type="button"
+              onClick={() => runRailTool("Report my flight status", "get_flight_status")}
+              className="w-full px-2.5 py-1.5 border border-hairline bg-surface-canvas text-ink hover:border-accent flex items-center gap-2 cursor-pointer"
+            >
+              <Ship className="w-3.5 h-3.5 text-status-complete shrink-0" />
+              <span>Flight Status</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => runRailTool("Show the destination depot manifest", "query_depot_manifest")}
+              className="w-full px-2.5 py-1.5 border border-hairline bg-surface-canvas text-ink hover:border-accent flex items-center gap-2 cursor-pointer"
+            >
+              <Truck className="w-3.5 h-3.5 text-accent-hi shrink-0" />
+              <span>Destination Depot Manifest</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => runRailTool("Match my hold to active depots", "match_hold_to_depots")}
+              className="w-full px-2.5 py-1.5 border border-hairline bg-surface-canvas text-ink hover:border-accent flex items-center gap-2 cursor-pointer"
+            >
+              <Truck className="w-3.5 h-3.5 text-status-complete shrink-0" />
+              <span>Match Hold to Depots</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                runRailTool("Look up Shore Refinery", "lookup_body_or_station", { name: "Shore Refinery" })
+              }
+              className="w-full px-2.5 py-1.5 border border-hairline bg-surface-canvas text-ink hover:border-accent flex items-center gap-2 cursor-pointer"
+            >
+              <Compass className="w-3.5 h-3.5 text-status-active shrink-0" />
+              <span>Lookup: Shore Refinery</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => runRailTool("Search lore for Nadir", "search_lore", { query: "Nadir" })}
+              className="w-full px-2.5 py-1.5 border border-hairline bg-surface-canvas text-ink hover:border-accent flex items-center gap-2 cursor-pointer"
+            >
+              <FolderOpen className="w-3.5 h-3.5 text-ink-secondary shrink-0" />
+              <span>Lore Search: Nadir</span>
             </button>
           </div>
         </div>
 
         {/* Live Telemetry Fed Into Nadir */}
-        <div className="border border-[#242936] bg-[#0D0F14] p-3 space-y-1.5 text-[10px] text-[#8B93A7]">
-          <div className="text-[10px] uppercase tracking-wider text-[#EDF2FA]">
-            HIP 88323 Live Context
+        <div className="border border-hairline bg-surface-inset p-3 space-y-1.5 text-micro text-ink-secondary">
+          <div className="text-micro uppercase tracking-wider text-ink">
+            {snapshot?.systemName ?? "HIP 88323"} Live Context
           </div>
           <div className="flex justify-between">
             <span>Active Depots</span>
-            <span className="text-[#E6E8EE]">{activeDepotsCount}</span>
+            <span className="text-ink">{activeDepotsCount}</span>
           </div>
           <div className="flex justify-between">
             <span>Carriers In System</span>
-            <span className="text-[#6CC6FF]">{hipCarriersCount}</span>
+            <span className="text-accent-hi">{hipCarriersCount}</span>
           </div>
           <div className="flex justify-between">
             <span>Planned Slots</span>
-            <span className="text-[#E6E8EE]">{snapshot?.plans.length ?? 0}</span>
+            <span className="text-ink">{snapshot?.plans.length ?? 0}</span>
           </div>
           <div className="flex justify-between">
             <span>Layer</span>
-            <span className="text-[#E6E8EE] uppercase">
+            <span className="text-ink uppercase">
               {snapshot?.activeLayer ?? "local"}
             </span>
           </div>
           {import.meta.env.DEV && transcriptsPath && (
-            <div className="pt-2 border-t border-[#242936]/70 text-[9px] text-[#5A6275] break-all flex items-start gap-1.5">
+            <div className="pt-2 border-t border-hairline/70 text-micro text-ink-tertiary break-all flex items-start gap-1.5">
               <FolderOpen className="w-3 h-3 shrink-0 mt-0.5" />
               <span>{transcriptsPath}</span>
             </div>

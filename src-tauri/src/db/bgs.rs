@@ -1,8 +1,32 @@
 use super::types::{MinorFactionStatus, SurfacePoi, SystemBgsSnapshot, SystemConflict};
+use crate::journal::models::HIP_88323_ADDRESS;
 use rusqlite::{params, Connection, Result as SqlResult};
 
 pub fn record_surface_poi(
     conn: &Connection,
+    body_id: i64,
+    poi_name: &str,
+    category: &str,
+    latitude_deg: Option<f64>,
+    longitude_deg: Option<f64>,
+    ts: &str,
+) -> Result<(), String> {
+    record_surface_poi_for_system(
+        conn,
+        HIP_88323_ADDRESS,
+        body_id,
+        poi_name,
+        category,
+        latitude_deg,
+        longitude_deg,
+        ts,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn record_surface_poi_for_system(
+    conn: &Connection,
+    system_address: i64,
     body_id: i64,
     poi_name: &str,
     category: &str,
@@ -20,10 +44,10 @@ pub fn record_surface_poi(
     conn.execute(
         r#"
         INSERT INTO surface_pois (
-            poi_key, body_id, poi_name, category, latitude_deg, longitude_deg,
+            system_address, poi_key, body_id, poi_name, category, latitude_deg, longitude_deg,
             first_seen_at, last_seen_at, last_seen_day, sightings_count, distinct_days
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8, 1, 1)
-        ON CONFLICT(poi_key) DO UPDATE SET
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9, 1, 1)
+        ON CONFLICT(system_address, poi_key) DO UPDATE SET
             poi_name = excluded.poi_name,
             category = CASE WHEN surface_pois.category = 'settlement' THEN 'settlement' ELSE excluded.category END,
             latitude_deg = COALESCE(excluded.latitude_deg, surface_pois.latitude_deg),
@@ -37,26 +61,34 @@ pub fn record_surface_poi(
             END,
             last_seen_day = excluded.last_seen_day
         "#,
-        params![key, body_id, clean, category, latitude_deg, longitude_deg, ts, day],
+        params![system_address, key, body_id, clean, category, latitude_deg, longitude_deg, ts, day],
     )
     .map_err(|e| format!("record surface poi {clean}: {e}"))?;
     Ok(())
 }
 
 pub fn load_surface_pois(conn: &Connection) -> Result<Vec<SurfacePoi>, String> {
+    load_surface_pois_for_system(conn, HIP_88323_ADDRESS)
+}
+
+pub fn load_surface_pois_for_system(
+    conn: &Connection,
+    system_address: i64,
+) -> Result<Vec<SurfacePoi>, String> {
     let mut stmt = conn
         .prepare(
             r#"
             SELECT poi_key, body_id, poi_name, category, latitude_deg, longitude_deg,
                    first_seen_at, last_seen_at, sightings_count, distinct_days
             FROM surface_pois
+            WHERE system_address = ?1
             ORDER BY distinct_days DESC, sightings_count DESC, poi_name ASC
             "#,
         )
         .map_err(|e| format!("prepare surface_pois: {e}"))?;
 
     let rows: SqlResult<Vec<SurfacePoi>> = stmt
-        .query_map([], |r| {
+        .query_map(params![system_address], |r| {
             Ok(SurfacePoi {
                 poi_key: r.get(0)?,
                 body_id: r.get(1)?,
@@ -79,6 +111,14 @@ pub fn upsert_system_bgs_snapshot(
     conn: &Connection,
     snap: &SystemBgsSnapshot,
 ) -> Result<(), String> {
+    upsert_system_bgs_snapshot_for_system(conn, HIP_88323_ADDRESS, snap)
+}
+
+pub fn upsert_system_bgs_snapshot_for_system(
+    conn: &Connection,
+    system_address: i64,
+    snap: &SystemBgsSnapshot,
+) -> Result<(), String> {
     let factions_json = serde_json::to_string(&snap.factions).unwrap_or_else(|_| "[]".to_string());
     let conflicts_json =
         serde_json::to_string(&snap.conflicts).unwrap_or_else(|_| "[]".to_string());
@@ -86,10 +126,10 @@ pub fn upsert_system_bgs_snapshot(
     conn.execute(
         r#"
         INSERT INTO system_bgs_snapshots (
-            day_key, recorded_at, population, allegiance, government, security,
+            system_address, day_key, recorded_at, population, allegiance, government, security,
             economy, second_economy, controlling_faction, factions_json, conflicts_json
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
-        ON CONFLICT(day_key) DO UPDATE SET
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+        ON CONFLICT(system_address, day_key) DO UPDATE SET
             recorded_at = CASE WHEN excluded.recorded_at >= system_bgs_snapshots.recorded_at THEN excluded.recorded_at ELSE system_bgs_snapshots.recorded_at END,
             population = CASE WHEN excluded.recorded_at >= system_bgs_snapshots.recorded_at THEN excluded.population ELSE system_bgs_snapshots.population END,
             allegiance = CASE WHEN excluded.recorded_at >= system_bgs_snapshots.recorded_at THEN excluded.allegiance ELSE system_bgs_snapshots.allegiance END,
@@ -102,6 +142,7 @@ pub fn upsert_system_bgs_snapshot(
             conflicts_json = CASE WHEN excluded.recorded_at >= system_bgs_snapshots.recorded_at THEN excluded.conflicts_json ELSE system_bgs_snapshots.conflicts_json END
         "#,
         params![
+            system_address,
             snap.day_key,
             snap.recorded_at,
             snap.population,
@@ -123,20 +164,29 @@ pub fn load_system_bgs_history(
     conn: &Connection,
     limit: i64,
 ) -> Result<Vec<SystemBgsSnapshot>, String> {
+    load_system_bgs_history_for_system(conn, HIP_88323_ADDRESS, limit)
+}
+
+pub fn load_system_bgs_history_for_system(
+    conn: &Connection,
+    system_address: i64,
+    limit: i64,
+) -> Result<Vec<SystemBgsSnapshot>, String> {
     let mut stmt = conn
         .prepare(
             r#"
             SELECT day_key, recorded_at, population, allegiance, government, security,
                    economy, second_economy, controlling_faction, factions_json, conflicts_json
             FROM system_bgs_snapshots
+            WHERE system_address = ?1
             ORDER BY day_key DESC
-            LIMIT ?1
+            LIMIT ?2
             "#,
         )
         .map_err(|e| format!("prepare bgs_history: {e}"))?;
 
     let rows: SqlResult<Vec<SystemBgsSnapshot>> = stmt
-        .query_map(params![limit], |r| {
+        .query_map(params![system_address, limit], |r| {
             let fac_raw: String = r.get(9)?;
             let conf_raw: String = r.get(10)?;
             let factions: Vec<MinorFactionStatus> =

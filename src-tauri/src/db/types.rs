@@ -231,6 +231,7 @@ fn default_source() -> String {
 #[serde(rename_all = "camelCase")]
 pub(super) struct BaselinePayload {
     pub(super) system_name: String,
+    #[allow(dead_code)]
     pub(super) system_address: i64,
     pub(super) star_pos_ly: [f64; 3],
     pub(super) body_count: i64,
@@ -276,20 +277,58 @@ pub struct UserProfile {
     pub updated_at: String,
 }
 
+fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    Deserialize::deserialize(deserializer).map(Some)
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UserProfilePatch {
     pub cmdr_name: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub handle: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub squadron_title: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub timezone: Option<Option<String>>,
     pub bio: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub avatar_data_url: Option<Option<String>>,
     pub ship_cargo_capacity: Option<i64>,
     pub default_pad_size: Option<String>,
     pub default_sourcing_ly: Option<i64>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub home_carrier_market_id: Option<Option<i64>>,
     pub pinned_commodities: Option<Vec<String>>,
+}
+
+#[cfg(test)]
+mod patch_tests {
+    use super::*;
+
+    #[test]
+    fn user_profile_patch_distinguishes_null_from_omitted() {
+        let patch: UserProfilePatch = serde_json::from_str(
+            r#"{"handle": null, "avatarDataUrl": null, "homeCarrierMarketId": null}"#,
+        )
+        .expect("deserialize patch");
+        assert_eq!(patch.handle, Some(None));
+        assert_eq!(patch.avatar_data_url, Some(None));
+        assert_eq!(patch.home_carrier_market_id, Some(None));
+        assert_eq!(patch.squadron_title, None);
+        assert_eq!(patch.timezone, None);
+
+        let patch_set: UserProfilePatch = serde_json::from_str(
+            r#"{"handle": "ytec_cmdr", "homeCarrierMarketId": 3715220224}"#,
+        )
+        .expect("deserialize set patch");
+        assert_eq!(patch_set.handle, Some(Some("ytec_cmdr".to_string())));
+        assert_eq!(patch_set.home_carrier_market_id, Some(Some(3715220224)));
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -307,8 +346,56 @@ pub struct CommsMessageRecord {
     pub nonce_b64: Option<String>,
     pub sender_pubkey_b64: Option<String>,
     pub recipient_pubkey_b64: Option<String>,
+    pub key_epoch: Option<i64>,
     pub attachment_json: Option<String>,
     pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SquadronChannelKeyRecord {
+    pub epoch: i64,
+    pub recipient_user_id: String,
+    pub wrapped_key_b64: String,
+    pub nonce_b64: String,
+    pub sender_pubkey_b64: String,
+    pub created_by: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColonyRegion {
+    pub id: String,
+    pub name: String,
+    pub color_hex: String,
+    pub anchor_system_name: String,
+    pub description: String,
+    pub is_custom: bool,
+    pub sort_order: i64,
+    pub system_count: i64,
+    pub hydrated_count: i64,
+    pub total_population: i64,
+    pub center_ly: [f64; 3],
+    pub dist_from_home_ly: f64,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ManagedSystem {
+    pub system_address: i64,
+    pub name: String,
+    pub star_pos_ly: [f64; 3],
+    pub overseen_faction: String,
+    pub is_home: bool,
+    pub body_count: i64,
+    pub region_id: Option<String>,
+    pub control_status: String,
+    pub population: i64,
+    pub primary_economy: String,
+    pub hydrated: bool,
+    pub adopted_at: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -322,6 +409,8 @@ pub struct SystemSnapshot {
     pub ai_core_enabled: bool,
     pub local_only_mode: bool,
     pub db_location_label: String,
+    pub managed_systems: Vec<ManagedSystem>,
+    pub colony_regions: Vec<ColonyRegion>,
     pub bodies: Vec<SystemBody>,
     pub stations: Vec<StationInfo>,
     pub signals: Vec<SystemSignal>,
@@ -336,4 +425,10 @@ pub struct SystemSnapshot {
     pub system_bgs: Option<SystemBgsSnapshot>,
     pub bgs_history: Vec<SystemBgsSnapshot>,
     pub public_assets_synced_at: Option<String>,
+    /// Plan 39 F2: present only when set_active_system kept cached bodies after a failed import.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import_warning: Option<String>,
+    /// Plan 42: current plotted route (NavRoute.json + route events). None when no route is plotted.
+    #[serde(default)]
+    pub nav_route: Option<crate::journal::nav_route::NavRouteSnapshot>,
 }

@@ -43,31 +43,31 @@ export function DockedStationBanner({
     <div className="px-4 pt-2 shrink-0">
       <div className="max-w-[1480px] mx-auto w-full">
         <div
-          className={`flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border font-mono-tabular text-[11px] ${
+          className={`flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border font-mono-tabular text-caption ${
             live
-              ? "border-[#4FB39A]/45 bg-[#4FB39A]/8"
-              : "border-[#242936] bg-[#101218]"
+              ? "border-status-complete/45 bg-status-complete/8"
+              : "border-hairline bg-surface-panel"
           }`}
         >
           <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <Anchor className="w-3.5 h-3.5 text-[#6CC6FF] shrink-0" />
-            <span className="text-[9px] uppercase tracking-[0.16em] text-[#8B93A7]">
+            <Anchor className="w-3.5 h-3.5 text-accent-hi shrink-0" />
+            <span className="text-micro uppercase tracking-[0.16em] text-ink-secondary">
               Docked
             </span>
-            <span className="text-[#EDF2FA] font-semibold truncate">
+            <span className="text-ink font-semibold truncate">
               {market.stationName ?? "Unknown station"}
             </span>
             {market.systemName && (
-              <span className="text-[#8B93A7] truncate">· {market.systemName}</span>
+              <span className="text-ink-secondary truncate">· {market.systemName}</span>
             )}
             {live && (
-              <span className="px-1 text-[9px] border border-[#4FB39A]/50 bg-[#4FB39A]/15 text-[#4FB39A]">
+              <span className="px-1 text-micro border border-status-complete/50 bg-status-complete/15 text-status-complete">
                 LIVE MARKET
               </span>
             )}
             {cached && (
               <span
-                className="px-1 text-[9px] border border-[#D99B38]/45 bg-[#D99B38]/10 text-[#F5C97B]"
+                className="px-1 text-micro border border-status-active/45 bg-status-active/10 text-status-active"
                 title="Market.json on disk is from another station or visit; showing the locally cached snapshot from your last Commodity Market visit here."
               >
                 CACHED{when ? ` · ${when}` : ""}
@@ -78,25 +78,25 @@ export function DockedStationBanner({
           <div className="flex flex-wrap items-center gap-2">
             {usable ? (
               <>
-                <span className="text-[#8B93A7]">
-                  <strong className="text-[#4FB39A] font-semibold">{availableNeeded}</strong>
+                <span className="text-ink-secondary">
+                  <strong className="text-status-complete font-semibold">{availableNeeded}</strong>
                   {" of "}
                   {neededKeys.size} needed commodit{neededKeys.size === 1 ? "y" : "ies"} buyable here
                   {" · "}
                   {market.items.length} for sale
                 </span>
                 {cached && (
-                  <span className="text-[10px] text-[#F5C97B]">
+                  <span className="text-micro text-status-active">
                     Open the Commodity Market in-game to refresh
                   </span>
                 )}
                 <button
                   type="button"
                   onClick={() => setBuyableOnly(!buyableOnly)}
-                  className={`px-2 py-0.5 border text-[10px] inline-flex items-center gap-1 cursor-pointer ${
+                  className={`px-2 py-0.5 border text-micro inline-flex items-center gap-1 cursor-pointer ${
                     buyableOnly
-                      ? "border-[#4FB39A]/60 bg-[#4FB39A]/20 text-[#4FB39A]"
-                      : "border-[#32394B] bg-[#161922] text-[#E6E8EE] hover:border-[#4FB39A]"
+                      ? "border-status-complete/60 bg-status-complete/20 text-status-complete"
+                      : "border-line-strong bg-surface-elevated text-ink hover:border-status-complete"
                   }`}
                 >
                   <Filter className="w-2.5 h-2.5" />
@@ -104,7 +104,7 @@ export function DockedStationBanner({
                 </button>
               </>
             ) : (
-              <span className="text-[10px] text-[#F5C97B]">
+              <span className="text-micro text-status-active">
                 Open the Commodity Market in-game to load what this station sells
                 {market.marketFileStation &&
                 market.stationName &&

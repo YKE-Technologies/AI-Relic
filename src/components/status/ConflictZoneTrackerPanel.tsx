@@ -10,6 +10,7 @@ import {
 import { formatGalacticUtc } from "../../lib/orbital/galacticTime";
 import type { SystemConflict } from "../../lib/types";
 import { useCollapsibleSet } from "../../lib/useCollapsible";
+import { useAppStore } from "../../store/appStore";
 
 export type CzTier = "low" | "medium" | "high" | "ground";
 
@@ -23,10 +24,15 @@ export interface CzVictoryEntry {
 }
 
 const STORAGE_KEY = "airelic.bgs.czVictories.v1";
+const HIP_88323_ADDRESS = 560182888811;
 
-function loadEntries(): CzVictoryEntry[] {
+function loadEntries(systemAddress: number): CzVictoryEntry[] {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw =
+      window.localStorage.getItem(`${STORAGE_KEY}:${systemAddress}`) ??
+      (systemAddress === HIP_88323_ADDRESS
+        ? window.localStorage.getItem(STORAGE_KEY)
+        : null);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as CzVictoryEntry[]) : [];
@@ -59,15 +65,43 @@ export function ConflictZoneTrackerPanel({
 }: ConflictZoneTrackerPanelProps) {
   const sec = useCollapsibleSet("factions.cz_tracker");
   const collapsed = sec.isCollapsed("panel");
-  const [entries, setEntries] = useState<CzVictoryEntry[]>(loadEntries);
+  const systemAddress = useAppStore(
+    (s) => s.snapshot?.systemAddress ?? HIP_88323_ADDRESS
+  );
+  const [czState, setCzState] = useState<{
+    address: number;
+    entries: CzVictoryEntry[];
+  }>(() => ({ address: systemAddress, entries: loadEntries(systemAddress) }));
+  // Re-load cleanly when the active system changes (render-time adjustment).
+  if (czState.address !== systemAddress) {
+    setCzState({ address: systemAddress, entries: loadEntries(systemAddress) });
+  }
+  const entries =
+    czState.address === systemAddress
+      ? czState.entries
+      : loadEntries(systemAddress);
+  const setEntries = (
+    updater: CzVictoryEntry[] | ((prev: CzVictoryEntry[]) => CzVictoryEntry[])
+  ) => {
+    setCzState((prev) => {
+      const base =
+        prev.address === systemAddress ? prev.entries : loadEntries(systemAddress);
+      const next = typeof updater === "function" ? updater(base) : updater;
+      return { address: systemAddress, entries: next };
+    });
+  };
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+      if (czState.address !== systemAddress) return;
+      window.localStorage.setItem(
+        `${STORAGE_KEY}:${systemAddress}`,
+        JSON.stringify(czState.entries)
+      );
     } catch {
       // ignore storage quota errors
     }
-  }, [entries]);
+  }, [czState, systemAddress]);
 
   const logVictory = (conflictKey: string, sideName: string, tier: CzTier) => {
     const next: CzVictoryEntry = {
@@ -98,35 +132,35 @@ export function ConflictZoneTrackerPanel({
   const totalVictories = useMemo(() => entries.length, [entries]);
 
   return (
-    <section className="bg-[#101218] border border-[#242936] p-3.5 space-y-2.5 font-mono-tabular">
+    <section className="bg-surface-panel border border-hairline p-3.5 space-y-2.5 font-mono-tabular">
       <button
         type="button"
         onClick={() => sec.toggle("panel")}
-        className="w-full flex flex-wrap items-center justify-between gap-2 text-left text-[11px] uppercase tracking-[0.14em] text-[#EDF2FA] cursor-pointer"
+        className="w-full flex flex-wrap items-center justify-between gap-2 text-left text-caption uppercase tracking-[0.14em] text-ink cursor-pointer"
       >
         <span className="inline-flex items-center gap-1.5">
           {collapsed ? (
-            <ChevronRight className="w-3.5 h-3.5 text-[#8B93A7]" />
+            <ChevronRight className="w-3.5 h-3.5 text-ink-secondary" />
           ) : (
-            <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7]" />
+            <ChevronDown className="w-3.5 h-3.5 text-ink-secondary" />
           )}
-          <Swords className="w-3.5 h-3.5 text-[#D99B38]" />
+          <Swords className="w-3.5 h-3.5 text-status-active" />
           <span>
             Conflict Zone Victory Coordinator ({conflicts.length} Active ·{" "}
             {totalVictories} CZ Wins Logged)
           </span>
         </span>
-        <span className="text-[10px] text-[#8B93A7] normal-case tracking-normal">
+        <span className="text-micro text-ink-secondary normal-case tracking-normal">
           Tick {dayKey}
         </span>
       </button>
 
       {!collapsed && (
-        <div className="border-t border-[#242936] pt-3 space-y-3">
+        <div className="border-t border-hairline pt-3 space-y-3">
           {conflicts.length === 0 ? (
-            <div className="bg-[#090A0D] border border-[#242936] p-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8B93A7]">
+            <div className="bg-surface-canvas border border-hairline p-3 flex flex-wrap items-center justify-between gap-2 text-caption text-ink-secondary">
               <span className="inline-flex items-center gap-2">
-                <Shield className="w-4 h-4 text-[#4FB39A] shrink-0" />
+                <Shield className="w-4 h-4 text-status-complete shrink-0" />
                 <span>
                   HIP 88323 is currently at peace — no active War, Civil War, or
                   Election detected in the latest BGS tick. When two factions
@@ -157,14 +191,14 @@ export function ConflictZoneTrackerPanel({
                 return (
                   <div
                     key={key}
-                    className="bg-[#090A0D] border border-[#D99B38]/45 p-3 space-y-2.5"
+                    className="bg-surface-canvas border border-status-active/45 p-3 space-y-2.5"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="px-1.5 py-0.5 text-[9px] uppercase border border-[#D99B38]/60 bg-[#D99B38]/15 text-[#F5C97B]">
+                        <span className="px-1.5 py-0.5 text-micro uppercase border border-status-active/60 bg-status-active/15 text-status-active">
                           {c.warType} · {c.status || "ACTIVE"}
                         </span>
-                        <span className="text-xs text-[#EDF2FA] font-semibold">
+                        <span className="text-xs text-ink font-semibold">
                           {c.faction1.name} ({c.faction1.wonDays}) vs{" "}
                           {c.faction2.name} ({c.faction2.wonDays})
                         </span>
@@ -174,7 +208,7 @@ export function ConflictZoneTrackerPanel({
                           type="button"
                           onClick={() => clearConflict(key)}
                           title="Reset logged CZ victories for this conflict"
-                          className="px-2 py-0.5 text-[9px] border border-[#242936] text-[#8B93A7] hover:text-[#F04E5E] inline-flex items-center gap-1 cursor-pointer"
+                          className="px-2 py-0.5 text-micro border border-hairline text-ink-secondary hover:text-status-warning inline-flex items-center gap-1 cursor-pointer"
                         >
                           <RotateCcw className="w-2.5 h-2.5" />
                           <span>Reset Tally</span>
@@ -189,28 +223,28 @@ export function ConflictZoneTrackerPanel({
                       ].map(({ side, tally, accent }) => (
                         <div
                           key={side.name}
-                          className="bg-[#101218] border border-[#242936] p-2.5 space-y-2"
+                          className="bg-surface-panel border border-hairline p-2.5 space-y-2"
                           style={{ borderLeftWidth: 2, borderLeftColor: accent }}
                         >
                           <div className="flex items-center justify-between gap-2">
                             <div className="min-w-0">
-                              <div className="text-xs font-semibold text-[#EDF2FA] truncate">
+                              <div className="text-xs font-semibold text-ink truncate">
                                 {side.name}
                               </div>
-                              <div className="text-[9.5px] text-[#8B93A7]">
+                              <div className="text-micro text-ink-secondary">
                                 Stake: {side.stake || "None"} · Days Won:{" "}
-                                <strong className="text-[#EDF2FA]">
+                                <strong className="text-ink">
                                   {side.wonDays} / 4
                                 </strong>
                               </div>
                             </div>
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] border border-[#4FB39A]/45 bg-[#4FB39A]/12 text-[#4FB39A] shrink-0">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 text-micro border border-status-complete/45 bg-status-complete/12 text-status-complete shrink-0">
                               <Trophy className="w-3 h-3" />
                               <span>{tally.total} CZ</span>
                             </span>
                           </div>
 
-                          <div className="text-[9.5px] text-[#8B93A7] flex flex-wrap gap-2">
+                          <div className="text-micro text-ink-secondary flex flex-wrap gap-2">
                             <span>Low: {tally.low}</span>
                             <span>Med: {tally.medium}</span>
                             <span>High: {tally.high}</span>
@@ -218,14 +252,14 @@ export function ConflictZoneTrackerPanel({
                           </div>
 
                           {!isElection && (
-                            <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-[#242936]/70">
+                            <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-hairline/70">
                               {(["low", "medium", "high", "ground"] as const).map(
                                 (tier) => (
                                   <button
                                     key={tier}
                                     type="button"
                                     onClick={() => logVictory(key, side.name, tier)}
-                                    className="px-2 py-0.5 text-[9.5px] uppercase border border-[#3B9EFF]/45 bg-[#3B9EFF]/10 text-[#6CC6FF] hover:bg-[#3B9EFF]/25 cursor-pointer"
+                                    className="px-2 py-0.5 text-micro uppercase border border-accent/45 bg-accent/10 text-accent-hi hover:bg-accent/25 cursor-pointer"
                                   >
                                     +1 {tier}
                                   </button>
@@ -235,7 +269,7 @@ export function ConflictZoneTrackerPanel({
                                 <button
                                   type="button"
                                   onClick={() => undoLastFor(key, side.name)}
-                                  className="px-1.5 py-0.5 text-[9.5px] border border-[#242936] text-[#8B93A7] hover:text-[#F04E5E] cursor-pointer ml-auto"
+                                  className="px-1.5 py-0.5 text-micro border border-hairline text-ink-secondary hover:text-status-warning cursor-pointer ml-auto"
                                 >
                                   Undo
                                 </button>
@@ -247,23 +281,23 @@ export function ConflictZoneTrackerPanel({
                     </div>
 
                     {cEntries.length > 0 && (
-                      <div className="pt-1.5 border-t border-[#242936]/70 space-y-1">
-                        <div className="text-[9px] uppercase text-[#8B93A7]">
+                      <div className="pt-1.5 border-t border-hairline/70 space-y-1">
+                        <div className="text-micro uppercase text-ink-secondary">
                           Recent Logged CZ Victories
                         </div>
-                        <div className="max-h-24 overflow-y-auto space-y-0.5 text-[10px] text-[#8B93A7]">
+                        <div className="max-h-24 overflow-y-auto space-y-0.5 text-micro text-ink-secondary">
                           {cEntries.slice(0, 8).map((e) => (
                             <div
                               key={e.id}
                               className="flex items-center justify-between gap-2"
                             >
                               <span className="truncate">
-                                <strong className="text-[#EDF2FA]">
+                                <strong className="text-ink">
                                   {e.sideName}
                                 </strong>{" "}
                                 · {e.tier.toUpperCase()} CZ · CMDR {e.cmdrName}
                               </span>
-                              <span className="text-[9px] text-[#5A6275] shrink-0">
+                              <span className="text-micro text-ink-tertiary shrink-0">
                                 {e.galacticUtc}
                               </span>
                             </div>

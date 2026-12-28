@@ -22,7 +22,7 @@ use crate::AppState;
 use chrono::Utc;
 use serde::Serialize;
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -60,7 +60,7 @@ pub async fn update_user_profile(
     state: State<'_, AppState>,
     patch: UserProfilePatch,
 ) -> Result<UserProfile, String> {
-    let session = discord_ytec::load_session();
+    let session = discord_ytec::ensure_fresh_session().await;
     let updated = {
         let conn = state
             .db
@@ -111,40 +111,45 @@ pub fn get_journal_status(state: State<'_, AppState>) -> Result<JournalStatus, S
 }
 
 #[tauri::command]
-pub fn import_local_journals(
+pub async fn import_local_journals(
     app: AppHandle,
-    state: State<'_, AppState>,
     full_reset: Option<bool>,
 ) -> Result<JournalStatus, String> {
-    let report = {
+    let app_bg = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app_bg.state::<AppState>();
+        let report = {
+            let conn = state
+                .db
+                .lock()
+                .map_err(|_| "Database lock poisoned".to_string())?;
+            if full_reset.unwrap_or(false) {
+                db::reset_journal_replay_state(&conn)?;
+            }
+            let dir = journal::resolve_journal_dir(&conn);
+            journal::parser::ingest_directory(&conn, &dir)?
+        };
+
+        if report.journal_changed || report.lines_processed > 0 {
+            if let Ok(mut rt) = state.journal.lock() {
+                rt.last_event_at = Some(Utc::now().to_rfc3339());
+                rt.last_error = None;
+            }
+            journal::emit_ingest_events(&app_bg, &report);
+        }
+
         let conn = state
             .db
             .lock()
             .map_err(|_| "Database lock poisoned".to_string())?;
-        if full_reset.unwrap_or(false) {
-            db::reset_journal_replay_state(&conn)?;
-        }
-        let dir = journal::resolve_journal_dir(&conn);
-        journal::parser::ingest_directory(&conn, &dir)?
-    };
-
-    if report.journal_changed || report.lines_processed > 0 {
-        if let Ok(mut rt) = state.journal.lock() {
-            rt.last_event_at = Some(Utc::now().to_rfc3339());
-            rt.last_error = None;
-        }
-        journal::emit_ingest_events(&app, &report);
-    }
-
-    let conn = state
-        .db
-        .lock()
-        .map_err(|_| "Database lock poisoned".to_string())?;
-    let rt = state
-        .journal
-        .lock()
-        .map_err(|_| "Journal state lock poisoned".to_string())?;
-    Ok(journal::build_status(&conn, &rt))
+        let rt = state
+            .journal
+            .lock()
+            .map_err(|_| "Journal state lock poisoned".to_string())?;
+        Ok(journal::build_status(&conn, &rt))
+    })
+    .await
+    .map_err(|e| format!("import_local_journals task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -203,14 +208,31 @@ pub async fn upsert_plan_item(
     mut item: ConstructionPlanItem,
 ) -> Result<ConstructionPlanItem, String> {
     item.updated_at = Utc::now().to_rfc3339();
-    let session = discord_ytec::load_session();
-    let profile = {
+    let local_only = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        if item.layer == "global" {
+            db::require_online_mode(&conn)?;
+        }
+        db::is_local_only_mode(&conn)
+    };
+    let session = if local_only {
+        None
+    } else {
+        discord_ytec::ensure_fresh_session().await
+    };
+    let (profile, active_sys) = {
         let conn = state
             .db
             .lock()
             .map_err(|_| "Database lock poisoned".to_string())?;
         let pilot = db::load_pilot_state(&conn)?;
-        db::resolve_active_profile(&conn, session.as_ref(), &pilot)?
+        (
+            db::resolve_active_profile(&conn, session.as_ref(), &pilot)?,
+            db::get_active_system_address(&conn),
+        )
     };
     if item.owner_user_id.is_none() {
         item.owner_user_id = Some(profile.user_id.clone());
@@ -222,6 +244,7 @@ pub async fn upsert_plan_item(
         if let Some(ref s) = session {
             let payload = serde_json::json!({
                 "id": item.id,
+                "system_address": active_sys,
                 "body_id": item.body_id,
                 "slot_kind": item.slot_kind,
                 "slot_index": item.slot_index,
@@ -247,20 +270,25 @@ pub async fn upsert_plan_item(
 
 #[tauri::command]
 pub async fn delete_plan_item(state: State<'_, AppState>, id: String) -> Result<(), String> {
-    let layer: Option<String> = {
+    let (layer, local_only): (Option<String>, bool) = {
         let conn = state
             .db
             .lock()
             .map_err(|_| "Database lock poisoned".to_string())?;
-        conn.query_row(
-            "SELECT layer FROM construction_plans WHERE id = ?1",
-            rusqlite::params![id],
-            |r| r.get(0),
-        )
-        .ok()
+        let layer: Option<String> = conn
+            .query_row(
+                "SELECT layer FROM construction_plans WHERE id = ?1",
+                rusqlite::params![id],
+                |r| r.get(0),
+            )
+            .ok();
+        if layer.as_deref() == Some("global") {
+            db::require_online_mode(&conn)?;
+        }
+        (layer, db::is_local_only_mode(&conn))
     };
-    if layer.as_deref() == Some("global") {
-        if let Some(session) = discord_ytec::load_session() {
+    if !local_only && layer.as_deref() == Some("global") {
+        if let Some(session) = discord_ytec::ensure_fresh_session().await {
             ytec_client::delete_architect_plan_item(&session, &id).await?;
         }
     }
@@ -349,7 +377,7 @@ pub async fn sync_hip_88323_public_assets(
         system_assets::persist_public_station_records(&conn, &records, &synced_at)?
     };
 
-    let _ = app.emit("journal:updated", &synced_at);
+    let _ = app.emit("journal://updated", &synced_at);
 
     Ok(PublicAssetsSyncSummary {
         spansh_stations,
@@ -368,7 +396,18 @@ pub async fn claim_hauling_task(
     commodity_symbol: String,
     tons: i64,
 ) -> Result<HaulerClaimItem, String> {
-    let session = discord_ytec::load_session();
+    let local_only = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        db::is_local_only_mode(&conn)
+    };
+    let session = if local_only {
+        None
+    } else {
+        discord_ytec::ensure_fresh_session().await
+    };
     let claim = {
         let conn = state
             .db
@@ -406,8 +445,17 @@ pub async fn release_hauling_task(
     state: State<'_, AppState>,
     claim_id: String,
 ) -> Result<(), String> {
-    if let Some(session) = discord_ytec::load_session() {
-        let _ = ytec_client::delete_hauler_claim_remote(&session, &claim_id).await;
+    let local_only = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        db::is_local_only_mode(&conn)
+    };
+    if !local_only {
+        if let Some(session) = discord_ytec::ensure_fresh_session().await {
+            let _ = ytec_client::delete_hauler_claim_remote(&session, &claim_id).await;
+        }
     }
     let conn = state
         .db
@@ -424,12 +472,19 @@ pub async fn query_commodity_sources(
     pad_size: String,
     max_ly: f64,
 ) -> Result<Vec<CommoditySourceResult>, String> {
-    let local_only = {
+    let (local_only, ref_coords) = {
         let conn = state
             .db
             .lock()
             .map_err(|_| "Database lock poisoned".to_string())?;
-        db::get_setting_bool(&conn, "local_only_mode").unwrap_or(false)
+        let local_only = db::get_setting_bool(&conn, "local_only_mode").unwrap_or(false);
+        let active_sys = db::get_active_system_address(&conn);
+        let coords = db::get_managed_system(&conn, active_sys)
+            .ok()
+            .flatten()
+            .map(|m| m.star_pos_ly)
+            .unwrap_or(market_query::HIP_88323_COORDS);
+        (local_only, coords)
     };
     market_query::query_spansh_commodity_sources(
         &commodity,
@@ -437,6 +492,42 @@ pub async fn query_commodity_sources(
         &pad_size,
         max_ly,
         local_only,
+        ref_coords,
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn query_multi_commodity_sources(
+    state: State<'_, AppState>,
+    items: Vec<market_query::MultiCommodityQueryItem>,
+    pad_size: String,
+    max_ly: f64,
+    max_age_hours: Option<i64>,
+    exclude_carriers: bool,
+) -> Result<Vec<market_query::MultiCommoditySourceResult>, String> {
+    let (local_only, ref_coords) = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        let local_only = db::get_setting_bool(&conn, "local_only_mode").unwrap_or(false);
+        let active_sys = db::get_active_system_address(&conn);
+        let coords = db::get_managed_system(&conn, active_sys)
+            .ok()
+            .flatten()
+            .map(|m| m.star_pos_ly)
+            .unwrap_or(market_query::HIP_88323_COORDS);
+        (local_only, coords)
+    };
+    market_query::query_spansh_multi_commodity_sources(
+        &items,
+        &pad_size,
+        max_ly,
+        max_age_hours,
+        exclude_carriers,
+        local_only,
+        ref_coords,
     )
     .await
 }
@@ -539,6 +630,7 @@ pub async fn refresh_frontier_carrier(
             .db
             .lock()
             .map_err(|_| "Database lock poisoned".to_string())?;
+        db::require_online_mode(&conn)?;
         let last_str = db::get_setting_str(&conn, "last_capi_refresh_at");
         let pilot = db::load_pilot_state(&conn)?;
         (
@@ -661,22 +753,57 @@ pub async fn sync_global_state(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<SyncSummary, String> {
-    let session = discord_ytec::ensure_fresh_session()
-        .await
-        .ok_or_else(|| "Sign in with Discord (YTEC) before syncing Global HIP 88323 state.".to_string())?;
-
-    let (depots, carriers) = {
+    {
         let conn = state
             .db
             .lock()
             .map_err(|_| "Database lock poisoned".to_string())?;
-        (db::load_active_depots(&conn)?, db::load_fleet_carriers(&conn)?)
+        db::require_online_mode(&conn)?;
+    }
+    let session = discord_ytec::ensure_fresh_session()
+        .await
+        .ok_or_else(|| "Sign in with Discord (YTEC) before syncing Global HIP 88323 state.".to_string())?;
+
+    let (managed_names, depots, carriers) = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        let managed_names: Vec<String> = db::list_managed_systems(&conn)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|m| m.name)
+            .collect();
+        (
+            managed_names,
+            db::load_all_active_depots_with_system(&conn)?,
+            db::load_fleet_carriers(&conn)?,
+        )
     };
 
-    let (plans, g_depots, g_carriers, g_claims) =
-        ytec_client::sync_global_ytec(&session, &depots, &carriers).await?;
-    let g_profiles = ytec_client::fetch_ytec_roster_profiles(&session).await;
-    let g_comms = ytec_client::fetch_comms_messages(&session).await;
+    let (plans, g_depots, g_carriers, g_claims) = ytec_client::sync_global_ytec(
+        &session,
+        &managed_names,
+        &depots,
+        &carriers,
+    )
+    .await?;
+    // Plan 54 (D1 & D2): retry any pending remote comms deletes and pending E2EE channel-key
+    // re-wraps BEFORE fetching and merging remote state so neither can resurrect or overwrite.
+    retry_pending_comms_deletes(&state, &session).await;
+    retry_pending_channel_key_rewrap(&state, &session).await;
+
+    let (g_regions, g_managed, g_squadron, g_profiles, g_channel_keys, g_comms) = tokio::join!(
+        ytec_client::pull_colony_regions(&session),
+        ytec_client::pull_managed_systems(&session),
+        ytec_client::pull_squadron_registry(&session),
+        ytec_client::fetch_ytec_roster_profiles(&session),
+        ytec_client::fetch_channel_key_envelopes(&session),
+        ytec_client::fetch_comms_messages(&session),
+    );
+    let current_pubkey = e2ee::load_or_create_identity()
+        .ok()
+        .map(|(_, info)| info.public_key_b64);
 
     let summary = {
         let conn = state
@@ -686,7 +813,31 @@ pub async fn sync_global_state(
         let s = ytec_client::apply_global_sync_to_sqlite(
             &conn, &plans, &g_depots, &g_carriers, &g_claims,
         )?;
+        let _ = ytec_client::merge_colony_regions_into_sqlite(&conn, &g_regions);
+        let _ = ytec_client::merge_managed_systems_into_sqlite(&conn, &g_managed);
+        if let Ok(Some((sq, facs))) = g_squadron {
+            let _ = db::save_squadron_profile(&conn, &sq);
+            for f in &facs {
+                let _ = db::upsert_squadron_faction(&conn, f);
+            }
+        }
         let _ = ytec_client::merge_roster_profiles_into_sqlite(&conn, &g_profiles);
+        match g_channel_keys {
+            Ok(ref keys) => {
+                let _ = ytec_client::merge_channel_key_envelopes_into_sqlite_with_identity(
+                    &conn,
+                    keys,
+                    current_pubkey.as_deref(),
+                );
+            }
+            Err(ref err) => {
+                crate::diagnostics::log_line(
+                    "WARN",
+                    "e2ee.sync",
+                    &format!("Skipping channel key merge because remote fetch failed: {err}"),
+                );
+            }
+        }
         let _ = ytec_client::merge_comms_messages_into_sqlite(&conn, &g_comms);
         s
     };
@@ -715,11 +866,19 @@ fn sync_ai_core_to_active_account(app: &AppHandle, state: &State<'_, AppState>) 
     let Ok((user_id, prefs)) = resolve_active_account_and_prefs(state) else {
         return;
     };
+    let budget = {
+        let conn = match state.db.lock() {
+            Ok(c) => c,
+            Err(_) => return,
+        };
+        db::load_account_ai_budget_prefs(&conn, &user_id)
+    };
     let (status, should_autostart) = {
         let Ok(mut ai) = state.ai_core.lock() else {
             return;
         };
         ai.apply_account_prefs(&user_id, &prefs);
+        ai.apply_budget_prefs(budget);
         let need_start = ai.should_autostart();
         (ai.status(), need_start)
     };
@@ -727,6 +886,8 @@ fn sync_ai_core_to_active_account(app: &AppHandle, state: &State<'_, AppState>) 
     if should_autostart {
         crate::spawn_ai_core_autostart(app.clone());
     }
+    // Plan 53 M53.1: re-evaluate per-account Local Control Bridge on every active-account switch
+    crate::control_bridge::spawn_sync_control_bridge_to_active_account(app.clone());
 }
 
 #[tauri::command]
@@ -745,6 +906,9 @@ pub fn get_ai_core_status(
             || ai.compute_mode != prefs.compute_mode
         {
             ai.apply_account_prefs(&user_id, &prefs);
+            if let Ok(conn) = state.db.lock() {
+                ai.apply_budget_prefs(db::load_account_ai_budget_prefs(&conn, &user_id));
+            }
         }
         let need_start = ai.should_autostart();
         (ai.status(), need_start)
@@ -797,20 +961,89 @@ pub fn set_ai_core_enabled(
 }
 
 #[tauri::command]
-pub fn start_ai_core_verified(
+pub async fn start_ai_core_verified(
     app: AppHandle,
     state: State<'_, AppState>,
     binary_sha256: String,
     model_sha256: String,
 ) -> Result<AiCoreStatus, String> {
-    let status = {
+    // Plan 54 (D4): check opt-in and snapshot compute_mode briefly, then release the lock
+    // before SHA-256 hashing the 2.55 GB GGUF model on a blocking worker thread.
+    let compute_mode = {
         let mut ai = state
             .ai_core
             .lock()
             .map_err(|_| "AI core lock poisoned".to_string())?;
+        if !ai.enabled {
+            return Err(
+                "AI Relic Core is OFF by default. Explicitly opt in before starting.".to_string(),
+            );
+        }
         ai.manually_stopped = false;
-        ai.start_verified_sidecar(&binary_sha256, &model_sha256)?
+        ai.starting = true;
+        let st = ai.status();
+        let mode = ai.compute_mode.clone();
+        drop(ai);
+        let _ = app.emit("ai-core://status", &st);
+        mode
     };
+
+    let mode_for_worker = compute_mode.clone();
+    let bin_sha = binary_sha256.clone();
+    let mod_sha = model_sha256.clone();
+    let spawned = tauri::async_runtime::spawn_blocking(move || {
+        crate::ai_core::verify_and_spawn_sidecar_unlocked(&mode_for_worker, &bin_sha, &mod_sha)
+    })
+    .await
+    .map_err(|e| format!("AI core start task failed: {e}"))?;
+
+    let status = match spawned {
+        Ok((child, port, token, effective_mode, reason)) => {
+            let mut ai = state
+                .ai_core
+                .lock()
+                .map_err(|_| "AI core lock poisoned".to_string())?;
+            if !ai.enabled || ai.manually_stopped {
+                let mut discarded = child;
+                let _ = discarded.kill();
+                let _ = discarded.wait();
+                ai.stop_sidecar();
+                ai.starting = false;
+                let st = ai.status();
+                drop(ai);
+                let _ = app.emit("ai-core://status", &st);
+                return Err("AI Relic Core was stopped or disabled while starting.".to_string());
+            }
+            ai.binary_verified = true;
+            ai.model_verified = true;
+            ai.stop_sidecar();
+            ai.effective_compute_mode = Some(effective_mode);
+            ai.compute_decision_reason = Some(reason);
+            ai.idle_unloaded = false;
+            ai.touch_activity();
+            ai.set_sidecar_child(child);
+            ai.port = Some(port);
+            ai.bearer_token = Some(token);
+            ai.starting = false;
+            ai.manually_stopped = false;
+            ai.running_compute_mode = Some(compute_mode);
+            ai.pinned_binary_sha256 = binary_sha256.trim().to_ascii_lowercase();
+            ai.pinned_model_sha256 = model_sha256.trim().to_ascii_lowercase();
+            ai.last_error = None;
+            ai.status()
+        }
+        Err(err) => {
+            if let Ok(mut ai) = state.ai_core.lock() {
+                ai.starting = false;
+                ai.last_error = Some(err.clone());
+                let st = ai.status();
+                drop(ai);
+                let _ = app.emit("ai-core://status", &st);
+            }
+            return Err(err);
+        }
+    };
+
     if let Ok((user_id, _)) = resolve_active_account_and_prefs(&state) {
         if let Ok(conn) = state.db.lock() {
             let _ = db::save_account_ai_core_shas(&conn, &user_id, &binary_sha256, &model_sha256);
@@ -830,6 +1063,9 @@ pub fn stop_ai_core(app: AppHandle, state: State<'_, AppState>) -> Result<AiCore
         ai.stop_sidecar();
         ai.starting = false;
         ai.manually_stopped = true;
+        // Plan 29: a manual Stop is distinct from an idle unload and cancels any pending reply.
+        ai.idle_unloaded = false;
+        ai.cancel_queries();
         ai.status()
     };
     let _ = app.emit("ai-core://status", &status);
@@ -840,6 +1076,39 @@ pub fn stop_ai_core(app: AppHandle, state: State<'_, AppState>) -> Result<AiCore
 pub fn execute_relic_tool_check(tool_name: String) -> Result<bool, String> {
     ai_core::validate_relic_tool_call(&tool_name)?;
     Ok(true)
+}
+
+/// Plan 28 — read-only search_lore tool backend. Reads the local lore vault
+/// (relic-lore-v1.sqlite, opened read-only by query_vault_prompt_block) and returns the
+/// formatted lore block, or None when the vault is absent or nothing matches.
+/// Refuses while Nadir is disabled so Zero-AI Mode performs no AI-side work.
+#[tauri::command]
+pub fn search_lore_vault(
+    state: State<'_, AppState>,
+    query: String,
+) -> Result<Option<String>, String> {
+    let enabled = {
+        let ai = state
+            .ai_core
+            .lock()
+            .map_err(|_| "AI core lock poisoned".to_string())?;
+        ai.enabled
+    };
+    if !enabled {
+        return Err("Nadir is disabled; lore search is unavailable in Zero-AI Mode.".to_string());
+    }
+    let q = query.trim();
+    if q.is_empty() {
+        return Ok(None);
+    }
+    let q: String = q.chars().take(400).collect();
+    Ok(ai_core::lore_vault::query_vault_prompt_block(
+        &ai_core::default_vault_path(),
+        &q,
+        4,
+        2,
+        900,
+    ))
 }
 
 #[tauri::command]
@@ -866,28 +1135,333 @@ pub async fn download_ai_core_asset(
 
 #[tauri::command]
 pub async fn query_ai_core(
+    app: AppHandle,
     state: State<'_, AppState>,
     prompt: String,
     system_context: String,
+    history: Option<Vec<ai_core::RelicHistoryMessage>>,
 ) -> Result<RelicQueryReply, String> {
-    let (port, token) = {
-        let ai = state
+    run_ai_core_query(
+        app,
+        state,
+        prompt,
+        system_context,
+        None,
+        None,
+        history.unwrap_or_default(),
+    )
+    .await
+}
+
+/// Plan 25 M25.3 — one tool-result feedback round-trip. Appends a labeled [TOOL_RESULT <name>]
+/// block and asks Nadir for the final grounded answer. Shares Plan 29 cancellation, idle-restart,
+/// and Zero-AI guards with query_ai_core. since_cancel_epoch is the cancelEpoch returned by the
+/// first pass; if Cancel (or Stop / disable) bumped the epoch since then, the follow-up is refused.
+#[tauri::command]
+pub async fn query_ai_core_with_tool_result(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    prompt: String,
+    system_context: String,
+    tool_name: String,
+    tool_result: String,
+    since_cancel_epoch: Option<u64>,
+    history: Option<Vec<ai_core::RelicHistoryMessage>>,
+) -> Result<RelicQueryReply, String> {
+    ai_core::validate_relic_tool_call(tool_name.trim())?;
+    run_ai_core_query(
+        app,
+        state,
+        prompt,
+        system_context,
+        Some((tool_name.trim().to_string(), tool_result)),
+        since_cancel_epoch,
+        history.unwrap_or_default(),
+    )
+    .await
+}
+
+async fn run_ai_core_query(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    prompt: String,
+    system_context: String,
+    tool_feedback: Option<(String, String)>,
+    since_cancel_epoch: Option<u64>,
+    history: Vec<ai_core::RelicHistoryMessage>,
+) -> Result<RelicQueryReply, String> {
+    enum QueryTarget {
+        Ready(u16, String),
+        RestartIdle {
+            compute_mode: String,
+            bin_sha: String,
+            mod_sha: String,
+        },
+    }
+
+    let (target, cancel_rx, start_epoch) = {
+        let mut ai = state
             .ai_core
             .lock()
             .map_err(|_| "AI core lock poisoned".to_string())?;
         if !ai.enabled {
             return Err("AI Relic Core is OFF by default.".to_string());
         }
-        let port = ai
-            .port
-            .ok_or_else(|| "Local llama-server sidecar is not running.".to_string())?;
-        let token = ai
-            .bearer_token
-            .clone()
-            .ok_or_else(|| "Missing local sidecar session token.".to_string())?;
-        (port, token)
+        let cancel_rx = ai.query_cancel_receiver();
+        let start_epoch = *cancel_rx.borrow();
+        if let Some(since) = since_cancel_epoch {
+            if since != start_epoch {
+                return Err(ai_core::resource_budget::QUERY_CANCELLED_MESSAGE.to_string());
+            }
+        }
+        if ai.child.is_some() {
+            let port = ai
+                .port
+                .ok_or_else(|| "Local llama-server sidecar is not running.".to_string())?;
+            let token = ai
+                .bearer_token
+                .clone()
+                .ok_or_else(|| "Missing local sidecar session token.".to_string())?;
+            ai.touch_activity();
+            (QueryTarget::Ready(port, token), cancel_rx, start_epoch)
+        } else if ai.can_restart_after_idle_unload() {
+            // Plan 29 M29.2: transparent restart through the existing checksum-verified path.
+            ai.starting = true;
+            (
+                QueryTarget::RestartIdle {
+                    compute_mode: ai.compute_mode.clone(),
+                    bin_sha: ai.pinned_binary_sha256.clone(),
+                    mod_sha: ai.pinned_model_sha256.clone(),
+                },
+                cancel_rx,
+                start_epoch,
+            )
+        } else if ai.starting {
+            return Err(
+                "Local llama-server sidecar is verifying SHA-256 checksums and loading Nadir weights."
+                    .to_string(),
+            );
+        } else {
+            return Err("Local llama-server sidecar is not running.".to_string());
+        }
     };
-    ai_core::query_running_sidecar(port, &token, &prompt, &system_context).await
+
+    let (port, token) = match target {
+        QueryTarget::Ready(port, token) => (port, token),
+        QueryTarget::RestartIdle {
+            compute_mode,
+            bin_sha,
+            mod_sha,
+        } => {
+            let starting_status = {
+                let ai = state
+                    .ai_core
+                    .lock()
+                    .map_err(|_| "AI core lock poisoned".to_string())?;
+                ai.status()
+            };
+            let _ = app.emit("ai-core://status", &starting_status);
+            let spawned = tauri::async_runtime::spawn_blocking(move || {
+                ai_core::verify_and_spawn_sidecar_unlocked(&compute_mode, &bin_sha, &mod_sha)
+                    .map(|(child, port, token, effective, reason)| {
+                        (child, port, token, effective, reason, compute_mode)
+                    })
+            })
+            .await
+            .map_err(|e| {
+                if let Ok(mut ai) = state.ai_core.lock() {
+                    ai.starting = false;
+                }
+                format!("idle restart task failed: {e}")
+            })?;
+
+            let mut ai = state
+                .ai_core
+                .lock()
+                .map_err(|_| "AI core lock poisoned".to_string())?;
+            match spawned {
+                Ok((child, port, token, effective, reason, compute_mode)) => {
+                    // Zero-AI guard: never attach a sidecar that finished loading after Nadir was
+                    // turned off or the commander pressed Stop meanwhile.
+                    if !ai.enabled || ai.manually_stopped {
+                        let mut discarded = child;
+                        let _ = discarded.kill();
+                        let _ = discarded.wait();
+                        ai.starting = false;
+                        return Err("AI Relic Core is OFF by default.".to_string());
+                    }
+                    ai.stop_sidecar();
+                    ai.set_sidecar_child(child);
+                    ai.port = Some(port);
+                    ai.bearer_token = Some(token.clone());
+                    ai.binary_verified = true;
+                    ai.model_verified = true;
+                    ai.running_compute_mode = Some(compute_mode);
+                    ai.effective_compute_mode = Some(effective);
+                    ai.compute_decision_reason = Some(reason);
+                    ai.idle_unloaded = false;
+                    ai.starting = false;
+                    ai.last_error = None;
+                    ai.touch_activity();
+                    let status = ai.status();
+                    drop(ai);
+                    let _ = app.emit("ai-core://status", &status);
+                    (port, token)
+                }
+                Err(err) => {
+                    ai.starting = false;
+                    ai.last_error = Some(err.clone());
+                    let status = ai.status();
+                    drop(ai);
+                    let _ = app.emit("ai-core://status", &status);
+                    return Err(err);
+                }
+            }
+        }
+    };
+
+    {
+        let mut ai = state
+            .ai_core
+            .lock()
+            .map_err(|_| "AI core lock poisoned".to_string())?;
+        if !ai.enabled {
+            return Err("AI Relic Core is OFF by default.".to_string());
+        }
+        ai.in_flight_queries = ai.in_flight_queries.saturating_add(1);
+        ai.touch_activity();
+    }
+
+    // Plan 25: a Cancel during an idle restart (before this pass subscribed... subscribed at start)
+    // is still observed because cancel_rx was subscribed before the restart.
+    let cancelled_meanwhile = since_cancel_epoch
+        .map(|since| *cancel_rx.borrow() != since)
+        .unwrap_or(false);
+
+    let mut result = if cancelled_meanwhile {
+        Err(ai_core::resource_budget::QUERY_CANCELLED_MESSAGE.to_string())
+    } else {
+        match tool_feedback.as_ref() {
+            Some((tool_name, tool_result)) => {
+                ai_core::query_running_sidecar_with_tool_result_and_history_cancellable(
+                    port,
+                    &token,
+                    &prompt,
+                    &system_context,
+                    tool_name,
+                    tool_result,
+                    cancel_rx,
+                    &history,
+                )
+                .await
+            }
+            None => {
+                ai_core::query_running_sidecar_with_history_cancellable(
+                    port,
+                    &token,
+                    &prompt,
+                    &system_context,
+                    cancel_rx,
+                    &history,
+                )
+                .await
+            }
+        }
+    };
+
+    if let Ok(mut ai) = state.ai_core.lock() {
+        ai.in_flight_queries = ai.in_flight_queries.saturating_sub(1);
+        ai.touch_activity();
+    }
+    if let Ok(reply) = result.as_mut() {
+        reply.cancel_epoch = start_epoch;
+    }
+    result
+}
+
+/// Plan 29 M29.3 — drops the in-flight sidecar request so a pending reply ends cleanly.
+#[tauri::command]
+pub fn cancel_ai_core_query(state: State<'_, AppState>) -> Result<AiCoreStatus, String> {
+    let ai = state
+        .ai_core
+        .lock()
+        .map_err(|_| "AI core lock poisoned".to_string())?;
+    ai.cancel_queries();
+    Ok(ai.status())
+}
+
+/// Plan 29 — saves thread cap / idle unload / VRAM floor for the active account.
+/// threadCap = null or 0 restores the automatic cap. Does not change the Nadir opt-in.
+#[tauri::command]
+pub fn set_ai_resource_budget(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    thread_cap: Option<u32>,
+    idle_unload_minutes: Option<u32>,
+    vram_floor_mib: Option<u32>,
+) -> Result<AiCoreStatus, String> {
+    let (user_id, _) = resolve_active_account_and_prefs(&state)?;
+    let saved = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        let current = db::load_account_ai_budget_prefs(&conn, &user_id);
+        db::save_account_ai_budget_prefs(
+            &conn,
+            &user_id,
+            thread_cap,
+            idle_unload_minutes.unwrap_or(current.idle_unload_minutes),
+            vram_floor_mib.unwrap_or(current.vram_floor_mib),
+        )?
+    };
+    let status = {
+        let mut ai = state
+            .ai_core
+            .lock()
+            .map_err(|_| "AI core lock poisoned".to_string())?;
+        ai.apply_budget_prefs(saved);
+        ai.status()
+    };
+    let _ = app.emit("ai-core://status", &status);
+    Ok(status)
+}
+
+/// Plan 29 M29.5 — hook for Plan 34 sleep-time compute: true only when Nadir is enabled,
+/// memory is available, and Elite Dangerous is closed or the commander is docked.
+#[tauri::command]
+pub fn get_ai_background_compute_allowed(state: State<'_, AppState>) -> Result<bool, String> {
+    use crate::ai_core::resource_budget as rb;
+    let enabled = {
+        let ai = state
+            .ai_core
+            .lock()
+            .map_err(|_| "AI core lock poisoned".to_string())?;
+        ai.enabled
+    };
+    if !enabled {
+        return Ok(false);
+    }
+    let elite = rb::elite_dangerous_running();
+    let dir = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        journal::resolve_journal_dir(&conn)
+    };
+    let flags = read_status_json_file(&dir).and_then(|raw| raw.get("Flags").and_then(Value::as_u64));
+    let mode = state
+        .live_telemetry
+        .lock()
+        .ok()
+        .and_then(|rt| rt.self_anchor.as_ref().map(|a| a.mode.clone()));
+    let activity = rb::classify_game_activity(elite, flags, mode.as_deref());
+    Ok(rb::background_compute_allowed(
+        enabled,
+        activity,
+        rb::memory_pressure_detected(),
+    ))
 }
 
 #[tauri::command]
@@ -938,6 +1512,259 @@ pub struct CommsRoomBundle {
     pub messages: Vec<CommsMessageDto>,
     pub safety_number: Option<String>,
     pub voice_wing_url: Option<String>,
+    pub channel_key_epoch: Option<i64>,
+    pub channel_key_fingerprint: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SquadronChannelKeyInfo {
+    pub epoch: i64,
+    pub fingerprint: String,
+    pub wrapped_members: usize,
+}
+
+fn load_unwrapped_channel_keys(
+    conn: &rusqlite::Connection,
+    user_id: &str,
+    secret: &x25519_dalek::StaticSecret,
+) -> std::collections::HashMap<i64, [u8; 32]> {
+    let mut map = std::collections::HashMap::new();
+    let Ok(rows) = db::load_squadron_channel_keys_for_user(conn, user_id) else {
+        return map;
+    };
+    for row in rows {
+        if let Ok(key) = e2ee::unwrap_channel_key(
+            secret,
+            &row.sender_pubkey_b64,
+            row.epoch,
+            &row.wrapped_key_b64,
+            &row.nonce_b64,
+        ) {
+            map.insert(row.epoch, key);
+        }
+    }
+    map
+}
+
+fn ensure_or_create_channel_key_locked(
+    conn: &rusqlite::Connection,
+    profile: &UserProfile,
+    secret: &x25519_dalek::StaticSecret,
+    info: &E2eeIdentityInfo,
+    force_rotate: bool,
+    allow_mint: bool,
+) -> Result<(i64, [u8; 32], Vec<db::SquadronChannelKeyRecord>), String> {
+    if !force_rotate {
+        let keys = load_unwrapped_channel_keys(conn, &profile.user_id, secret);
+        if let Some((&epoch, &key)) = keys.iter().max_by_key(|(ep, _)| *ep) {
+            return Ok((epoch, key, Vec::new()));
+        }
+    }
+
+    if !allow_mint {
+        return Err(
+            "No Squadron Channel E2EE key has been wrapped for your account yet. Your public key has been published; ask a Squadron Architect to sync or rotate keys."
+                .to_string(),
+        );
+    }
+
+    let next_epoch = db::get_latest_channel_key_epoch(conn).max(0) + 1;
+    let raw_key = e2ee::generate_channel_key_bytes();
+    let now = Utc::now().to_rfc3339();
+
+    let mut targets: Vec<(String, String)> = vec![(profile.user_id.clone(), info.public_key_b64.clone())];
+    if let Ok(roster) = db::load_roster_profiles(conn) {
+        for m in roster {
+            if m.user_id == profile.user_id || !m.approved {
+                continue;
+            }
+            if let Some(pub_b64) = m.encryption_pubkey.as_deref().filter(|s| !s.trim().is_empty()) {
+                targets.push((m.user_id, pub_b64.to_string()));
+            }
+        }
+    }
+
+    let mut envelopes = Vec::with_capacity(targets.len());
+    for (uid, pub_b64) in targets {
+        if let Ok(wrapped) = e2ee::wrap_channel_key(secret, &pub_b64, next_epoch, &raw_key) {
+            let rec = db::SquadronChannelKeyRecord {
+                epoch: next_epoch,
+                recipient_user_id: uid,
+                wrapped_key_b64: wrapped.wrapped_key_b64,
+                nonce_b64: wrapped.nonce_b64,
+                sender_pubkey_b64: wrapped.sender_pubkey_b64,
+                created_by: Some(profile.user_id.clone()),
+                created_at: now.clone(),
+            };
+            db::upsert_squadron_channel_key(conn, &rec)?;
+            envelopes.push(rec);
+        }
+    }
+
+    Ok((next_epoch, raw_key, envelopes))
+}
+
+/// Plan 54 (D1): retries any locally tombstoned comms message deletes against Supabase.
+async fn retry_pending_comms_deletes(
+    state: &State<'_, AppState>,
+    session: &discord_ytec::YtecSession,
+) {
+    let tombstones: Vec<String> = {
+        let Ok(conn) = state.db.lock() else {
+            return;
+        };
+        db::load_comms_tombstones(&conn).into_iter().collect()
+    };
+    if tombstones.is_empty() {
+        return;
+    }
+    let mut confirmed = Vec::new();
+    for tid in tombstones {
+        match ytec_client::delete_comms_message_remote(session, &tid).await {
+            Ok(()) => confirmed.push(tid),
+            Err(err) => {
+                crate::diagnostics::log_line(
+                    "WARN",
+                    "comms.sync",
+                    &format!("Deferred remote delete retry for message {tid} still pending: {err}"),
+                );
+            }
+        }
+    }
+    if !confirmed.is_empty() {
+        if let Ok(conn) = state.db.lock() {
+            for tid in confirmed {
+                let _ = db::remove_comms_tombstone(&conn, &tid);
+            }
+        }
+    }
+}
+
+/// Plan 54 (D2): retries pushing locally re-wrapped channel-key envelopes from a prior
+/// identity rotation before any remote channel-key merge runs.
+async fn retry_pending_channel_key_rewrap(
+    state: &State<'_, AppState>,
+    session: &discord_ytec::YtecSession,
+) {
+    let (pending, matching_envelopes) = {
+        let Ok(conn) = state.db.lock() else {
+            return;
+        };
+        let Some(pending) = db::get_channel_key_rewrap_pending(&conn) else {
+            return;
+        };
+        let envelopes: Vec<db::SquadronChannelKeyRecord> =
+            db::load_squadron_channel_keys_for_user(&conn, &pending.user_id)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|rec| rec.sender_pubkey_b64 == pending.pubkey_b64)
+                .collect();
+        (pending, envelopes)
+    };
+    if matching_envelopes.is_empty() {
+        if let Ok(conn) = state.db.lock() {
+            let _ = db::clear_channel_key_rewrap_pending(&conn);
+        }
+        return;
+    }
+    match ytec_client::push_channel_key_envelopes(session, &matching_envelopes, false).await {
+        Ok(()) => {
+            if let Ok(conn) = state.db.lock() {
+                let _ = db::clear_channel_key_rewrap_pending(&conn);
+            }
+        }
+        Err(err) => {
+            crate::diagnostics::log_line(
+                "WARN",
+                "e2ee.rotate",
+                &format!(
+                    "Pending channel-key re-wrap push for {} failed; keeping marker: {err}",
+                    pending.user_id
+                ),
+            );
+        }
+    }
+}
+
+/// Plan 54 (D3): validates a remote channel-key fetch result before any minting path runs.
+/// When the fetch failed, refuses to proceed (so callers never mint a diverging local epoch)
+/// and returns a clear offline retry error.
+fn merge_fetched_channel_keys_before_mint(
+    conn: &rusqlite::Connection,
+    fetch_res: Result<Vec<serde_json::Value>, String>,
+    current_identity_pubkey: Option<&str>,
+) -> Result<usize, String> {
+    let remote_keys = match fetch_res {
+        Ok(keys) => keys,
+        Err(err) => {
+            crate::diagnostics::log_line(
+                "WARN",
+                "e2ee.sync",
+                &format!("Remote channel key fetch failed; blocking mint: {err}"),
+            );
+            return Err("Channel keys unavailable, retry when online.".to_string());
+        }
+    };
+    if remote_keys.is_empty() {
+        return Ok(0);
+    }
+    ytec_client::merge_channel_key_envelopes_into_sqlite_with_identity(
+        conn,
+        &remote_keys,
+        current_identity_pubkey,
+    )
+}
+
+#[tauri::command]
+pub async fn rotate_squadron_channel_key(
+    state: State<'_, AppState>,
+) -> Result<SquadronChannelKeyInfo, String> {
+    let session = discord_ytec::ensure_fresh_session().await;
+    if let Some(ref sess) = session {
+        if sess.role != "architect" {
+            return Err("Only Squadron Architects can rotate the shared Squadron Channel E2EE key.".to_string());
+        }
+        retry_pending_channel_key_rewrap(&state, sess).await;
+        // Pull latest remote channel keys and roster public keys before minting the next epoch
+        let (remote_keys_res, remote_profiles) = tokio::join!(
+            ytec_client::fetch_channel_key_envelopes(sess),
+            ytec_client::fetch_ytec_roster_profiles(sess),
+        );
+        let current_pubkey = e2ee::load_or_create_identity()
+            .ok()
+            .map(|(_, info)| info.public_key_b64);
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        if !remote_profiles.is_empty() {
+            let _ = ytec_client::merge_roster_profiles_into_sqlite(&conn, &remote_profiles);
+        }
+        merge_fetched_channel_keys_before_mint(
+            &conn,
+            remote_keys_res,
+            current_pubkey.as_deref(),
+        )?;
+    }
+    let (epoch, fp, envelopes) = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        let (profile, secret, info) = ensure_profile_pubkey(&conn, session.as_ref())?;
+        let (ep, key, envs) =
+            ensure_or_create_channel_key_locked(&conn, &profile, &secret, &info, true, true)?;
+        (ep, e2ee::channel_key_fingerprint(&key), envs)
+    };
+    if let Some(ref sess) = session {
+        ytec_client::push_channel_key_envelopes(sess, &envelopes, false).await?;
+    }
+    Ok(SquadronChannelKeyInfo {
+        epoch,
+        fingerprint: fp,
+        wrapped_members: envelopes.len(),
+    })
 }
 
 fn ensure_profile_pubkey(
@@ -956,7 +1783,7 @@ fn ensure_profile_pubkey(
 
 #[tauri::command]
 pub async fn get_e2ee_identity(state: State<'_, AppState>) -> Result<E2eeIdentityInfo, String> {
-    let session = discord_ytec::load_session();
+    let session = discord_ytec::ensure_fresh_session().await;
     let (profile, info) = {
         let conn = state
             .db
@@ -973,9 +1800,26 @@ pub async fn get_e2ee_identity(state: State<'_, AppState>) -> Result<E2eeIdentit
 
 #[tauri::command]
 pub async fn rotate_e2ee_identity(state: State<'_, AppState>) -> Result<E2eeIdentityInfo, String> {
-    let session = discord_ytec::load_session();
-    let (_sec, info) = e2ee::rotate_identity()?;
-    let profile = {
+    let session = discord_ytec::ensure_fresh_session().await;
+    // Unwrap all existing local channel keys with the old secret before overwriting keyring
+    let existing_channel_keys: Vec<(i64, [u8; 32])> = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        let pilot = db::load_pilot_state(&conn)?;
+        let p = db::resolve_active_profile(&conn, session.as_ref(), &pilot)?;
+        match e2ee::load_or_create_identity() {
+            Ok((old_sec, _)) => load_unwrapped_channel_keys(&conn, &p.user_id, &old_sec)
+                .into_iter()
+                .collect(),
+            Err(_) => Vec::new(),
+        }
+    };
+
+    let (new_sec, info) = e2ee::rotate_identity()?;
+    let now = Utc::now().to_rfc3339();
+    let (profile, rewrapped_envelopes) = {
         let conn = state
             .db
             .lock()
@@ -984,10 +1828,62 @@ pub async fn rotate_e2ee_identity(state: State<'_, AppState>) -> Result<E2eeIden
         let mut p = db::resolve_active_profile(&conn, session.as_ref(), &pilot)?;
         db::set_user_encryption_pubkey(&conn, &p.user_id, &info.public_key_b64)?;
         p.encryption_pubkey = Some(info.public_key_b64.clone());
-        p
+
+        let mut rewrapped = Vec::with_capacity(existing_channel_keys.len());
+        for (epoch, raw_key) in &existing_channel_keys {
+            if let Ok(wrapped) =
+                e2ee::wrap_channel_key(&new_sec, &info.public_key_b64, *epoch, raw_key)
+            {
+                let rec = db::SquadronChannelKeyRecord {
+                    epoch: *epoch,
+                    recipient_user_id: p.user_id.clone(),
+                    wrapped_key_b64: wrapped.wrapped_key_b64,
+                    nonce_b64: wrapped.nonce_b64,
+                    sender_pubkey_b64: wrapped.sender_pubkey_b64,
+                    created_by: Some(p.user_id.clone()),
+                    created_at: now.clone(),
+                };
+                db::upsert_squadron_channel_key(&conn, &rec)?;
+                rewrapped.push(rec);
+            }
+        }
+        (p, rewrapped)
     };
     if let Some(sess) = session.as_ref() {
         let _ = discord_ytec::push_user_profile_to_supabase(sess, &profile).await;
+        if !rewrapped_envelopes.is_empty() {
+            match ytec_client::push_channel_key_envelopes(sess, &rewrapped_envelopes, false).await {
+                Ok(()) => {
+                    if let Ok(conn) = state.db.lock() {
+                        let _ = db::clear_channel_key_rewrap_pending(&conn);
+                    }
+                }
+                Err(err) => {
+                    crate::diagnostics::log_line(
+                        "WARN",
+                        "e2ee.rotate",
+                        &format!(
+                            "Channel-key re-wrap push failed after identity rotation; marking pending: {err}"
+                        ),
+                    );
+                    if let Ok(conn) = state.db.lock() {
+                        let _ = db::set_channel_key_rewrap_pending(
+                            &conn,
+                            &profile.user_id,
+                            &info.public_key_b64,
+                        );
+                    }
+                }
+            }
+        }
+    } else if !rewrapped_envelopes.is_empty() {
+        if let Ok(conn) = state.db.lock() {
+            let _ = db::set_channel_key_rewrap_pending(
+                &conn,
+                &profile.user_id,
+                &info.public_key_b64,
+            );
+        }
     }
     Ok(info)
 }
@@ -1014,6 +1910,11 @@ pub fn list_comms_messages(
     } else {
         None
     };
+
+    let channel_keys = load_unwrapped_channel_keys(&conn, &profile.user_id, &secret);
+    let latest_channel_key = channel_keys.iter().max_by_key(|(ep, _)| *ep);
+    let channel_key_epoch = latest_channel_key.map(|(&ep, _)| ep);
+    let channel_key_fingerprint = latest_channel_key.map(|(_, k)| e2ee::channel_key_fingerprint(k));
 
     let mut messages = Vec::with_capacity(records.len());
     for rec in records {
@@ -1063,6 +1964,37 @@ pub fn list_comms_messages(
                 attachment,
                 created_at: rec.created_at,
             });
+        } else if let (Some(ct), Some(nonce)) =
+            (rec.ciphertext_b64.as_deref(), rec.nonce_b64.as_deref())
+        {
+            let epoch = rec.key_epoch.unwrap_or(1);
+            let dec = channel_keys
+                .get(&epoch)
+                .ok_or_else(|| format!("Missing Squadron Channel Key epoch {epoch}"))
+                .and_then(|k| {
+                    e2ee::decrypt_channel_message(k, epoch, &rec.room_id, &rec.sender_id, ct, nonce)
+                });
+            let (text, failed) = match dec {
+                Ok(plain) => (plain, false),
+                Err(_) => (
+                    format!("[Encrypted channel dispatch (Epoch #{epoch}) — awaiting Squadron key sync]"),
+                    true,
+                ),
+            };
+            messages.push(CommsMessageDto {
+                id: rec.id,
+                room_id: rec.room_id,
+                room_kind: rec.room_kind,
+                sender_id: rec.sender_id,
+                sender_cmdr: rec.sender_cmdr,
+                sender_handle: rec.sender_handle,
+                recipient_id: rec.recipient_id,
+                text,
+                encrypted: true,
+                decryption_failed: failed,
+                attachment,
+                created_at: rec.created_at,
+            });
         } else {
             messages.push(CommsMessageDto {
                 id: rec.id,
@@ -1085,6 +2017,8 @@ pub fn list_comms_messages(
         messages,
         safety_number,
         voice_wing_url,
+        channel_key_epoch,
+        channel_key_fingerprint,
     })
 }
 
@@ -1103,8 +2037,15 @@ pub async fn send_channel_message(
     if room_kind != "channel" && room_kind != "depot" {
         return Err("room_kind must be 'channel' or 'depot'.".to_string());
     }
+    {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        db::require_online_mode(&conn)?;
+    }
 
-    let session = discord_ytec::load_session();
+    let session = discord_ytec::ensure_fresh_session().await;
     let now = Utc::now().to_rfc3339();
     let id = format!(
         "msg-{}-{}",
@@ -1115,13 +2056,61 @@ pub async fn send_channel_message(
         .as_ref()
         .and_then(|v| serde_json::to_string(v).ok());
 
-    let rec = {
+    // If signed in and no local channel key is present yet, pull remote keys + roster pubkeys first
+    // so an unsynced client never mints a conflicting epoch 1 key.
+    if let Some(ref sess) = session {
+        let has_local_key = {
+            let conn = state
+                .db
+                .lock()
+                .map_err(|_| "Database lock poisoned".to_string())?;
+            let (profile, secret, _info) = ensure_profile_pubkey(&conn, Some(sess))?;
+            !load_unwrapped_channel_keys(&conn, &profile.user_id, &secret).is_empty()
+        };
+        if !has_local_key {
+            retry_pending_channel_key_rewrap(&state, sess).await;
+            let (remote_keys_res, remote_profiles) = tokio::join!(
+                ytec_client::fetch_channel_key_envelopes(sess),
+                ytec_client::fetch_ytec_roster_profiles(sess),
+            );
+            let current_pubkey = e2ee::load_or_create_identity()
+                .ok()
+                .map(|(_, info)| info.public_key_b64);
+            let conn = state
+                .db
+                .lock()
+                .map_err(|_| "Database lock poisoned".to_string())?;
+            if !remote_profiles.is_empty() {
+                let _ = ytec_client::merge_roster_profiles_into_sqlite(&conn, &remote_profiles);
+            }
+            merge_fetched_channel_keys_before_mint(
+                &conn,
+                remote_keys_res,
+                current_pubkey.as_deref(),
+            )?;
+        }
+    }
+
+    let allow_mint = match session.as_ref() {
+        Some(sess) => sess.role == "architect",
+        None => true,
+    };
+
+    let (rec, new_envelopes) = {
         let conn = state
             .db
             .lock()
             .map_err(|_| "Database lock poisoned".to_string())?;
-        let pilot = db::load_pilot_state(&conn)?;
-        let profile = db::resolve_active_profile(&conn, session.as_ref(), &pilot)?;
+        let (profile, secret, info) = ensure_profile_pubkey(&conn, session.as_ref())?;
+        let (epoch, channel_key, new_envs) =
+            ensure_or_create_channel_key_locked(&conn, &profile, &secret, &info, false, allow_mint)?;
+        let enc = e2ee::encrypt_channel_message(
+            &channel_key,
+            epoch,
+            &room_id,
+            &profile.user_id,
+            clean,
+        )?;
         let r = CommsMessageRecord {
             id: id.clone(),
             room_id: room_id.clone(),
@@ -1130,20 +2119,24 @@ pub async fn send_channel_message(
             sender_cmdr: profile.cmdr_name,
             sender_handle: profile.handle,
             recipient_id: None,
-            body_text: Some(clean.to_string()),
-            ciphertext_b64: None,
-            nonce_b64: None,
-            sender_pubkey_b64: None,
+            body_text: None, // Universal E2EE: never persist plaintext for encrypted channel dispatches
+            ciphertext_b64: Some(enc.ciphertext_b64),
+            nonce_b64: Some(enc.nonce_b64),
+            sender_pubkey_b64: Some(info.public_key_b64),
             recipient_pubkey_b64: None,
+            key_epoch: Some(epoch),
             attachment_json,
             created_at: now.clone(),
         };
         db::insert_comms_message(&conn, &r)?;
-        r
+        (r, new_envs)
     };
 
     if let Some(sess) = session.as_ref() {
-        let _ = ytec_client::push_comms_message(sess, &rec).await;
+        if !new_envelopes.is_empty() {
+            ytec_client::push_channel_key_envelopes(sess, &new_envelopes, true).await?;
+        }
+        ytec_client::push_comms_message(sess, &rec).await?;
     }
 
     Ok(CommsMessageDto {
@@ -1155,7 +2148,7 @@ pub async fn send_channel_message(
         sender_handle: rec.sender_handle,
         recipient_id: None,
         text: clean.to_string(),
-        encrypted: false,
+        encrypted: true,
         decryption_failed: false,
         attachment,
         created_at: rec.created_at,
@@ -1173,6 +2166,13 @@ pub async fn send_encrypted_dm(
     let clean = text.trim();
     if clean.is_empty() && attachment.is_none() {
         return Err("Encrypted DM cannot be empty.".to_string());
+    }
+    {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        db::require_online_mode(&conn)?;
     }
 
     let session = discord_ytec::ensure_fresh_session().await;
@@ -1213,6 +2213,7 @@ pub async fn send_encrypted_dm(
             nonce_b64: Some(env.nonce_b64),
             sender_pubkey_b64: Some(env.sender_pubkey_b64),
             recipient_pubkey_b64: Some(env.recipient_pubkey_b64),
+            key_epoch: None,
             attachment_json,
             created_at: now.clone(),
         };
@@ -1241,12 +2242,39 @@ pub async fn send_encrypted_dm(
 }
 
 #[tauri::command]
-pub fn delete_comms_message(state: State<'_, AppState>, id: String) -> Result<(), String> {
+pub async fn delete_comms_message(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        db::delete_comms_message(&conn, &id)?;
+    }
+    let remote_confirmed = if let Some(sess) = discord_ytec::ensure_fresh_session().await {
+        match ytec_client::delete_comms_message_remote(&sess, &id).await {
+            Ok(()) => true,
+            Err(err) => {
+                crate::diagnostics::log_line(
+                    "WARN",
+                    "comms.delete",
+                    &format!("Remote comms delete failed for {id}; recording local tombstone: {err}"),
+                );
+                false
+            }
+        }
+    } else {
+        false
+    };
     let conn = state
         .db
         .lock()
         .map_err(|_| "Database lock poisoned".to_string())?;
-    db::delete_comms_message(&conn, &id)
+    if remote_confirmed {
+        db::remove_comms_tombstone(&conn, &id)?;
+    } else {
+        db::add_comms_tombstone(&conn, &id)?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1364,6 +2392,21 @@ pub async fn sync_live_presence(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<LiveTelemetrySnapshot, String> {
+    // Plan 52 F-05: Hard Local-Only Mode must never publish live coordinates or hit Supabase.
+    let local_only = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        db::is_local_only_mode(&conn)
+    };
+    if local_only {
+        let rt = state
+            .live_telemetry
+            .lock()
+            .map_err(|_| "Telemetry lock poisoned".to_string())?;
+        return Ok(rt.snapshot());
+    }
     let session = discord_ytec::ensure_fresh_session().await;
     let self_anchor = {
         let rt = state
@@ -1420,7 +2463,10 @@ fn default_ed_screenshots_dir() -> Option<std::path::PathBuf> {
 }
 
 #[tauri::command]
-pub fn list_recent_ed_screenshots(limit: Option<usize>) -> Result<Vec<EdScreenshotEntry>, String> {
+pub async fn list_recent_ed_screenshots(
+    limit: Option<usize>,
+) -> Result<Vec<EdScreenshotEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
     let Some(dir) = default_ed_screenshots_dir() else {
         return Ok(Vec::new());
     };
@@ -1465,13 +2511,17 @@ pub fn list_recent_ed_screenshots(limit: Option<usize>) -> Result<Vec<EdScreensh
             size_bytes: meta.len(),
         });
     }
-    entries.sort_by(|a, b| b.modified_epoch_s.cmp(&a.modified_epoch_s));
+    entries.sort_by_key(|a| std::cmp::Reverse(a.modified_epoch_s));
     entries.truncate(limit.unwrap_or(16).min(48));
     Ok(entries)
+    })
+    .await
+    .map_err(|e| format!("list_recent_ed_screenshots task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn read_ed_screenshot_data_url(path: String) -> Result<String, String> {
+pub async fn read_ed_screenshot_data_url(path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
     use base64::Engine as _;
     let base_dir = default_ed_screenshots_dir()
         .ok_or_else(|| "Unable to resolve Elite Dangerous screenshots folder".to_string())?;
@@ -1498,6 +2548,9 @@ pub fn read_ed_screenshot_data_url(path: String) -> Result<String, String> {
         .map_err(|e| format!("Failed to read screenshot: {e}"))?;
     let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
     Ok(format!("data:{mime};base64,{encoded}"))
+    })
+    .await
+    .map_err(|e| format!("read_ed_screenshot_data_url task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -1517,6 +2570,49 @@ pub fn list_planet_captures(
         .map_err(|_| "Database lock poisoned".to_string())?;
     db::list_planet_captures(&conn, body_id, limit.unwrap_or(32).clamp(1, 100))
 }
+
+#[tauri::command]
+pub fn list_gallery_photo_pins(
+    state: State<'_, AppState>,
+    system_address: i64,
+    body_id: i64,
+) -> Result<Vec<db::GalleryPhotoPin>, String> {
+    let session = discord_ytec::load_session();
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+
+    // Decrypt any E2EE channel:gallery captions locally (zero network calls; works in Local-Only Mode).
+    let mut captions = std::collections::HashMap::<String, String>::new();
+    if let Ok((profile, secret, _info)) = ensure_profile_pubkey(&conn, session.as_ref()) {
+        let channel_keys = load_unwrapped_channel_keys(&conn, &profile.user_id, &secret);
+        if let Ok(records) = db::list_comms_messages_for_room(&conn, "channel:gallery", 200) {
+            for rec in records {
+                if let (Some(ct), Some(nonce)) =
+                    (rec.ciphertext_b64.as_deref(), rec.nonce_b64.as_deref())
+                {
+                    let epoch = rec.key_epoch.unwrap_or(1);
+                    if let Some(key) = channel_keys.get(&epoch) {
+                        if let Ok(plain) = e2ee::decrypt_channel_message(
+                            key,
+                            epoch,
+                            &rec.room_id,
+                            &rec.sender_id,
+                            ct,
+                            nonce,
+                        ) {
+                            captions.insert(rec.id, plain);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    db::build_gallery_photo_pins_for_body(&conn, system_address, body_id, &captions)
+}
+
 
 #[tauri::command]
 pub fn delete_planet_capture(
@@ -1554,112 +2650,27 @@ pub fn delete_ed_screenshot_file(
 }
 
 fn resolve_ui_captures_dir() -> std::path::PathBuf {
-    // Walk up from cwd or executable path to locate the project root (containing package.json)
-    let candidates = [
-        std::env::current_dir().ok(),
-        std::env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(|d| d.to_path_buf())),
-    ];
-    for start in candidates.into_iter().flatten() {
-        let mut cur = Some(start.as_path());
-        while let Some(dir) = cur {
-            if dir.join("package.json").is_file() && dir.join("src-tauri").is_dir() {
-                return dir.join("ui-captures");
-            }
-            cur = dir.parent();
-        }
-    }
-    if let Some(appdata) = std::env::var_os("APPDATA") {
-        return std::path::PathBuf::from(appdata)
-            .join("YTEC")
-            .join("AI-Relic")
-            .join("ui-captures");
-    }
-    std::path::PathBuf::from("ui-captures")
+    crate::capture::resolve_ui_captures_dir()
 }
 
 #[tauri::command]
-pub fn capture_ui_review_snapshot(
+pub async fn capture_ui_review_snapshot(
     app: AppHandle,
     view_name: String,
     telemetry_json: Option<String>,
 ) -> Result<String, String> {
-    use tauri::Manager as _;
-    let win = app
-        .get_webview_window("main")
-        .ok_or_else(|| "Main window not found".to_string())?;
-    let pos = win
-        .outer_position()
-        .map_err(|e| format!("Failed to read window position: {e}"))?;
-    let size = win
-        .outer_size()
-        .map_err(|e| format!("Failed to read window size: {e}"))?;
-
-    let dir = resolve_ui_captures_dir();
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| format!("Failed to create ui-captures folder: {e}"))?;
-
-    let clean_view: String = view_name
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' })
-        .collect();
-    let stamp = chrono::Utc::now().format("%Y%m%d_%H%M%S");
-    let file_path = dir.join(format!("{clean_view}_{stamp}.png"));
-    let out_str = file_path.to_string_lossy().to_string();
-
-    if let Some(raw_json) = telemetry_json {
-        let meta_path = dir.join(format!("{clean_view}_{stamp}.json"));
-        let enriched = match serde_json::from_str::<serde_json::Value>(&raw_json) {
-            Ok(mut val) => {
-                if let Some(obj) = val.as_object_mut() {
-                    obj.insert(
-                        "nativeWindow".to_string(),
-                        serde_json::json!({
-                            "outerX": pos.x,
-                            "outerY": pos.y,
-                            "outerWidthPx": size.width,
-                            "outerHeightPx": size.height,
-                            "screenshotFile": file_path.file_name().and_then(|n| n.to_str()).unwrap_or("")
-                        }),
-                    );
-                }
-                serde_json::to_string_pretty(&val).unwrap_or(raw_json)
-            }
-            Err(_) => raw_json,
-        };
-        let _ = std::fs::write(&meta_path, enriched);
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let escaped = out_str.replace('\'', "''");
-        let ps_script = format!(
-            "Add-Type -AssemblyName System.Drawing; \
-             $bmp = New-Object System.Drawing.Bitmap({w}, {h}); \
-             $g = [System.Drawing.Graphics]::FromImage($bmp); \
-             $g.CopyFromScreen({x}, {y}, 0, 0, $bmp.Size); \
-             $bmp.Save('{path}', [System.Drawing.Imaging.ImageFormat]::Png); \
-             $g.Dispose(); $bmp.Dispose()",
-            w = size.width.max(1),
-            h = size.height.max(1),
-            x = pos.x,
-            y = pos.y,
-            path = escaped
-        );
-        let status = std::process::Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &ps_script])
-            .creation_flags(CREATE_NO_WINDOW)
-            .status()
-            .map_err(|e| format!("Failed to capture window snapshot: {e}"))?;
-        if !status.success() {
-            return Err("PowerShell screen capture exited with non-zero status".to_string());
+    // Plan 53 F6: match capture_view and refuse to save a blank minimized surface.
+    if let Some(win) = app.get_webview_window("main") {
+        if win.is_minimized().unwrap_or(false) {
+            return Err(
+                "Main window is minimized; cannot capture a blank minimized surface. Restore the window and try again."
+                    .to_string(),
+            );
         }
     }
-
-    Ok(out_str)
+    let outcome =
+        crate::capture::capture_window_snapshot(&app, &view_name, telemetry_json, false).await?;
+    Ok(outcome.path)
 }
 
 #[tauri::command]
@@ -1823,8 +2834,49 @@ pub fn list_sound_packs() -> Result<Vec<SoundPackInfo>, String> {
         });
     }
 
-    packs.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    packs.sort_by_key(|a| a.name.to_lowercase());
     Ok(packs)
+}
+
+/// Plan 35 M35.3a: Layer 1 ship-voice clips may live in the pack's `voice/` subfolder
+/// (e.g. `voice/gear_deployed`). Only that single, flat subfolder is allowed.
+fn is_voice_clip_name(cue_name: &str) -> bool {
+    match cue_name.strip_prefix("voice/") {
+        Some(rest) => {
+            !rest.is_empty()
+                && rest
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        }
+        None => false,
+    }
+}
+
+/// Plan 35 M35.3b — Layer 2 voice gate state, sourced from Plan 29's teardown hooks.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Layer2VoiceGate {
+    pub enabled: bool,
+    pub memory_pressure: bool,
+    pub teardown_requested: bool,
+    pub allowed: bool,
+}
+
+#[tauri::command]
+pub fn get_layer2_voice_gate(state: State<'_, AppState>) -> Result<Layer2VoiceGate, String> {
+    use crate::ai_core::resource_budget as rb;
+    let enabled = state
+        .ai_core
+        .lock()
+        .map(|ai| ai.enabled)
+        .unwrap_or(false);
+    let memory_pressure = rb::memory_pressure_detected();
+    Ok(Layer2VoiceGate {
+        enabled,
+        memory_pressure,
+        teardown_requested: rb::voice_teardown_requested(),
+        allowed: enabled && rb::voice_restart_allowed(enabled, memory_pressure),
+    })
 }
 
 #[tauri::command]
@@ -1839,7 +2891,7 @@ pub fn read_sound_pack_cue(pack_id: String, cue_name: String) -> Result<Option<S
         || pack_id.contains('/')
         || pack_id.contains('\\')
         || cue_name.contains("..")
-        || cue_name.contains('/')
+        || (cue_name.contains('/') && !is_voice_clip_name(&cue_name))
         || cue_name.contains('\\')
     {
         return Err("Invalid sound pack or cue identifier".to_string());
@@ -1924,7 +2976,8 @@ fn validate_capture_stem(stem: &str) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn list_ui_review_snapshots() -> Result<Vec<UiReviewSnapshotInfo>, String> {
+pub async fn list_ui_review_snapshots() -> Result<Vec<UiReviewSnapshotInfo>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
     let dir = resolve_ui_captures_dir();
     if !dir.is_dir() {
         return Ok(Vec::new());
@@ -2011,12 +3064,16 @@ pub fn list_ui_review_snapshots() -> Result<Vec<UiReviewSnapshotInfo>, String> {
         });
     }
 
-    out.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms));
+    out.sort_by_key(|a| std::cmp::Reverse(a.modified_ms));
     Ok(out)
+    })
+    .await
+    .map_err(|e| format!("list_ui_review_snapshots task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn read_ui_review_snapshot(stem: String) -> Result<UiReviewSnapshotDetail, String> {
+pub async fn read_ui_review_snapshot(stem: String) -> Result<UiReviewSnapshotDetail, String> {
+    tauri::async_runtime::spawn_blocking(move || {
     use base64::Engine as _;
     validate_capture_stem(&stem)?;
     let dir = resolve_ui_captures_dir();
@@ -2041,6 +3098,9 @@ pub fn read_ui_review_snapshot(stem: String) -> Result<UiReviewSnapshotDetail, S
         sidecar_json,
         has_annotated,
     })
+    })
+    .await
+    .map_err(|e| format!("read_ui_review_snapshot task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -2186,11 +3246,7 @@ pub async fn sync_live_galnet(state: State<'_, AppState>) -> Result<db::GalnetSy
         }
     }
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(20))
-        .user_agent("AI-Relic-Local-Archive/1.1 (Read-Only GalNet Sync)")
-        .build()
-        .map_err(|e| format!("http client: {e}"))?;
+    let client = crate::shared_http_client();
 
     let now = chrono::Utc::now().to_rfc3339();
     let mut newly_added = 0usize;
@@ -2391,7 +3447,19 @@ pub struct RealtimeAuthTicket {
 /// Returns a short-lived Realtime WebSocket ticket for approved YTEC accounts.
 /// Refresh tokens remain strictly inside Windows Credential Manager.
 #[tauri::command]
-pub async fn get_realtime_auth_ticket() -> Result<Option<RealtimeAuthTicket>, String> {
+pub async fn get_realtime_auth_ticket(
+    state: State<'_, AppState>,
+) -> Result<Option<RealtimeAuthTicket>, String> {
+    let local_only = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        db::is_local_only_mode(&conn)
+    };
+    if local_only {
+        return Ok(None);
+    }
     let Some(session) = crate::auth::discord_ytec::ensure_fresh_session().await else {
         return Ok(None);
     };
@@ -2406,37 +3474,913 @@ pub async fn get_realtime_auth_ticket() -> Result<Option<RealtimeAuthTicket>, St
     }))
 }
 
-/// Strictly one-way read-only Spansh lookup for all star systems where YKE Technologies is present.
+/// Strictly one-way read-only Spansh lookup across ALL active Squadron overseen minor factions
+/// (e.g. YKE Technologies + Xenological Protection Agency + any Architect-added allied factions).
 #[tauri::command]
 pub async fn sync_ytec_territory(
     state: State<'_, AppState>,
 ) -> Result<Vec<db::YtecTerritorySystem>, String> {
-    let local_only = {
+    let (local_only, active_factions) = {
         let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
-        db::get_setting_bool(&conn, "local_only_mode").unwrap_or(false)
+        let lo = db::get_setting_bool(&conn, "local_only_mode").unwrap_or(false);
+        let sq = db::load_squadron_profile(&conn)?;
+        let facs: Vec<db::SquadronFaction> = db::load_squadron_factions(&conn, &sq.id)?
+            .into_iter()
+            .filter(|f| f.is_active && !f.faction_name.trim().is_empty())
+            .collect();
+        (lo, facs)
     };
     if local_only {
         return Err("Skipped Spansh territory lookup (Hard Local-Only Mode enabled).".to_string());
     }
+    if active_factions.is_empty() {
+        return Err("No active minor factions configured in Squadron registry.".to_string());
+    }
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(20))
-        .user_agent("AI-Relic/1.1 (YKE Technologies Read-Only Territory Sync)")
-        .build()
-        .map_err(|e| format!("http client: {e}"))?;
+    let client = crate::shared_http_client();
 
-    let mut all_systems: Vec<db::YtecTerritorySystem> = Vec::new();
+    let mut by_address: std::collections::HashMap<i64, db::YtecTerritorySystem> =
+        std::collections::HashMap::new();
     let now = chrono::Utc::now().to_rfc3339();
 
-    for page in 0..8usize {
+    for fac in &active_factions {
+        for page in 0..8usize {
+            let body = serde_json::json!({
+                "filters": {
+                    "minor_faction_presences": [
+                        { "name": { "value": [&fac.faction_name] } }
+                    ]
+                },
+                "sort": [{ "population": { "direction": "desc" } }],
+                "size": 100,
+                "page": page
+            });
+            let resp = client
+                .post("https://spansh.co.uk/api/systems/search")
+                .json(&body)
+                .send()
+                .await
+                .map_err(|e| format!("Spansh request failed ({}): {e}", fac.faction_name))?;
+            if !resp.status().is_success() {
+                return Err(format!(
+                    "Spansh returned HTTP {} for {}",
+                    resp.status(),
+                    fac.faction_name
+                ));
+            }
+            let payload: serde_json::Value = resp
+                .json()
+                .await
+                .map_err(|e| format!("Spansh JSON parse: {e}"))?;
+            let results = payload
+                .get("results")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
+            if results.is_empty() {
+                break;
+            }
+            for item in &results {
+                let sys_addr = item.get("id64").and_then(|v| v.as_i64()).unwrap_or(0);
+                let name = item.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                if sys_addr == 0 || name.is_empty() {
+                    continue;
+                }
+                // Factions are already sorted primary -> secondary -> allied -> watch;
+                // keep the highest-priority overseen faction if multiple share one system.
+                if by_address.contains_key(&sys_addr) {
+                    continue;
+                }
+                let x = item.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                let y = item.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                let z = item.get("z").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                let population = item.get("population").and_then(|v| v.as_i64()).unwrap_or(0);
+                let ctrl = item
+                    .get("controlling_minor_faction")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let fac_ctrl = ctrl.eq_ignore_ascii_case(&fac.faction_name);
+
+                let mut fac_inf = 0.0f64;
+                let mut active_state = "None".to_string();
+                let mut conflict_state = String::new();
+                if let Some(factions) = item.get("minor_faction_presences").and_then(|v| v.as_array()) {
+                    for f in factions {
+                        if f.get("name")
+                            .and_then(|v| v.as_str())
+                            .map(|n| n.eq_ignore_ascii_case(&fac.faction_name))
+                            .unwrap_or(false)
+                        {
+                            fac_inf = f.get("influence").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                            let mut states_list: Vec<String> = Vec::new();
+                            if let Some(arr) = f.get("active_states").and_then(|v| v.as_array()) {
+                                for s in arr {
+                                    if let Some(txt) = s.as_str() {
+                                        if !txt.eq_ignore_ascii_case("None") && !txt.is_empty() {
+                                            states_list.push(txt.to_string());
+                                        }
+                                    }
+                                }
+                            }
+                            if states_list.is_empty() {
+                                if let Some(st) = f.get("state").and_then(|v| v.as_str()) {
+                                    if !st.is_empty() {
+                                        states_list.push(st.to_string());
+                                    }
+                                }
+                            }
+                            if !states_list.is_empty() {
+                                active_state = states_list.join(", ");
+                                for st in &states_list {
+                                    let low = st.to_lowercase();
+                                    if low.contains("war")
+                                        || low.contains("election")
+                                        || low.contains("retreat")
+                                    {
+                                        conflict_state = st.clone();
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                by_address.insert(
+                    sys_addr,
+                    db::YtecTerritorySystem {
+                        system_address: sys_addr,
+                        name,
+                        x,
+                        y,
+                        z,
+                        population,
+                        controlling_faction: ctrl,
+                        ytec_controlling: fac_ctrl,
+                        ytec_influence: fac_inf,
+                        active_state,
+                        conflict_state,
+                        overseen_faction: fac.faction_name.clone(),
+                        overseen_role: fac.role.clone(),
+                        updated_at: now.clone(),
+                    },
+                );
+            }
+            if results.len() < 100 {
+                break;
+            }
+        }
+    }
+
+    let all_systems: Vec<db::YtecTerritorySystem> = by_address.into_values().collect();
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::replace_ytec_territory(&conn, &all_systems)?;
+    db::load_ytec_territory(&conn)
+}
+
+// ---------------------------------------------------------------------------
+// Squadron Registry, Associated Minor Factions & Dynamic System Intake Probe
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn get_squadron_overview(
+    state: State<'_, AppState>,
+) -> Result<db::SquadronOverview, String> {
+    let session = discord_ytec::ensure_fresh_session().await;
+    let local_only = {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        db::get_setting_bool(&conn, "local_only_mode").unwrap_or(false)
+    };
+
+    if !local_only {
+        if let Some(ref s) = session {
+            if let Ok(Some((remote_sq, remote_facs))) = ytec_client::pull_squadron_registry(s).await {
+                if let Ok(conn) = state.db.lock() {
+                    let _ = db::save_squadron_profile(&conn, &remote_sq);
+                    for f in &remote_facs {
+                        let _ = db::upsert_squadron_faction(&conn, f);
+                    }
+                }
+            }
+        }
+    }
+
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    let squadron = db::load_squadron_profile(&conn)?;
+    let factions = db::load_squadron_factions(&conn, &squadron.id)?;
+    let (can_edit, member_role) = match session.as_ref() {
+        Some(s) if s.approved => (s.role == "architect", s.role.clone()),
+        Some(s) => (false, format!("pending ({})", s.role)),
+        None => (true, "local-architect".to_string()),
+    };
+
+    Ok(db::SquadronOverview {
+        squadron,
+        factions,
+        can_edit,
+        member_role,
+    })
+}
+
+#[tauri::command]
+pub async fn update_squadron_profile(
+    state: State<'_, AppState>,
+    mut squadron: db::SquadronProfile,
+) -> Result<db::SquadronProfile, String> {
+    let session = discord_ytec::ensure_fresh_session().await;
+    if let Some(ref s) = session {
+        if !s.approved || s.role != "architect" {
+            return Err("Only an approved Squadron Architect can edit the Squadron Charter.".to_string());
+        }
+    }
+    squadron.name = squadron.name.trim().to_string();
+    squadron.tag = squadron.tag.trim().to_uppercase();
+    if squadron.name.is_empty() || squadron.tag.is_empty() {
+        return Err("Squadron name and 4-letter tag are required.".to_string());
+    }
+    squadron.updated_at = Utc::now().to_rfc3339();
+
+    let updated_by = {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        db::save_squadron_profile(&conn, &squadron)?;
+        let pilot = db::load_pilot_state(&conn).unwrap_or_default();
+        db::resolve_active_profile(&conn, session.as_ref(), &pilot)
+            .map(|p| p.cmdr_name)
+            .unwrap_or_else(|_| "Architect".to_string())
+    };
+    if let Some(ref s) = session {
+        let _ = ytec_client::push_squadron_profile(s, &squadron, &updated_by).await;
+    }
+    Ok(squadron)
+}
+
+#[tauri::command]
+pub async fn upsert_squadron_faction(
+    state: State<'_, AppState>,
+    mut faction: db::SquadronFaction,
+) -> Result<Vec<db::SquadronFaction>, String> {
+    let session = discord_ytec::ensure_fresh_session().await;
+    if let Some(ref s) = session {
+        if !s.approved || s.role != "architect" {
+            return Err("Only an approved Squadron Architect can modify overseen minor factions.".to_string());
+        }
+    }
+    faction.faction_name = faction.faction_name.trim().to_string();
+    if faction.faction_name.is_empty() {
+        return Err("Minor faction name cannot be empty.".to_string());
+    }
+    if faction.id.trim().is_empty() {
+        let slug: String = faction
+            .faction_name
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        faction.id = format!("fac-{}-{}", slug.trim_matches('-'), Utc::now().timestamp());
+    }
+    faction.updated_at = Utc::now().to_rfc3339();
+
+    let (updated_by, list) = {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let sq = db::load_squadron_profile(&conn)?;
+        if faction.squadron_id.trim().is_empty() {
+            faction.squadron_id = sq.id.clone();
+        }
+        db::upsert_squadron_faction(&conn, &faction)?;
+        let pilot = db::load_pilot_state(&conn).unwrap_or_default();
+        let actor = db::resolve_active_profile(&conn, session.as_ref(), &pilot)
+            .map(|p| p.cmdr_name)
+            .unwrap_or_else(|_| "Architect".to_string());
+        let facs = db::load_squadron_factions(&conn, &faction.squadron_id)?;
+        (actor, facs)
+    };
+    if let Some(ref s) = session {
+        let _ = ytec_client::push_squadron_faction(s, &faction, &updated_by).await;
+    }
+    Ok(list)
+}
+
+#[tauri::command]
+pub async fn delete_squadron_faction(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Vec<db::SquadronFaction>, String> {
+    let session = discord_ytec::ensure_fresh_session().await;
+    if let Some(ref s) = session {
+        if !s.approved || s.role != "architect" {
+            return Err("Only an approved Squadron Architect can remove overseen minor factions.".to_string());
+        }
+    }
+    let list = {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        db::delete_squadron_faction(&conn, &id)?;
+        let sq = db::load_squadron_profile(&conn)?;
+        db::load_squadron_factions(&conn, &sq.id)?
+    };
+    if let Some(ref s) = session {
+        let _ = ytec_client::delete_remote_squadron_faction(s, &id).await;
+    }
+    Ok(list)
+}
+
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DynamicSystemBodySummary {
+    pub body_id: i64,
+    pub name: String,
+    pub body_type: String,
+    pub sub_type: String,
+    pub distance_to_arrival_ls: f64,
+    pub landable: bool,
+    pub gravity_g: Option<f64>,
+    pub surface_temp_k: Option<f64>,
+    pub atmosphere: Option<String>,
+    pub volcanism: Option<String>,
+    pub ring_count: usize,
+    pub bio_signals: i64,
+    pub geo_signals: i64,
+}
+
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DynamicSystemStationSummary {
+    pub name: String,
+    pub station_type: String,
+    pub controlling_faction: String,
+    pub primary_economy: String,
+    pub distance_to_arrival_ls: Option<f64>,
+    pub large_pads: i64,
+    pub medium_pads: i64,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DynamicSystemFactionSummary {
+    pub name: String,
+    pub influence: f64,
+    pub state: String,
+    pub government: String,
+    pub allegiance: String,
+    pub is_controlling: bool,
+    pub overseen_role: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DynamicSystemProbeResult {
+    pub system_address: i64,
+    pub name: String,
+    pub coords_ly: [f64; 3],
+    pub dist_from_hip_88323_ly: f64,
+    pub population: i64,
+    pub allegiance: String,
+    pub government: String,
+    pub security: String,
+    pub primary_economy: String,
+    pub secondary_economy: String,
+    pub controlling_faction: String,
+    pub star_count: usize,
+    pub planet_count: usize,
+    pub landable_count: usize,
+    pub ringed_count: usize,
+    pub bio_signal_total: i64,
+    pub geo_signal_total: i64,
+    pub max_distance_ls: f64,
+    pub bodies: Vec<DynamicSystemBodySummary>,
+    pub stations: Vec<DynamicSystemStationSummary>,
+    pub factions: Vec<DynamicSystemFactionSummary>,
+    pub source_notes: Vec<String>,
+}
+
+/// Dynamically ingests any Elite Dangerous star system read-only from Spansh + Ardent
+/// (zero hardcoded system stats), matching minor factions against the Squadron registry.
+#[tauri::command]
+pub async fn probe_dynamic_system(
+    state: State<'_, AppState>,
+    system_name: String,
+    system_address: Option<i64>,
+) -> Result<DynamicSystemProbeResult, String> {
+    let (local_only, overseen_map) = {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let lo = db::get_setting_bool(&conn, "local_only_mode").unwrap_or(false);
+        let sq = db::load_squadron_profile(&conn)?;
+        let facs = db::load_squadron_factions(&conn, &sq.id)?;
+        let map: std::collections::HashMap<String, String> = facs
+            .into_iter()
+            .filter(|f| f.is_active)
+            .map(|f| (f.faction_name.to_lowercase(), f.role))
+            .collect();
+        (lo, map)
+    };
+    if local_only {
+        return Err("Dynamic system probe disabled while Hard Local-Only Mode is active.".to_string());
+    }
+
+    let clean_name = system_name.trim().to_string();
+    let client = crate::shared_http_client();
+
+    let mut source_notes: Vec<String> = Vec::new();
+    let mut resolved_addr = system_address.filter(|&a| a > 0).unwrap_or(0);
+
+    // Resolve id64 via Spansh name search when only the system name (e.g. "HIP 88536") is provided
+    if resolved_addr == 0 {
+        if clean_name.is_empty() {
+            return Err("Provide a star system name or SystemAddress.".to_string());
+        }
+        let search_body = serde_json::json!({
+            "filters": { "name": { "value": &clean_name } },
+            "size": 5,
+            "page": 0
+        });
+        let resp = client
+            .post("https://spansh.co.uk/api/systems/search")
+            .json(&search_body)
+            .send()
+            .await
+            .map_err(|e| format!("Spansh system lookup failed: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Spansh lookup HTTP {}", resp.status()));
+        }
+        let json: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("Spansh lookup JSON: {e}"))?;
+        if let Some(arr) = json.get("results").and_then(|v| v.as_array()) {
+            let exact = arr.iter().find(|r| {
+                r.get("name")
+                    .and_then(|v| v.as_str())
+                    .map(|n| n.eq_ignore_ascii_case(&clean_name))
+                    .unwrap_or(false)
+            });
+            let chosen = exact.or_else(|| arr.first());
+            if let Some(c) = chosen {
+                resolved_addr = c.get("id64").and_then(|v| v.as_i64()).unwrap_or(0);
+            }
+        }
+        if resolved_addr == 0 {
+            return Err(format!("Could not locate '{clean_name}' in Spansh public archive."));
+        }
+    }
+
+    let dump_url = format!("https://spansh.co.uk/api/dump/{resolved_addr}");
+    let dump_resp = client
+        .get(&dump_url)
+        .send()
+        .await
+        .map_err(|e| format!("Spansh dump fetch failed: {e}"))?;
+    if !dump_resp.status().is_success() {
+        return Err(format!(
+            "Spansh dump HTTP {} for id64 {resolved_addr}",
+            dump_resp.status()
+        ));
+    }
+    let payload: serde_json::Value = dump_resp
+        .json()
+        .await
+        .map_err(|e| format!("Spansh dump JSON parse: {e}"))?;
+    let sys = payload.get("system").unwrap_or(&payload);
+    source_notes.push(format!("Spansh dump id64:{resolved_addr}"));
+
+    let name = sys
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or(&clean_name)
+        .to_string();
+    let coords = sys.get("coords");
+    let x = coords.and_then(|c| c.get("x")).and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let y = coords.and_then(|c| c.get("y")).and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let z = coords.and_then(|c| c.get("z")).and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let dx = x - (-253.4375);
+    let dy = y - 138.15625;
+    let dz = z - 47.375;
+    let dist_from_hip_88323_ly = (dx * dx + dy * dy + dz * dz).sqrt();
+
+    let population = sys.get("population").and_then(|v| v.as_i64()).unwrap_or(0);
+    let allegiance = sys.get("allegiance").and_then(|v| v.as_str()).unwrap_or("None").to_string();
+    let government = sys.get("government").and_then(|v| v.as_str()).unwrap_or("None").to_string();
+    let security = sys.get("security").and_then(|v| v.as_str()).unwrap_or("None").to_string();
+    let primary_economy = sys.get("primaryEconomy").and_then(|v| v.as_str()).unwrap_or("None").to_string();
+    let secondary_economy = sys.get("secondaryEconomy").and_then(|v| v.as_str()).unwrap_or("None").to_string();
+    let controlling_faction = sys
+        .get("controllingFaction")
+        .and_then(|v| v.get("name").and_then(|n| n.as_str()).or_else(|| v.as_str()))
+        .unwrap_or("")
+        .to_string();
+
+    let mut star_count = 0usize;
+    let mut planet_count = 0usize;
+    let mut landable_count = 0usize;
+    let mut ringed_count = 0usize;
+    let mut bio_signal_total = 0i64;
+    let mut geo_signal_total = 0i64;
+    let mut max_distance_ls = 0.0f64;
+    let mut bodies: Vec<DynamicSystemBodySummary> = Vec::new();
+    let mut stations: Vec<DynamicSystemStationSummary> = Vec::new();
+    let mut seen_stations: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+    let push_spansh_station = |st: &serde_json::Value,
+                               stations: &mut Vec<DynamicSystemStationSummary>,
+                               seen: &mut std::collections::HashSet<String>| {
+        let sname = st.get("name").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+        let stype = st.get("type").and_then(|v| v.as_str()).unwrap_or("Station").to_string();
+        if sname.is_empty() || stype.to_lowercase().contains("carrier") {
+            return;
+        }
+        if !seen.insert(sname.to_lowercase()) {
+            return;
+        }
+        let pads = st.get("landingPads");
+        stations.push(DynamicSystemStationSummary {
+            name: sname,
+            station_type: stype,
+            controlling_faction: st
+                .get("controllingFaction")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+            primary_economy: st
+                .get("primaryEconomy")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Colony")
+                .to_string(),
+            distance_to_arrival_ls: st.get("distanceToArrival").and_then(|v| v.as_f64()),
+            large_pads: pads.and_then(|p| p.get("large")).and_then(|v| v.as_i64()).unwrap_or(0),
+            medium_pads: pads.and_then(|p| p.get("medium")).and_then(|v| v.as_i64()).unwrap_or(0),
+            source: "spansh".to_string(),
+        });
+    };
+
+    if let Some(arr) = sys.get("stations").and_then(|v| v.as_array()) {
+        for st in arr {
+            push_spansh_station(st, &mut stations, &mut seen_stations);
+        }
+    }
+
+    if let Some(arr) = sys.get("bodies").and_then(|v| v.as_array()) {
+        for b in arr {
+            let btype = b.get("type").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            if btype.eq_ignore_ascii_case("Barycentre") {
+                continue;
+            }
+            if btype.eq_ignore_ascii_case("Star") {
+                star_count += 1;
+            } else {
+                planet_count += 1;
+            }
+            let landable = b.get("isLandable").and_then(|v| v.as_bool()).unwrap_or(false);
+            if landable {
+                landable_count += 1;
+            }
+            let ring_count = b
+                .get("rings")
+                .and_then(|v| v.as_array())
+                .map(|r| r.len())
+                .unwrap_or(0);
+            if ring_count > 0 {
+                ringed_count += 1;
+            }
+            let dist = b.get("distanceToArrival").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            if dist > max_distance_ls {
+                max_distance_ls = dist;
+            }
+            let mut bio = 0i64;
+            let mut geo = 0i64;
+            if let Some(sig_map) = b.get("signals").and_then(|s| s.get("signals")).and_then(|v| v.as_object()) {
+                for (k, v) in sig_map {
+                    let cnt = v.as_i64().unwrap_or(0);
+                    let kl = k.to_lowercase();
+                    if kl.contains("biological") {
+                        bio += cnt;
+                    } else if kl.contains("geological") {
+                        geo += cnt;
+                    }
+                }
+            }
+            bio_signal_total += bio;
+            geo_signal_total += geo;
+
+            if let Some(bst) = b.get("stations").and_then(|v| v.as_array()) {
+                for st in bst {
+                    push_spansh_station(st, &mut stations, &mut seen_stations);
+                }
+            }
+
+            bodies.push(DynamicSystemBodySummary {
+                body_id: b.get("bodyId").and_then(|v| v.as_i64()).unwrap_or(0),
+                name: b.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                body_type: btype,
+                sub_type: b.get("subType").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                distance_to_arrival_ls: dist,
+                landable,
+                gravity_g: b.get("gravity").and_then(|v| v.as_f64()),
+                surface_temp_k: b.get("surfaceTemperature").and_then(|v| v.as_f64()),
+                atmosphere: b.get("atmosphereType").and_then(|v| v.as_str()).map(str::to_string),
+                volcanism: b.get("volcanismType").and_then(|v| v.as_str()).map(str::to_string),
+                ring_count,
+                bio_signals: bio,
+                geo_signals: geo,
+            });
+        }
+    }
+    bodies.sort_by_key(|b| b.body_id);
+
+    // Best-effort Ardent station overlay for newly constructed Trailblazers stations/depots
+    let ardent_url = ardent_stations_url(&name);
+    if let Ok(resp) = client.get(&ardent_url).send().await {
+        if resp.status().is_success() {
+            if let Ok(arr) = resp.json::<Vec<serde_json::Value>>().await {
+                let mut added = 0usize;
+                for st in arr {
+                    let sname = st.get("stationName").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+                    let stype = st.get("stationType").and_then(|v| v.as_str()).unwrap_or("Station").to_string();
+                    if sname.is_empty() || stype.to_lowercase().contains("carrier") {
+                        continue;
+                    }
+                    if seen_stations.insert(sname.to_lowercase()) {
+                        added += 1;
+                        stations.push(DynamicSystemStationSummary {
+                            name: sname,
+                            station_type: stype,
+                            controlling_faction: String::new(),
+                            primary_economy: st
+                                .get("economy")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("Colony")
+                                .to_string(),
+                            distance_to_arrival_ls: st.get("distanceToArrival").and_then(|v| v.as_f64()),
+                            large_pads: 0,
+                            medium_pads: 0,
+                            source: "ardent".to_string(),
+                        });
+                    }
+                }
+                if added > 0 {
+                    source_notes.push(format!("Ardent +{added} live stations"));
+                }
+            }
+        }
+    }
+
+    let mut factions: Vec<DynamicSystemFactionSummary> = Vec::new();
+    if let Some(arr) = sys.get("factions").and_then(|v| v.as_array()) {
+        for f in arr {
+            let fname = f.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            if fname.is_empty() {
+                continue;
+            }
+            let overseen_role = overseen_map.get(&fname.to_lowercase()).cloned();
+            factions.push(DynamicSystemFactionSummary {
+                is_controlling: fname.eq_ignore_ascii_case(&controlling_faction),
+                name: fname,
+                influence: f.get("influence").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                state: f.get("state").and_then(|v| v.as_str()).unwrap_or("None").to_string(),
+                government: f.get("government").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                allegiance: f.get("allegiance").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                overseen_role,
+            });
+        }
+    }
+    factions.sort_by(|a, b| b.influence.total_cmp(&a.influence));
+
+    Ok(DynamicSystemProbeResult {
+        system_address: resolved_addr,
+        name,
+        coords_ly: [x, y, z],
+        dist_from_hip_88323_ly,
+        population,
+        allegiance,
+        government,
+        security,
+        primary_economy,
+        secondary_economy,
+        controlling_faction,
+        star_count,
+        planet_count,
+        landable_count,
+        ringed_count,
+        bio_signal_total,
+        geo_signal_total,
+        max_distance_ls,
+        bodies,
+        stations,
+        factions,
+        source_notes,
+    })
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BulkControlledImportSummary {
+    pub total_systems: usize,
+    pub newly_added: usize,
+    pub regions_count: usize,
+    pub by_faction: std::collections::HashMap<String, usize>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RegionHydrationSummary {
+    pub region_id: String,
+    pub hydrated_now: usize,
+    pub remaining_unhydrated: usize,
+    pub failed: usize,
+}
+
+static ACTIVE_SYSTEM_SWITCH_SEQ: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+
+fn ardent_stations_url(system_name: &str) -> String {
+    crate::sourcing::import_pipeline::ardent_stations_url(system_name)
+}
+
+#[tauri::command]
+pub fn list_managed_systems(state: State<'_, AppState>) -> Result<Vec<db::ManagedSystem>, String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    db::list_managed_systems(&conn)
+}
+
+#[tauri::command]
+pub async fn set_active_system(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    system_address: i64,
+) -> Result<SystemSnapshot, String> {
+    let req_seq = ACTIVE_SYSTEM_SWITCH_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    let (target_meta, has_local_bodies, local_only) = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        let meta = db::get_managed_system(&conn, system_address)?.ok_or_else(|| {
+            format!("SystemAddress {system_address} is not registered in managed_systems.")
+        })?;
+        let has_bodies = db::has_hydrated_system_bodies(&conn, system_address);
+        let local_only = db::get_setting_bool(&conn, "local_only_mode").unwrap_or(false);
+        (meta, has_bodies, local_only)
+    };
+
+    // Plan 39 F1 / D10 (b): Local-Only Mode never switches to a system with no local bodies,
+    // whichever UI path requested the switch (Galactic Map, TitleBar, region map).
+    if local_only && !has_local_bodies {
+        return Err("Not cached · Local-Only Mode".to_string());
+    }
+
+    let mut import_warning: Option<String> = None;
+
+    // Unified Enriched Import Pipeline (Plan 39 M39.4a): lazy switch / Galactic Map drill-down
+    // runs the exact same enriched Spansh + Ardent import as manual adopt with in-flight dedupe.
+    if (!target_meta.hydrated || !has_local_bodies) && !local_only {
+        let import_res = crate::sourcing::import_pipeline::import_system_enriched(
+            &app,
+            &state,
+            system_address,
+            crate::sourcing::import_pipeline::ImportSystemOptions {
+                fallback_name: target_meta.name.clone(),
+                overseen_faction_hint: if target_meta.overseen_faction.is_empty() {
+                    None
+                } else {
+                    Some(target_meta.overseen_faction.clone())
+                },
+                recluster: true,
+            },
+        )
+        .await;
+        if let Err(err) = import_res {
+            if !has_local_bodies {
+                return Err(format!("Failed to import {}: {err}", target_meta.name));
+            }
+            crate::diagnostics::log_line(
+                "ERROR",
+                "system.import",
+                &format!(
+                    "Unified enriched import fallback to cached bodies for {system_address}: {err}"
+                ),
+            );
+            // Plan 39 F2: keep the switch, but surface the failure so the overlay offers Retry.
+            import_warning = Some(format!(
+                "Spansh import failed for {}; showing cached bodies. {err}",
+                target_meta.name
+            ));
+        }
+    }
+
+    let is_latest =
+        ACTIVE_SYSTEM_SWITCH_SEQ.load(std::sync::atomic::Ordering::SeqCst) == req_seq;
+    let snap = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        if is_latest {
+            db::set_active_system_address(&conn, system_address)?;
+        }
+        db::load_system_snapshot(&conn, None)?
+    };
+    if is_latest {
+        let _ = app.emit("journal://updated", Utc::now().to_rfc3339());
+    }
+    let mut snap = snap;
+    if is_latest {
+        snap.import_warning = import_warning;
+    }
+    Ok(snap)
+}
+
+#[tauri::command]
+pub async fn refresh_active_system_astrometry(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<SystemSnapshot, String> {
+    let (active_sys, fallback_name, faction_hint) = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        let addr = db::get_active_system_address(&conn);
+        let meta = db::get_managed_system(&conn, addr)?;
+        let name = meta
+            .as_ref()
+            .map(|m| m.name.clone())
+            .unwrap_or_else(|| "HIP 88323".to_string());
+        let fac = meta.map(|m| m.overseen_faction).unwrap_or_default();
+        (addr, name, fac)
+    };
+    let _outcome = crate::sourcing::import_pipeline::import_system_enriched(
+        &app,
+        &state,
+        active_sys,
+        crate::sourcing::import_pipeline::ImportSystemOptions {
+            fallback_name,
+            overseen_faction_hint: if faction_hint.is_empty() {
+                None
+            } else {
+                Some(faction_hint)
+            },
+            recluster: true,
+        },
+    )
+    .await?;
+    let snap = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        db::load_system_snapshot(&conn, None)?
+    };
+    let _ = app.emit("journal://updated", Utc::now().to_rfc3339());
+    Ok(snap)
+}
+
+#[tauri::command]
+pub async fn import_all_controlled_systems(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<BulkControlledImportSummary, String> {
+    let (local_only, active_factions, existing_addrs) = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        let local_only = db::get_setting_bool(&conn, "local_only_mode").unwrap_or(false);
+        let sq = db::load_squadron_profile(&conn)?;
+        let facs: Vec<String> = db::load_squadron_factions(&conn, &sq.id)?
+            .into_iter()
+            .filter(|f| f.is_active)
+            .map(|f| f.faction_name)
+            .collect();
+        let existing: std::collections::HashSet<i64> = db::list_managed_systems(&conn)?
+            .into_iter()
+            .map(|m| m.system_address)
+            .collect();
+        (local_only, facs, existing)
+    };
+
+    if local_only {
+        return Err("Local-Only Mode is active. Disable it in Settings to import controlled systems from Spansh.".to_string());
+    }
+    if active_factions.is_empty() {
+        return Err("No active overseen minor factions configured in Squadron Registry.".to_string());
+    }
+
+    let client = crate::shared_http_client();
+
+    let mut fetched: Vec<serde_json::Value> = Vec::new();
+    let mut expected_total: Option<usize> = None;
+    for page in 0..40 {
         let body = serde_json::json!({
             "filters": {
-                "minor_faction_presences": [
-                    { "name": { "value": ["YKE Technologies"] } }
-                ]
+                "controlling_minor_faction": { "value": &active_factions }
             },
-            "sort": [{ "population": { "direction": "desc" } }],
-            "size": 100,
+            "sort": [
+                { "population": { "direction": "desc" } },
+                { "id64": { "direction": "asc" } }
+            ],
+            "size": 50,
             "page": page
         });
         let resp = client
@@ -2444,111 +4388,477 @@ pub async fn sync_ytec_territory(
             .json(&body)
             .send()
             .await
-            .map_err(|e| format!("Spansh request failed: {e}"))?;
+            .map_err(|e| format!("Spansh controlled-systems search failed: {e}"))?;
         if !resp.status().is_success() {
-            return Err(format!("Spansh returned HTTP {}", resp.status()));
+            return Err(format!("Spansh controlled-systems HTTP {}", resp.status()));
         }
-        let payload: serde_json::Value = resp
+        let json: serde_json::Value = resp
             .json()
             .await
-            .map_err(|e| format!("Spansh JSON parse: {e}"))?;
-        let results = payload
+            .map_err(|e| format!("Spansh search JSON: {e}"))?;
+        if expected_total.is_none() {
+            expected_total = json
+                .get("count")
+                .and_then(|v| v.as_u64())
+                .map(|c| c as usize);
+        }
+        let arr = json
             .get("results")
             .and_then(|v| v.as_array())
             .cloned()
             .unwrap_or_default();
-        if results.is_empty() {
-            break;
-        }
-        for item in &results {
-            let sys_addr = item.get("id64").and_then(|v| v.as_i64()).unwrap_or(0);
-            let name = item.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            if sys_addr == 0 || name.is_empty() {
-                continue;
-            }
-            let x = item.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0);
-            let y = item.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0);
-            let z = item.get("z").and_then(|v| v.as_f64()).unwrap_or(0.0);
-            let population = item.get("population").and_then(|v| v.as_i64()).unwrap_or(0);
-            let ctrl = item
-                .get("controlling_minor_faction")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let ytec_ctrl = ctrl.eq_ignore_ascii_case("YKE Technologies");
-
-            let mut ytec_inf = 0.0f64;
-            let mut active_state = "None".to_string();
-            let mut conflict_state = String::new();
-            if let Some(factions) = item.get("minor_faction_presences").and_then(|v| v.as_array()) {
-                for f in factions {
-                    if f.get("name")
-                        .and_then(|v| v.as_str())
-                        .map(|n| n.eq_ignore_ascii_case("YKE Technologies"))
-                        .unwrap_or(false)
-                    {
-                        ytec_inf = f.get("influence").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                        let mut states_list: Vec<String> = Vec::new();
-                        if let Some(arr) = f.get("active_states").and_then(|v| v.as_array()) {
-                            for s in arr {
-                                if let Some(txt) = s.as_str() {
-                                    if !txt.eq_ignore_ascii_case("None") && !txt.is_empty() {
-                                        states_list.push(txt.to_string());
-                                    }
-                                }
-                            }
-                        }
-                        if states_list.is_empty() {
-                            if let Some(st) = f.get("state").and_then(|v| v.as_str()) {
-                                if !st.is_empty() {
-                                    states_list.push(st.to_string());
-                                }
-                            }
-                        }
-                        if !states_list.is_empty() {
-                            active_state = states_list.join(", ");
-                            for st in &states_list {
-                                let low = st.to_lowercase();
-                                if low.contains("war")
-                                    || low.contains("election")
-                                    || low.contains("retreat")
-                                {
-                                    conflict_state = st.clone();
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            all_systems.push(db::YtecTerritorySystem {
-                system_address: sys_addr,
-                name,
-                x,
-                y,
-                z,
-                population,
-                controlling_faction: ctrl,
-                ytec_controlling: ytec_ctrl,
-                ytec_influence: ytec_inf,
-                active_state,
-                conflict_state,
-                updated_at: now.clone(),
-            });
-        }
-        if results.len() < 100 {
+        let batch_len = arr.len();
+        fetched.extend(arr);
+        if batch_len < 50 || expected_total.map(|tot| fetched.len() >= tot).unwrap_or(false) {
             break;
         }
     }
 
-    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
-    db::replace_ytec_territory(&conn, &all_systems)?;
-    db::load_ytec_territory(&conn)
+    let now = Utc::now().to_rfc3339();
+    let mut newly_added = 0usize;
+    let mut by_faction: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut seen_addrs: std::collections::HashSet<i64> = std::collections::HashSet::new();
+
+    let (all_managed, regions) = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        for r in &fetched {
+            let Some(addr) = r.get("id64").and_then(|v| v.as_i64()).filter(|&a| a > 0) else {
+                continue;
+            };
+            if !seen_addrs.insert(addr) {
+                continue;
+            }
+            let Some(name) = r.get("name").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            let ctrl = r
+                .get("controlling_minor_faction")
+                .and_then(|v| v.as_str())
+                .unwrap_or("YKE Technologies")
+                .to_string();
+            *by_faction.entry(ctrl.clone()).or_insert(0) += 1;
+            if !existing_addrs.contains(&addr) {
+                newly_added += 1;
+            }
+            let x = r.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let y = r.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let z = r.get("z").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let pop = r.get("population").and_then(|v| v.as_i64()).unwrap_or(0);
+            let econ = r
+                .get("primary_economy")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let body_count = r.get("body_count").and_then(|v| v.as_i64()).unwrap_or(0);
+
+            let sys = db::ManagedSystem {
+                system_address: addr,
+                name: name.to_string(),
+                star_pos_ly: [x, y, z],
+                overseen_faction: ctrl,
+                is_home: addr == 560182888811,
+                body_count,
+                region_id: None,
+                control_status: "controlled".to_string(),
+                population: pop,
+                primary_economy: econ,
+                hydrated: addr == 560182888811,
+                adopted_at: now.clone(),
+            };
+            db::upsert_managed_system(&conn, &sys)?;
+        }
+
+        let regions = crate::sourcing::regions::assign_spatial_regions(&conn, 15.0)?;
+        let all_managed = db::list_managed_systems(&conn)?;
+        (all_managed, regions)
+    };
+
+    // Best-effort batch propagate imported regions & controlled systems for Architects
+    if let Some(session) = discord_ytec::ensure_fresh_session().await {
+        if session.approved && session.role == "architect" {
+            let _ = ytec_client::push_colony_regions_batch(
+                &session,
+                &regions,
+                session.cmdr_name.as_deref(),
+            )
+            .await;
+            let _ = ytec_client::push_managed_systems_batch(
+                &session,
+                &all_managed,
+                session.cmdr_name.as_deref(),
+            )
+            .await;
+        }
+    }
+
+    let _ = app.emit("journal://updated", Utc::now().to_rfc3339());
+    Ok(BulkControlledImportSummary {
+        total_systems: all_managed.len(),
+        newly_added,
+        regions_count: regions.len(),
+        by_faction,
+    })
+}
+
+#[tauri::command]
+pub async fn hydrate_region_systems(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    region_id: String,
+    max_count: Option<usize>,
+) -> Result<RegionHydrationSummary, String> {
+    let limit = max_count.unwrap_or(10).clamp(1, 25);
+    let (local_only, pending) = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        let local_only = db::get_setting_bool(&conn, "local_only_mode").unwrap_or(false);
+        let list: Vec<db::ManagedSystem> = db::list_managed_systems(&conn)?
+            .into_iter()
+            .filter(|m| {
+                m.region_id.as_deref() == Some(region_id.as_str())
+                    && (!m.hydrated || !db::has_hydrated_system_bodies(&conn, m.system_address))
+            })
+            .collect();
+        (local_only, list)
+    };
+    if local_only {
+        return Err("Local-Only Mode is active. Disable it in Settings to hydrate region systems.".to_string());
+    }
+
+    let mut hydrated_now = 0usize;
+    let mut failed = 0usize;
+    for (idx, sys) in pending.iter().take(limit).enumerate() {
+        if idx > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(320)).await;
+        }
+        match crate::sourcing::import_pipeline::import_system_enriched(
+            &app,
+            &state,
+            sys.system_address,
+            crate::sourcing::import_pipeline::ImportSystemOptions {
+                fallback_name: sys.name.clone(),
+                overseen_faction_hint: if sys.overseen_faction.is_empty() {
+                    None
+                } else {
+                    Some(sys.overseen_faction.clone())
+                },
+                recluster: false,
+            },
+        )
+        .await
+        {
+            Ok(_) => {
+                hydrated_now += 1;
+            }
+            Err(_) => {
+                failed += 1;
+            }
+        }
+    }
+
+    if hydrated_now > 0 {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        let _ = crate::sourcing::regions::assign_spatial_regions(&conn, 15.0);
+    }
+
+    let remaining_unhydrated = pending.len().saturating_sub(hydrated_now);
+    let _ = app.emit("journal://updated", Utc::now().to_rfc3339());
+    Ok(RegionHydrationSummary {
+        region_id,
+        hydrated_now,
+        remaining_unhydrated,
+        failed,
+    })
+}
+
+#[tauri::command]
+pub async fn update_colony_region(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    name: String,
+    color_hex: String,
+    description: String,
+) -> Result<Vec<db::ColonyRegion>, String> {
+    let session = discord_ytec::ensure_fresh_session().await;
+    if let Some(ref s) = session {
+        if s.role != "architect" {
+            return Err("Only Squadron Architects can customize shared Colony Regions.".to_string());
+        }
+    }
+    let (regions, updated_reg) = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        db::update_colony_region_meta(&conn, &id, &name, &color_hex, &description)?;
+        let list = db::list_colony_regions(&conn)?;
+        let target = list.iter().find(|r| r.id == id).cloned();
+        (list, target)
+    };
+    if let (Some(ref s), Some(ref reg)) = (session, updated_reg) {
+        let _ = ytec_client::push_colony_region(s, reg, s.cmdr_name.as_deref()).await;
+    }
+    let _ = app.emit("journal://updated", Utc::now().to_rfc3339());
+    Ok(regions)
+}
+
+#[tauri::command]
+pub async fn remove_managed_system(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    system_address: i64,
+) -> Result<SystemSnapshot, String> {
+    let snap = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        db::delete_managed_system(&conn, system_address)?;
+        db::load_system_snapshot(&conn, None)?
+    };
+    if let Some(session) = discord_ytec::ensure_fresh_session().await {
+        let _ = ytec_client::delete_remote_managed_system(&session, system_address).await;
+    }
+    let _ = app.emit("journal://updated", Utc::now().to_rfc3339());
+    Ok(snap)
+}
+
+#[tauri::command]
+pub async fn adopt_managed_system(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    system_name: String,
+    system_address: Option<i64>,
+    overseen_faction: Option<String>,
+) -> Result<SystemSnapshot, String> {
+    let local_only = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        db::get_setting_bool(&conn, "local_only_mode").unwrap_or(false)
+    };
+    if local_only {
+        return Err(
+            "Local-Only Mode is active. Disable Local-Only Mode in Settings to adopt new systems from Spansh."
+                .to_string(),
+        );
+    }
+
+    let clean_name = system_name.trim().to_string();
+    let client = crate::shared_http_client();
+
+    let mut resolved_addr = system_address.filter(|&a| a > 0).unwrap_or(0);
+    if resolved_addr == 0 {
+        if clean_name.is_empty() {
+            return Err("Provide a star system name or SystemAddress to adopt.".to_string());
+        }
+        let search_body = serde_json::json!({
+            "filters": { "name": { "value": &clean_name } },
+            "size": 5,
+            "page": 0
+        });
+        let resp = client
+            .post("https://spansh.co.uk/api/systems/search")
+            .json(&search_body)
+            .send()
+            .await
+            .map_err(|e| format!("Spansh system lookup failed: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Spansh lookup HTTP {}", resp.status()));
+        }
+        let json: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("Spansh lookup JSON: {e}"))?;
+        if let Some(arr) = json.get("results").and_then(|v| v.as_array()) {
+            let exact = arr.iter().find(|r| {
+                r.get("name")
+                    .and_then(|v| v.as_str())
+                    .map(|n| n.eq_ignore_ascii_case(&clean_name))
+                    .unwrap_or(false)
+            });
+            if let Some(c) = exact.or_else(|| arr.first()) {
+                resolved_addr = c.get("id64").and_then(|v| v.as_i64()).unwrap_or(0);
+            }
+        }
+        if resolved_addr == 0 {
+            return Err(format!(
+                "Could not locate '{clean_name}' in Spansh public archive."
+            ));
+        }
+    }
+
+    let outcome = crate::sourcing::import_pipeline::import_system_enriched(
+        &app,
+        &state,
+        resolved_addr,
+        crate::sourcing::import_pipeline::ImportSystemOptions {
+            fallback_name: clean_name,
+            overseen_faction_hint: overseen_faction,
+            recluster: true,
+        },
+    )
+    .await?;
+
+    let managed = outcome.managed;
+    let snap = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        db::set_active_system_address(&conn, managed.system_address)?;
+        db::load_system_snapshot(&conn, None)?
+    };
+
+    // Best-effort propagate newly adopted system to YTEC Supabase managed_systems for Architects
+    if let Some(session) = discord_ytec::ensure_fresh_session().await {
+        let _ = ytec_client::push_managed_system(
+            &session,
+            &managed,
+            session.cmdr_name.as_deref(),
+        )
+        .await;
+    }
+
+    let _ = app.emit("journal://updated", Utc::now().to_rfc3339());
+    Ok(snap)
 }
 
 // ---------------------------------------------------------------------------
-// Dev-Only Localhost MCP Server & 3-Way Relic Forum (stripped in release)
+// Plan 53: Release-Ready Local Control Bridge (OFF by default, per-account)
+// ---------------------------------------------------------------------------
+
+fn resolve_active_account_id(state: &State<'_, AppState>) -> Result<String, String> {
+    let session = discord_ytec::load_session();
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    let pilot = db::load_pilot_state(&conn)?;
+    let profile = db::resolve_active_profile(&conn, session.as_ref(), &pilot)?;
+    Ok(profile.user_id)
+}
+
+#[tauri::command]
+pub fn get_control_bridge_status(
+    state: State<'_, AppState>,
+) -> Result<crate::control_bridge::ControlBridgeStatus, String> {
+    let user_id = resolve_active_account_id(&state)?;
+    let prefs = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        db::load_account_control_bridge_prefs(&conn, &user_id)
+    };
+    let mut rt = state
+        .control_bridge
+        .lock()
+        .map_err(|_| "control_bridge lock poisoned".to_string())?;
+    rt.account_user_id = user_id;
+    if !rt.running {
+        rt.port = prefs.port;
+    }
+    Ok(rt.status())
+}
+
+#[tauri::command]
+pub async fn set_control_bridge_enabled(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+    port: Option<u16>,
+) -> Result<crate::control_bridge::ControlBridgeStatus, String> {
+    let user_id = resolve_active_account_id(&state)?;
+    let target_port = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        let current = db::load_account_control_bridge_prefs(&conn, &user_id);
+        port.unwrap_or(current.port).max(1024)
+    };
+
+    if !enabled {
+        {
+            let conn = state
+                .db
+                .lock()
+                .map_err(|_| "Database lock poisoned".to_string())?;
+            let _ = db::save_account_control_bridge_prefs(&conn, &user_id, false, Some(target_port));
+        }
+        return crate::control_bridge::stop_control_bridge_server(&app);
+    }
+
+    match crate::control_bridge::start_control_bridge_server(app, user_id.clone(), target_port).await {
+        Ok(status) => {
+            if let Ok(conn) = state.db.lock() {
+                let _ = db::save_account_control_bridge_prefs(&conn, &user_id, true, Some(target_port));
+            }
+            Ok(status)
+        }
+        Err(err) => {
+            if let Ok(conn) = state.db.lock() {
+                let _ = db::save_account_control_bridge_prefs(&conn, &user_id, false, Some(target_port));
+            }
+            Err(err)
+        }
+    }
+}
+
+#[tauri::command]
+pub fn regenerate_control_bridge_token(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<crate::control_bridge::ControlBridgeStatus, String> {
+    let status = {
+        let mut rt = state
+            .control_bridge
+            .lock()
+            .map_err(|_| "control_bridge lock poisoned".to_string())?;
+        rt.regenerate_token()?;
+        rt.status()
+    };
+    let _ = app.emit("control-bridge://status", &status);
+    Ok(status)
+}
+
+#[tauri::command]
+pub fn control_bridge_reply(
+    state: State<'_, AppState>,
+    request_id: String,
+    ok: bool,
+    payload: Option<serde_json::Value>,
+    error: Option<String>,
+) -> Result<(), String> {
+    let pending = {
+        let rt = state
+            .control_bridge
+            .lock()
+            .map_err(|_| "control_bridge lock poisoned".to_string())?;
+        rt.pending_replies.clone()
+    };
+    let result = if ok {
+        Ok(payload.unwrap_or_else(|| serde_json::json!({})))
+    } else {
+        Err(error.unwrap_or_else(|| "Frontend bridge request failed.".to_string()))
+    };
+    let _ = pending.resolve(&request_id, result);
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Dev-Only Localhost MCP Status Aliases & 3-Way Relic Forum (stripped in release)
 // ---------------------------------------------------------------------------
 
 #[cfg(debug_assertions)]
@@ -2556,11 +4866,26 @@ pub async fn sync_ytec_territory(
 pub fn get_dev_mcp_status(
     state: State<'_, AppState>,
 ) -> Result<crate::ai_core::dev_mcp::DevMcpStatus, String> {
-    let mcp = state
+    let cb = state
+        .control_bridge
+        .lock()
+        .map_err(|_| "control_bridge lock poisoned".to_string())?
+        .status();
+    let forum_count = state
         .dev_mcp
         .lock()
-        .map_err(|_| "dev_mcp lock poisoned".to_string())?;
-    Ok(mcp.status())
+        .map(|m| m.forum_messages.len())
+        .unwrap_or(0);
+    Ok(crate::ai_core::dev_mcp::DevMcpStatus {
+        available: true,
+        enabled: cb.enabled,
+        running: cb.running,
+        endpoint: cb.endpoint,
+        port: cb.port,
+        bearer_token: cb.bearer_token,
+        last_error: cb.last_error,
+        forum_message_count: forum_count,
+    })
 }
 
 #[cfg(not(debug_assertions))]
@@ -2586,16 +4911,22 @@ pub async fn set_dev_mcp_enabled(
     enabled: bool,
     port: Option<u16>,
 ) -> Result<crate::ai_core::dev_mcp::DevMcpStatus, String> {
-    if !enabled {
-        let mut mcp = state
-            .dev_mcp
-            .lock()
-            .map_err(|_| "dev_mcp lock poisoned".to_string())?;
-        mcp.stop();
-        return Ok(mcp.status());
-    }
-    let target_port = port.unwrap_or(crate::ai_core::dev_mcp::DEFAULT_DEV_MCP_PORT);
-    crate::ai_core::dev_mcp::start_dev_mcp_server(app, target_port).await
+    let cb = set_control_bridge_enabled(app, state.clone(), enabled, port).await?;
+    let forum_count = state
+        .dev_mcp
+        .lock()
+        .map(|m| m.forum_messages.len())
+        .unwrap_or(0);
+    Ok(crate::ai_core::dev_mcp::DevMcpStatus {
+        available: true,
+        enabled: cb.enabled,
+        running: cb.running,
+        endpoint: cb.endpoint,
+        port: cb.port,
+        bearer_token: cb.bearer_token,
+        last_error: cb.last_error,
+        forum_message_count: forum_count,
+    })
 }
 
 #[cfg(not(debug_assertions))]
@@ -2740,4 +5071,1049 @@ pub fn clear_dev_notes() -> Result<(), String> {
 #[tauri::command]
 pub fn clear_dev_notes() -> Result<(), String> {
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Per-Display Viewport & True WebView Zoom (Plan 30)
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn get_current_display(app: AppHandle) -> Result<Option<crate::display::DisplayInfo>, String> {
+    let Some(win) = app.get_webview_window("main") else {
+        return Ok(None);
+    };
+    Ok(crate::display::resolve_current_display(&win))
+}
+
+#[tauri::command]
+pub fn list_displays(app: AppHandle) -> Result<Vec<crate::display::DisplayInfo>, String> {
+    let Some(win) = app.get_webview_window("main") else {
+        return Ok(Vec::new());
+    };
+    Ok(crate::display::list_window_displays(&win))
+}
+
+#[tauri::command]
+pub fn set_ui_zoom(app: AppHandle, scale: f64) -> Result<f64, String> {
+    let clamped = crate::display::clamp_ui_zoom(scale);
+    if let Some(win) = app.get_webview_window("main") {
+        win.set_zoom(clamped)
+            .map_err(|e| format!("Failed to apply WebView zoom ({clamped}): {e}"))?;
+    }
+    Ok(clamped)
+}
+
+#[tauri::command]
+pub fn adapt_window_to_display(app: AppHandle, zoom: f64) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("main") {
+        crate::display::adapt_window_bounds_for_display(&win, zoom)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod command_url_tests {
+    use super::*;
+
+    #[test]
+    fn ardent_stations_url_percent_encodes_special_characters() {
+        let u = ardent_stations_url("BD+22 3878 #1 'Alpha'");
+        assert_eq!(
+            u,
+            "https://api.ardent-insight.com/v2/system/name/BD+22%203878%20%231%20'Alpha'/stations"
+        );
+        // Ensure `+` in star designations and `#` fragments never break the URL path
+        let parsed = url::Url::parse(&u).expect("valid encoded URL");
+        let segs: Vec<&str> = parsed.path_segments().unwrap().collect();
+        assert_eq!(segs.last().copied(), Some("stations"));
+        assert!(parsed.fragment().is_none());
+    }
+}
+
+// ---- Plan 37: colony asset planned names & ARX rename calculator ----
+
+#[tauri::command]
+pub fn list_asset_planned_names(
+    state: State<'_, AppState>,
+    system_address: Option<i64>,
+) -> Result<Vec<db::AssetPlannedName>, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::list_asset_planned_names(&conn, system_address)
+}
+
+#[tauri::command]
+pub fn upsert_asset_planned_name(
+    state: State<'_, AppState>,
+    entry: db::AssetPlannedName,
+) -> Result<db::AssetPlannedName, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::upsert_asset_planned_name(&conn, entry)
+}
+
+#[tauri::command]
+pub fn delete_asset_planned_name(
+    state: State<'_, AppState>,
+    system_address: i64,
+    asset_key: String,
+) -> Result<(), String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::delete_asset_planned_name(&conn, system_address, &asset_key)
+}
+
+#[tauri::command]
+pub fn get_arx_rename_settings(
+    state: State<'_, AppState>,
+) -> Result<db::ArxRenameSettings, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    Ok(db::get_arx_rename_settings(&conn))
+}
+
+#[tauri::command]
+pub fn set_arx_rename_rate(
+    state: State<'_, AppState>,
+    rate: Option<i64>,
+) -> Result<db::ArxRenameSettings, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::set_arx_rename_rate(&conn, rate)
+}
+
+#[tauri::command]
+pub fn mark_arx_rename_legacy_migrated(state: State<'_, AppState>) -> Result<(), String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::mark_arx_rename_legacy_migrated(&conn)
+}
+
+#[tauri::command]
+pub fn get_arx_rename_calc_state(
+    state: State<'_, AppState>,
+    system_address: i64,
+) -> Result<Option<String>, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::get_arx_rename_calc_state(&conn, system_address)
+}
+
+#[tauri::command]
+pub fn save_arx_rename_calc_state(
+    state: State<'_, AppState>,
+    system_address: i64,
+    calc_state: db::ArxRenameCalcState,
+) -> Result<(), String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::save_arx_rename_calc_state(&conn, system_address, &calc_state)
+}
+
+#[tauri::command]
+pub fn list_colony_rename_assets(
+    state: State<'_, AppState>,
+) -> Result<Vec<db::ColonyRenameSystemAssets>, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::list_colony_rename_assets(&conn)
+}
+
+// ---------------------------------------------------------------------------
+// Plan 33 — Nadir domain intelligence: episodic memory, compute tier, staged model gate.
+// All commands refuse while Nadir is disabled so Zero-AI Mode performs no AI-side work.
+// ---------------------------------------------------------------------------
+
+fn plan33_require_nadir_enabled(state: &State<'_, AppState>) -> Result<(), String> {
+    let ai = state
+        .ai_core
+        .lock()
+        .map_err(|_| "AI core lock poisoned".to_string())?;
+    if !ai.enabled {
+        return Err("Nadir is disabled; this is unavailable in Zero-AI Mode.".to_string());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn list_nadir_memory(
+    state: State<'_, AppState>,
+) -> Result<Vec<ai_core::domain_intel::MemoryEpisode>, String> {
+    plan33_require_nadir_enabled(&state)?;
+    use crate::ai_core::domain_intel as di;
+    let conn = di::open_memory(&di::default_memory_path())?;
+    let _ = di::sync_memory_from_transcripts(&conn, &ai_core::default_transcripts_dir());
+    di::list_episodes(&conn)
+}
+
+#[tauri::command]
+pub fn update_nadir_memory_episode(
+    state: State<'_, AppState>,
+    id: i64,
+    summary: String,
+) -> Result<(), String> {
+    plan33_require_nadir_enabled(&state)?;
+    use crate::ai_core::domain_intel as di;
+    let conn = di::open_memory(&di::default_memory_path())?;
+    di::update_episode(&conn, id, &summary)
+}
+
+#[tauri::command]
+pub fn delete_nadir_memory_episode(state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    plan33_require_nadir_enabled(&state)?;
+    use crate::ai_core::domain_intel as di;
+    let conn = di::open_memory(&di::default_memory_path())?;
+    di::delete_episode(&conn, id)
+}
+
+#[tauri::command]
+pub fn clear_nadir_memory(state: State<'_, AppState>) -> Result<(), String> {
+    plan33_require_nadir_enabled(&state)?;
+    use crate::ai_core::domain_intel as di;
+    let conn = di::open_memory(&di::default_memory_path())?;
+    di::clear_memory(&conn)?;
+    // Plan 34: clearing memory also drops the associative graph and idle briefs.
+    ai_core::moonshot::ensure_moonshot_schema(&conn)?;
+    ai_core::moonshot::clear_graph_and_briefs(&conn)
+}
+
+#[tauri::command]
+pub fn get_nadir_compute_tier(
+    state: State<'_, AppState>,
+) -> Result<ai_core::domain_intel::ComputeTierStatus, String> {
+    plan33_require_nadir_enabled(&state)?;
+    use crate::ai_core::domain_intel as di;
+    Ok(di::resolve_compute_tier(
+        &di::load_requested_tier(),
+        ai_core::resource_budget::elite_dangerous_running(),
+    ))
+}
+
+#[tauri::command]
+pub fn set_nadir_compute_tier(
+    state: State<'_, AppState>,
+    tier: String,
+) -> Result<ai_core::domain_intel::ComputeTierStatus, String> {
+    plan33_require_nadir_enabled(&state)?;
+    use crate::ai_core::domain_intel as di;
+    let saved = di::save_requested_tier(&tier)?;
+    Ok(di::resolve_compute_tier(
+        &saved,
+        ai_core::resource_budget::elite_dangerous_running(),
+    ))
+}
+
+#[tauri::command]
+pub fn get_nadir_staged_model(
+    state: State<'_, AppState>,
+) -> Result<ai_core::domain_intel::StagedModelStatus, String> {
+    plan33_require_nadir_enabled(&state)?;
+    Ok(ai_core::domain_intel::staged_model_status(
+        &ai_core::default_model_path(),
+    ))
+}
+
+#[tauri::command]
+pub fn approve_nadir_staged_model(
+    state: State<'_, AppState>,
+) -> Result<ai_core::domain_intel::StagedModelStatus, String> {
+    plan33_require_nadir_enabled(&state)?;
+    ai_core::domain_intel::approve_staged_model()?;
+    Ok(ai_core::domain_intel::staged_model_status(
+        &ai_core::default_model_path(),
+    ))
+}
+
+fn plan33_persist_pin(state: &State<'_, AppState>, model_sha: &str) -> Result<(), String> {
+    let binary_sha = {
+        let mut ai = state
+            .ai_core
+            .lock()
+            .map_err(|_| "AI core lock poisoned".to_string())?;
+        ai.stop_sidecar();
+        ai.pinned_model_sha256 = model_sha.to_string();
+        ai.model_verified = false;
+        ai.pinned_binary_sha256.clone()
+    };
+    if let Ok((user_id, _)) = resolve_active_account_and_prefs(state) {
+        if let Ok(conn) = state.db.lock() {
+            let _ = db::save_account_ai_core_shas(&conn, &user_id, &binary_sha, model_sha);
+        }
+    }
+    Ok(())
+}
+
+/// Activates an approved, checksum-matching staged model. The previous model is kept for rollback.
+/// The sidecar is stopped; the next start re-verifies the new pinned checksum.
+#[tauri::command]
+pub fn activate_nadir_staged_model(
+    state: State<'_, AppState>,
+) -> Result<ai_core::domain_intel::StagedModelStatus, String> {
+    plan33_require_nadir_enabled(&state)?;
+    let current_pin = {
+        let mut ai = state
+            .ai_core
+            .lock()
+            .map_err(|_| "AI core lock poisoned".to_string())?;
+        if ai.in_flight_queries > 0 {
+            return Err("A Nadir query is in flight; try again when it finishes.".to_string());
+        }
+        // Release the model file before replacing it (Windows locks files held by llama-server).
+        ai.stop_sidecar();
+        ai.pinned_model_sha256.clone()
+    };
+    let new_sha =
+        ai_core::domain_intel::activate_staged_model(&ai_core::default_model_path(), &current_pin)?;
+    plan33_persist_pin(&state, &new_sha)?;
+    Ok(ai_core::domain_intel::staged_model_status(
+        &ai_core::default_model_path(),
+    ))
+}
+
+#[tauri::command]
+pub fn rollback_nadir_model(
+    state: State<'_, AppState>,
+) -> Result<ai_core::domain_intel::StagedModelStatus, String> {
+    plan33_require_nadir_enabled(&state)?;
+    {
+        let mut ai = state
+            .ai_core
+            .lock()
+            .map_err(|_| "AI core lock poisoned".to_string())?;
+        if ai.in_flight_queries > 0 {
+            return Err("A Nadir query is in flight; try again when it finishes.".to_string());
+        }
+        ai.stop_sidecar();
+    }
+    let restored = ai_core::domain_intel::rollback_model(&ai_core::default_model_path())?;
+    plan33_persist_pin(&state, &restored)?;
+    Ok(ai_core::domain_intel::staged_model_status(
+        &ai_core::default_model_path(),
+    ))
+}
+
+// ---------------------------------------------------------------------------
+// Plan 34 — Nadir Moonshot: sleep-time briefs, associative graph memory,
+// micro-LoRA adapter gate, cockpit-speed options. All local; all refuse in Zero-AI Mode.
+// ---------------------------------------------------------------------------
+
+fn plan34_pinned_model_sha(state: &State<'_, AppState>) -> Result<String, String> {
+    let ai = state
+        .ai_core
+        .lock()
+        .map_err(|_| "AI core lock poisoned".to_string())?;
+    Ok(ai.pinned_model_sha256.clone())
+}
+
+#[tauri::command]
+pub fn get_nadir_moonshot_status(
+    state: State<'_, AppState>,
+) -> Result<ai_core::moonshot::MoonshotStatus, String> {
+    plan33_require_nadir_enabled(&state)?;
+    let pinned = plan34_pinned_model_sha(&state)?;
+    ai_core::moonshot::moonshot_status(&pinned)
+}
+
+#[tauri::command]
+pub fn set_nadir_moonshot_prefs(
+    state: State<'_, AppState>,
+    prefs: ai_core::moonshot::MoonshotPrefs,
+) -> Result<ai_core::moonshot::MoonshotStatus, String> {
+    plan33_require_nadir_enabled(&state)?;
+    ai_core::moonshot::save_prefs(&prefs)?;
+    let pinned = plan34_pinned_model_sha(&state)?;
+    ai_core::moonshot::moonshot_status(&pinned)
+}
+
+#[tauri::command]
+pub fn clear_nadir_sleep_briefs(
+    state: State<'_, AppState>,
+) -> Result<ai_core::moonshot::MoonshotStatus, String> {
+    plan33_require_nadir_enabled(&state)?;
+    let conn = ai_core::moonshot::open_store()?;
+    ai_core::moonshot::clear_sleep_briefs(&conn)?;
+    drop(conn);
+    let pinned = plan34_pinned_model_sha(&state)?;
+    ai_core::moonshot::moonshot_status(&pinned)
+}
+
+/// Rebuilds episode-to-lore links and returns associative recall for a prompt (Settings preview).
+#[tauri::command]
+pub async fn rebuild_nadir_memory_graph(
+    state: State<'_, AppState>,
+) -> Result<ai_core::moonshot::MoonshotStatus, String> {
+    plan33_require_nadir_enabled(&state)?;
+    let pinned = plan34_pinned_model_sha(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = ai_core::moonshot::open_store()?;
+        ai_core::moonshot::consolidate_memory_graph(&conn)?;
+        drop(conn);
+        ai_core::moonshot::moonshot_status(&pinned)
+    })
+    .await
+    .map_err(|e| format!("rebuild_nadir_memory_graph task failed: {e}"))?
+}
+
+#[tauri::command]
+pub fn preview_nadir_associative_recall(
+    state: State<'_, AppState>,
+    prompt: String,
+) -> Result<Vec<ai_core::moonshot::GraphRecallHit>, String> {
+    plan33_require_nadir_enabled(&state)?;
+    let conn = ai_core::moonshot::open_store()?;
+    Ok(ai_core::moonshot::associative_recall(
+        &conn,
+        &prompt,
+        "",
+        ai_core::moonshot::GRAPH_RECALL_LIMIT,
+    ))
+}
+
+/// Deterministic router readout for the current prompt (no model call).
+#[tauri::command]
+pub fn preview_nadir_router(
+    state: State<'_, AppState>,
+    prompt: String,
+    system_context: Option<String>,
+) -> Result<ai_core::moonshot::RouterDecision, String> {
+    plan33_require_nadir_enabled(&state)?;
+    Ok(ai_core::moonshot::route(
+        &prompt,
+        system_context.as_deref().unwrap_or(""),
+        None,
+    ))
+}
+
+#[tauri::command]
+pub fn approve_nadir_adapter(
+    state: State<'_, AppState>,
+    specialty: String,
+) -> Result<ai_core::moonshot::MoonshotStatus, String> {
+    plan33_require_nadir_enabled(&state)?;
+    let pinned = plan34_pinned_model_sha(&state)?;
+    ai_core::moonshot::approve_adapter(specialty.trim(), &pinned)?;
+    ai_core::moonshot::moonshot_status(&pinned)
+}
+
+/// Rollback: un-approves every adapter. Takes effect on the next sidecar start.
+#[tauri::command]
+pub fn rollback_nadir_adapters(
+    state: State<'_, AppState>,
+) -> Result<ai_core::moonshot::MoonshotStatus, String> {
+    plan33_require_nadir_enabled(&state)?;
+    ai_core::moonshot::rollback_adapters()?;
+    let pinned = plan34_pinned_model_sha(&state)?;
+    ai_core::moonshot::moonshot_status(&pinned)
+}
+
+// ---------------------------------------------------------------------------
+// Plan 41: Global NPC Ship Encounter Registry
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcSyncResult {
+    pub uploaded: usize,
+    pub pulled: usize,
+    pub upload_allowed: bool,
+    pub pull_allowed: bool,
+    pub throttled: bool,
+    pub message: String,
+    pub prefs: db::NpcRegistryPrefs,
+}
+
+#[tauri::command]
+pub fn list_npc_encounters(
+    state: State<'_, AppState>,
+    filter: Option<db::NpcEncounterFilter>,
+    scope: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+) -> Result<Vec<db::NpcEncounter>, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    let filter = filter.unwrap_or_default();
+    let scope = scope.unwrap_or_else(|| "global".to_string());
+    db::list_npc_encounters(&conn, &filter, &scope, limit.unwrap_or(500), offset.unwrap_or(0))
+}
+
+#[tauri::command]
+pub fn get_npc_dossier(
+    state: State<'_, AppState>,
+    npc_key_or_name: String,
+) -> Result<db::NpcDossier, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::get_npc_dossier(&conn, &npc_key_or_name)
+}
+
+#[tauri::command]
+pub fn list_recent_npc_encounters(
+    state: State<'_, AppState>,
+    limit: Option<i64>,
+) -> Result<Vec<db::NpcEncounter>, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::list_recent_npc_encounters(&conn, limit.unwrap_or(50))
+}
+
+#[tauri::command]
+pub fn get_npc_registry_prefs(state: State<'_, AppState>) -> Result<db::NpcRegistryPrefs, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    Ok(db::load_npc_registry_prefs(&conn))
+}
+
+#[tauri::command]
+pub fn set_npc_registry_prefs(
+    state: State<'_, AppState>,
+    share: Option<bool>,
+    include_role_npcs: Option<bool>,
+    cooldown_min: Option<i64>,
+) -> Result<db::NpcRegistryPrefs, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::save_npc_registry_prefs(&conn, share, include_role_npcs, cooldown_min)
+}
+
+/// Plan 54 (D7): runs a manual full-history journal backfill on a dedicated WAL SQLite
+/// connection so `AppState::db` is held only for the brief directory lookup, never across
+/// all 39+ journal files.
+async fn run_manual_backfill<F>(
+    app: AppHandle,
+    scope: &'static str,
+    replay: F,
+) -> Result<usize, String>
+where
+    F: FnOnce(&rusqlite::Connection, &std::path::Path) -> Result<usize, String> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let (db_path, dir) = {
+            let t_lock = std::time::Instant::now();
+            let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+            let dir = journal::resolve_journal_dir(&conn);
+            drop(conn);
+            crate::diagnostics::warn_if_slow_lock(scope, t_lock.elapsed().as_millis());
+            (state.db_path.clone(), dir)
+        };
+        let worker_conn = db::open_worker_connection(&db_path)?;
+        replay(&worker_conn, &dir)
+    })
+    .await
+    .map_err(|e| format!("{scope} task failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn backfill_npc_encounters(app: AppHandle) -> Result<usize, String> {
+    run_manual_backfill(app, "backfill_npc_encounters", |conn, dir| {
+        journal::npc_encounters::backfill_history(conn, dir)
+    })
+    .await
+}
+
+/// Manual or automatic shared-registry sync. force = true bypasses the 60 s throttle.
+/// Upload requires: signed in, approved, Local-Only Mode off, sharing on.
+/// Pull requires: signed in, approved, Local-Only Mode off.
+/// With Local-Only Mode on, no network request is made at all.
+#[tauri::command]
+pub async fn sync_npc_encounters(
+    state: State<'_, AppState>,
+    force: Option<bool>,
+) -> Result<NpcSyncResult, String> {
+    let force = force.unwrap_or(false);
+    let (local_only, share, last_flush, last_pull) = {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let local_only = db::get_setting_bool(&conn, "local_only_mode").unwrap_or(false);
+        if local_only {
+            db::hold_unsent_npc_uploads(&conn)?;
+        } else {
+            db::release_held_npc_uploads_if_allowed(&conn)?;
+        }
+        (
+            local_only,
+            db::npc_share_enabled(&conn),
+            db::get_setting_str(&conn, db::NPC_LAST_FLUSH_KEY),
+            db::get_setting_str(&conn, db::NPC_LAST_PULL_KEY).filter(|s| !s.is_empty()),
+        )
+    };
+
+    let session = discord_ytec::load_session();
+    let signed_ok = session
+        .as_ref()
+        .map(|s| s.approved && !s.supabase_url.trim().is_empty())
+        .unwrap_or(false);
+    let pull_allowed = !local_only && signed_ok;
+    let upload_allowed = pull_allowed && share;
+
+    let throttled = !force
+        && last_flush
+            .as_deref()
+            .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
+            .map(|t| (Utc::now() - t.with_timezone(&Utc)).num_seconds() < 60)
+            .unwrap_or(false);
+
+    let mut uploaded = 0usize;
+    let mut pulled = 0usize;
+    let mut message = String::new();
+
+    if local_only {
+        message = "Hard Local-Only Mode: nothing uploaded".to_string();
+    } else if !signed_ok {
+        message = "Not signed in to an approved YTEC account; registry stays local".to_string();
+    } else if throttled {
+        message = "Sync throttled; try again in under a minute".to_string();
+    } else if let Some(session) = session.as_ref() {
+        {
+            let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+            db::set_setting_str(&conn, db::NPC_LAST_FLUSH_KEY, &Utc::now().to_rfc3339())?;
+        }
+        if upload_allowed {
+            loop {
+                let pending = {
+                    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+                    // Re-check the gates right before each upload batch.
+                    let lo = db::get_setting_bool(&conn, "local_only_mode").unwrap_or(false);
+                    if lo || !db::npc_share_enabled(&conn) {
+                        Vec::new()
+                    } else {
+                        db::pending_npc_uploads(&conn, 500)?
+                    }
+                };
+                if pending.is_empty() {
+                    break;
+                }
+                ytec_client::push_npc_encounters_batch(session, &pending).await?;
+                let ids: Vec<String> = pending.iter().map(|e| e.encounter_id.clone()).collect();
+                let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+                db::mark_npc_uploads_synced(&conn, &ids)?;
+                uploaded += ids.len();
+                if pending.len() < 500 {
+                    break;
+                }
+            }
+        }
+        if pull_allowed {
+            let remote = ytec_client::pull_npc_encounters(session, last_pull.as_deref()).await?;
+            let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+            for row in &remote {
+                if db::merge_remote_npc_encounter(&conn, row)? {
+                    pulled += 1;
+                }
+            }
+            db::set_setting_str(&conn, db::NPC_LAST_PULL_KEY, &Utc::now().to_rfc3339())?;
+        }
+        message = if share {
+            "Sharing on".to_string()
+        } else {
+            "Sharing off: reading the shared registry without contributing".to_string()
+        };
+    }
+
+    let prefs = {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        db::load_npc_registry_prefs(&conn)
+    };
+    Ok(NpcSyncResult {
+        uploaded,
+        pulled,
+        upload_allowed,
+        pull_allowed,
+        throttled,
+        message,
+        prefs,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Plan 43: Ship Hangar & Stored Modules registry (local only, no network).
+// ---------------------------------------------------------------------------
+
+/// Ships (with fitted loadouts) plus stored modules.
+#[tauri::command]
+pub fn get_hangar_summary(state: State<'_, AppState>) -> Result<db::HangarSummary, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::hangar_summary(&conn)
+}
+
+#[tauri::command]
+pub fn get_hangar_ships(state: State<'_, AppState>) -> Result<Vec<db::HangarShip>, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::list_hangar_ships(&conn)
+}
+
+#[tauri::command]
+pub fn get_stored_modules(state: State<'_, AppState>) -> Result<Vec<db::HangarStoredModule>, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::list_hangar_stored_modules(&conn)
+}
+
+/// Manual rebuild of the hangar tables from every journal on disk. Returns the ship count.
+/// Touches hangar tables only; journal_cursor is left unchanged.
+#[tauri::command]
+pub async fn backfill_hangar(app: AppHandle) -> Result<usize, String> {
+    run_manual_backfill(app, "backfill_hangar", |conn, dir| journal::hangar::backfill_history(conn, dir)).await
+}
+
+// ---------------------------------------------------------------------------
+// Plan 44: BGS Mission Influence Ledger (local SQLite only, no network).
+// ---------------------------------------------------------------------------
+
+/// Mission ledger: per-faction / per-system influence and reputation step tallies for the
+/// chosen window, active missions with cargo depot progress, recent completions, and the
+/// filtered mission list.
+#[tauri::command]
+pub fn get_mission_ledger(
+    state: State<'_, AppState>,
+    filter: Option<db::MissionLedgerFilter>,
+) -> Result<db::MissionLedger, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::mission_ledger(&conn, &filter.unwrap_or_default())
+}
+
+/// Manual rebuild of the mission ledger from every journal on disk. Returns the mission count.
+/// Touches mission tables only; journal_cursor and the finance ledger are left unchanged.
+#[tauri::command]
+pub async fn backfill_bgs_missions(app: AppHandle) -> Result<usize, String> {
+    run_manual_backfill(app, "backfill_bgs_missions", |conn, dir| journal::bgs_missions::backfill_history(conn, dir)).await
+}
+
+// ---------------------------------------------------------------------------
+// Plan 45: Colonization Timeline (local SQLite only, no network).
+// ---------------------------------------------------------------------------
+
+/// Per-colony timeline: claim, beacon, depot first-seen / complete / failed milestones,
+/// depots nested under their system, daily and per-commodity contribution history read
+/// from depot_contributions, squadron-bank snapshots, and the claimed-system list
+/// (Plan 39 hook). `system` optionally filters by system name or SystemAddress.
+#[tauri::command]
+pub fn get_colonization_timeline(
+    state: State<'_, AppState>,
+    system: Option<String>,
+) -> Result<db::ColonizationTimeline, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::colonization_timeline(&conn, system.as_deref())
+}
+
+/// Manual rebuild of the colonization timeline from every journal on disk. Returns the
+/// milestone count. Touches timeline tables only; journal_cursor, pilot_state, depots,
+/// contributions and finance tables are left unchanged.
+#[tauri::command]
+pub async fn backfill_colonization_timeline(app: AppHandle) -> Result<usize, String> {
+    run_manual_backfill(app, "backfill_colonization_timeline", |conn, dir| journal::colonization_timeline::backfill_history(conn, dir)).await
+}
+
+// ---------------------------------------------------------------------------
+// Plan 46: Commander Career Dashboard (local SQLite only, no network).
+// ---------------------------------------------------------------------------
+
+/// Latest lifetime statistics by category, eight ranks with progress, superpower
+/// reputation, squadron standing, and deltas against the previous session start
+/// (D2) or against the state in effect at 'since' (RFC3339 or YYYY-MM-DD).
+#[tauri::command]
+pub fn get_career_summary(
+    state: State<'_, AppState>,
+    since: Option<String>,
+) -> Result<db::CareerSummary, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::career_summary(&conn, since.as_deref())
+}
+
+/// Manual rebuild of career snapshots from every journal on disk. Returns the snapshot
+/// count. Touches career tables only; journal_cursor, pilot_state, finance, depot and
+/// squadron bank snapshot tables are left unchanged.
+#[tauri::command]
+pub async fn backfill_career(app: AppHandle) -> Result<usize, String> {
+    run_manual_backfill(app, "backfill_career", |conn, dir| journal::career::backfill_history(conn, dir)).await
+}
+
+// ---------------------------------------------------------------------------
+// Plan 47: Engineering Bench (local SQLite only, no network).
+// ---------------------------------------------------------------------------
+
+/// Latest known state of every engineer (status, rank, rank progress).
+#[tauri::command]
+pub fn get_engineer_progress(state: State<'_, AppState>) -> Result<Vec<db::EngineerProgressRow>, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::list_engineer_progress(&conn)
+}
+
+/// Engineering roll history (newest first) with ingredients and before/after modifiers,
+/// plus the synthesis log.
+#[tauri::command]
+pub fn get_engineering_history(state: State<'_, AppState>) -> Result<db::EngineeringHistory, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::engineering_history(&conn)
+}
+
+/// Engineered modules fitted on owned ships or held in module storage, with location,
+/// read from Plan 43 hangar tables (read only).
+#[tauri::command]
+pub fn get_engineered_modules(state: State<'_, AppState>) -> Result<db::EngineeredModules, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::engineered_modules(&conn)
+}
+
+/// Manual rebuild of the engineering tables from every journal on disk. Returns the number
+/// of craft rolls plus synthesis rows. Touches engineering tables only; journal_cursor,
+/// pilot_state, materials, finance and hangar tables are left unchanged.
+#[tauri::command]
+pub async fn backfill_engineering(app: AppHandle) -> Result<usize, String> {
+    run_manual_backfill(app, "backfill_engineering", |conn, dir| journal::engineering::backfill_history(conn, dir)).await
+}
+
+
+// ---------------------------------------------------------------------------
+// Plan 48: Station Outfitting & Shipyard Catalogue (local files + app_settings only).
+// ---------------------------------------------------------------------------
+
+/// Searches cached station outfitting snapshots (visited stations only).
+/// `query` matches module label / symbol; `station` and `system` narrow by name.
+#[tauri::command]
+pub fn search_station_modules(
+    state: State<'_, AppState>,
+    query: Option<String>,
+    station: Option<String>,
+    system: Option<String>,
+) -> Result<journal::station_catalog::StationModuleSearch, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    let dir = journal::resolve_journal_dir(&conn);
+    let _ = journal::station_catalog::cache_station_catalog_files(&conn, &dir);
+    Ok(journal::station_catalog::search_modules(
+        &conn,
+        query.as_deref(),
+        station.as_deref(),
+        system.as_deref(),
+    ))
+}
+
+/// Searches cached station shipyard snapshots (visited stations only).
+#[tauri::command]
+pub fn search_station_ships(
+    state: State<'_, AppState>,
+    query: Option<String>,
+    station: Option<String>,
+    system: Option<String>,
+) -> Result<journal::station_catalog::StationShipSearch, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    let dir = journal::resolve_journal_dir(&conn);
+    let _ = journal::station_catalog::cache_station_catalog_files(&conn, &dir);
+    Ok(journal::station_catalog::search_ships(
+        &conn,
+        query.as_deref(),
+        station.as_deref(),
+        system.as_deref(),
+    ))
+}
+
+/// Re-reads the current Outfitting.json / Shipyard.json and returns the number of cached
+/// station snapshots (outfitting + shipyard). Only touches Plan 48 app_settings keys.
+#[tauri::command]
+pub async fn refresh_station_catalog(app: AppHandle) -> Result<usize, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let dir = journal::resolve_journal_dir(&conn);
+        journal::station_catalog::refresh_from_disk(&conn, &dir)
+    })
+    .await
+    .map_err(|e| format!("refresh_station_catalog task failed: {e}"))?
+}
+
+// ---------------------------------------------------------------------------
+// Plan 49: Live Cockpit & Incident Log (local SQLite only, no network).
+// ---------------------------------------------------------------------------
+
+/// Cockpit incident feed, newest first. 'since' is an inclusive RFC3339 lower bound,
+/// 'kind' filters to one incident kind, and 'includeLowPriority' (default false) shows
+/// Distance docking denials and shields-restored rows.
+#[tauri::command]
+pub fn get_cockpit_incidents(
+    state: State<'_, AppState>,
+    since: Option<String>,
+    kind: Option<String>,
+    include_low_priority: Option<bool>,
+    limit: Option<i64>,
+) -> Result<db::CockpitIncidentFeed, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::list_incidents(
+        &conn,
+        since.as_deref(),
+        kind.as_deref(),
+        include_low_priority.unwrap_or(false),
+        limit,
+    )
+}
+
+/// Manual rebuild of the incident log from every journal on disk. Returns the number of
+/// incident rows. Touches incident tables only; journal_cursor, pilot_state and finance
+/// are left unchanged.
+#[tauri::command]
+pub async fn backfill_cockpit_incidents(app: AppHandle) -> Result<usize, String> {
+    run_manual_backfill(app, "backfill_cockpit_incidents", |conn, dir| journal::incidents::backfill_history(conn, dir)).await
+}
+
+// ---------------------------------------------------------------------------
+// Plan 52: Unified Local-Only Diagnostics & Rotating Log Commands (no network).
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn get_diagnostics_summary(
+    state: State<'_, AppState>,
+) -> Result<crate::diagnostics::DiagnosticsSummary, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    Ok(crate::diagnostics::build_diagnostics_summary(&conn))
+}
+
+#[tauri::command]
+pub fn log_frontend_diagnostic(
+    level: String,
+    scope: String,
+    message: String,
+    elapsed_ms: Option<u64>,
+) -> Result<(), String> {
+    let lvl = match level.to_ascii_uppercase().as_str() {
+        "ERROR" | "WARN" | "INFO" | "DEBUG" => level.to_ascii_uppercase(),
+        _ => "INFO".to_string(),
+    };
+    if let Some(ms) = elapsed_ms {
+        crate::diagnostics::warn_if_slow_ipc(&scope, ms as u128);
+    }
+    crate::diagnostics::log_line(&lvl, &format!("ui.{scope}"), &message);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn open_logs_folder() -> Result<String, String> {
+    let dir = crate::diagnostics::logs_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("create logs dir: {e}"))?;
+    open::that(&dir).map_err(|e| format!("open logs folder: {e}"))?;
+    Ok(crate::diagnostics::sanitize_text(&dir.to_string_lossy()))
+}
+
+/// Plan 59: Returns the latest scheduled/completed carrier jump row per carrier.
+#[tauri::command]
+pub fn get_carrier_jump_schedule(
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::journal::carrier_jumps::CarrierJumpScheduleEntry>, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    crate::journal::carrier_jumps::load_latest_carrier_jump_schedule(&conn)
+}
+
+/// Plan 60: Returns the local-only On-Foot Kit & Hired Crew Wages Ledger.
+#[tauri::command]
+pub fn get_on_foot_crew_ledger(
+    state: State<'_, AppState>,
+) -> Result<db::OnFootCrewLedger, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::load_on_foot_crew_ledger(&conn)
+}
+
+/// Plan 61: Returns the local-only Crime, Fines & Cost of Mistakes breakdown.
+#[tauri::command]
+pub fn get_cost_of_mistakes(
+    state: State<'_, AppState>,
+) -> Result<db::CostOfMistakesSnapshot, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::load_cost_of_mistakes(&conn)
+}
+
+/// Plan 63 M63.2: Returns allowlisted `app_settings` preference values for the active account.
+#[tauri::command]
+pub fn get_config_values(
+    state: State<'_, AppState>,
+    ids: Option<Vec<String>>,
+) -> Result<std::collections::HashMap<String, serde_json::Value>, String> {
+    let user_id = resolve_active_account_id(&state)?;
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    crate::config_registry::read_config_values(&conn, &user_id, ids.as_deref())
+}
+
+/// Plan 63 M63.2: Updates an allowlisted `app_settings` preference, delegating to existing
+/// side-effect commands where runtime state or events must stay in sync.
+#[tauri::command]
+pub async fn set_config_value(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    value: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    if !crate::config_registry::is_allowed_config_id(&id) {
+        return Err(format!("Unknown config id: {id}"));
+    }
+    match id.as_str() {
+        "telemetry_privacy_mode" => {
+            let mode = value
+                .as_str()
+                .ok_or_else(|| "telemetry_privacy_mode must be a string".to_string())?
+                .to_string();
+            let snap = set_telemetry_privacy(app, state, mode).await?;
+            Ok(serde_json::json!(snap.privacy_mode))
+        }
+        "control_bridge_enabled" => {
+            let enabled = value
+                .as_bool()
+                .ok_or_else(|| "control_bridge_enabled must be a boolean".to_string())?;
+            let status = set_control_bridge_enabled(app, state, enabled, None).await?;
+            Ok(serde_json::json!(status.enabled))
+        }
+        "control_bridge_port" => {
+            let port_u64 = value
+                .as_u64()
+                .ok_or_else(|| "control_bridge_port must be an integer".to_string())?;
+            let port = u16::try_from(port_u64)
+                .map_err(|_| "control_bridge_port out of u16 range".to_string())?
+                .max(1024);
+            let current_enabled = {
+                let user_id = resolve_active_account_id(&state)?;
+                let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+                db::load_account_control_bridge_prefs(&conn, &user_id).enabled
+            };
+            let status =
+                set_control_bridge_enabled(app, state, current_enabled, Some(port)).await?;
+            Ok(serde_json::json!(status.port))
+        }
+        "ai_core_enabled" => {
+            let enabled = value
+                .as_bool()
+                .ok_or_else(|| "ai_core_enabled must be a boolean".to_string())?;
+            let status = set_ai_core_enabled(app, state, enabled, None)?;
+            Ok(serde_json::json!(status.enabled))
+        }
+        "ai_core_compute_mode" => {
+            let mode = value
+                .as_str()
+                .filter(|m| *m == "cpu" || *m == "vulkan")
+                .ok_or_else(|| "ai_core_compute_mode must be 'cpu' or 'vulkan'".to_string())?
+                .to_string();
+            let current_enabled = {
+                let user_id = resolve_active_account_id(&state)?;
+                let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+                db::load_account_ai_core_prefs(&conn, &user_id).enabled
+            };
+            let status = set_ai_core_enabled(app, state, current_enabled, Some(mode))?;
+            Ok(serde_json::json!(status.compute_mode))
+        }
+        _ => {
+            let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+            crate::config_registry::write_direct_config_value(&conn, &id, &value)
+        }
+    }
+}
+
+
+#[cfg(test)]
+mod plan54_e2ee_sync_tests {
+    use super::*;
+    use rusqlite::Connection;
+
+    #[test]
+    fn plan54_b3_failed_key_fetch_returns_unavailable_and_does_not_mint() {
+        let conn = Connection::open_in_memory().unwrap();
+        db::initialize_schema_and_seed(&conn).unwrap();
+
+        let err = merge_fetched_channel_keys_before_mint(
+            &conn,
+            Err("fetch channel key envelopes failed (HTTP 503)".to_string()),
+            None,
+        )
+        .expect_err("failed remote fetch must return error before minting");
+
+        assert!(
+            err.to_ascii_lowercase()
+                .contains("channel keys unavailable, retry when online"),
+            "unexpected error message: {err}"
+        );
+        assert_eq!(
+            db::get_latest_channel_key_epoch(&conn),
+            0,
+            "failed key fetch must not mint any local channel key epoch"
+        );
+    }
 }

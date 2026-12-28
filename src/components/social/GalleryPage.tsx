@@ -145,13 +145,16 @@ export function GalleryPage() {
   }, [loadGallery, loadLocalCaptures, commsRealtimeNonce]);
 
   useEffect(() => {
+    let cancelled = false;
     let unlisten: (() => void) | null = null;
     void subscribeScreenshotCaptured(() => {
       void loadLocalCaptures();
     }).then((fn) => {
-      unlisten = fn;
+      if (cancelled) fn();
+      else unlisten = fn;
     });
     return () => {
+      cancelled = true;
       if (unlisten) unlisten();
     };
   }, [loadLocalCaptures]);
@@ -284,25 +287,25 @@ export function GalleryPage() {
   };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#07080B]">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-surface-canvas">
       {/* Header Bar */}
-      <div className="px-5 py-3 border-b border-[#242936] bg-[#101218] flex flex-wrap items-center justify-between gap-3 shrink-0 font-mono-tabular">
+      <div className="px-5 py-3 border-b border-hairline bg-surface-panel flex flex-wrap items-center justify-between gap-3 shrink-0 font-mono-tabular">
         <div>
-          <h1 className="text-sm font-display font-semibold text-[#EEF1F7] flex items-center gap-2 uppercase tracking-[0.14em]">
-            <ImageIcon className="w-4 h-4 text-[#6CC6FF]" />
+          <h1 className="text-sm font-display font-semibold text-ink flex items-center gap-2 uppercase tracking-[0.14em]">
+            <ImageIcon className="w-4 h-4 text-accent-hi" />
             <span>Squadron Gallery ({galleryItems.length})</span>
           </h1>
-          <p className="text-[11px] font-sans text-[#9AA3B8] mt-0.5">
+          <p className="text-caption font-sans text-ink-secondary mt-0.5">
             Shared Elite Dangerous F10 screenshots paired with live HIP 88323 telemetry.
           </p>
         </div>
 
-        <div className="flex items-center gap-2 text-[10px]">
+        <div className="flex items-center gap-2 text-micro">
           <button
             type="button"
             disabled={syncing}
             onClick={() => void handleSync()}
-            className="px-2.5 py-1.5 border border-[#242936] bg-[#090A0D] text-[#E6E8EE] hover:border-[#3B9EFF] inline-flex items-center gap-1.5 uppercase cursor-pointer disabled:opacity-40"
+            className="px-2.5 py-1.5 border border-hairline bg-surface-canvas text-ink hover:border-accent inline-flex items-center gap-1.5 uppercase cursor-pointer disabled:opacity-40"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
             <span>Sync</span>
@@ -313,7 +316,7 @@ export function GalleryPage() {
               setComposerOpen((o) => !o);
               if (!composerOpen) void loadLocalCaptures();
             }}
-            className="px-3 py-1.5 border border-[#3B9EFF]/60 bg-[#3B9EFF]/15 hover:bg-[#3B9EFF]/25 text-[#6CC6FF] inline-flex items-center gap-1.5 uppercase tracking-wider cursor-pointer"
+            className="px-3 py-1.5 border border-accent/60 bg-accent/15 hover:bg-accent/25 text-accent-hi inline-flex items-center gap-1.5 uppercase tracking-wider cursor-pointer"
           >
             <Camera className="w-3.5 h-3.5" />
             <span>{composerOpen ? "Close F10 Picker" : "Share F10 Capture"}</span>
@@ -323,24 +326,24 @@ export function GalleryPage() {
 
       <div className="flex-1 min-h-0 overflow-y-auto relic-page-pad space-y-4">
         {err && (
-          <div className="p-2.5 border border-[#D93848]/50 bg-[#D93848]/10 text-[11px] font-mono-tabular text-[#FFD4D8]">
+          <div className="p-2.5 border border-status-critical/50 bg-status-critical/10 text-caption font-mono-tabular text-status-critical">
             {err}
           </div>
         )}
 
         {/* F10 Capture Composer */}
         {composerOpen && (
-          <section className="bg-[#101218] border border-[#3B9EFF]/40 p-4 space-y-3 font-mono-tabular">
+          <section className="bg-surface-panel border border-accent/40 p-4 space-y-3 font-mono-tabular">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs uppercase tracking-[0.14em] text-[#EDF2FA] inline-flex items-center gap-2">
-                <Camera className="w-3.5 h-3.5 text-[#6CC6FF]" />
+              <div className="text-xs uppercase tracking-[0.14em] text-ink inline-flex items-center gap-2">
+                <Camera className="w-3.5 h-3.5 text-accent-hi" />
                 <span>Recent Elite Dangerous F10 Screenshots</span>
               </div>
-              <div className="flex items-center gap-2 text-[10px]">
+              <div className="flex items-center gap-2 text-micro">
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="px-2.5 py-1 border border-[#32394B] bg-[#161922] text-[#E6E8EE] hover:border-[#3B9EFF] inline-flex items-center gap-1.5 uppercase cursor-pointer"
+                  className="px-2.5 py-1 border border-line-strong bg-surface-elevated text-ink hover:border-accent inline-flex items-center gap-1.5 uppercase cursor-pointer"
                 >
                   <Upload className="w-3 h-3" />
                   <span>Browse Image</span>
@@ -359,9 +362,9 @@ export function GalleryPage() {
             </div>
 
             {recentShots.length === 0 ? (
-              <div className="text-[11px] text-[#8B93A7] bg-[#090A0D] border border-[#242936] p-3">
+              <div className="text-caption text-ink-secondary bg-surface-canvas border border-hairline p-3">
                 No recent F10 screenshots found in{" "}
-                <code className="text-[#E6E8EE]">
+                <code className="text-ink">
                   Pictures\Frontier Developments\Elite Dangerous
                 </code>
                 . Press F10 in-game or use Browse Image above.
@@ -377,15 +380,15 @@ export function GalleryPage() {
                       type="button"
                       disabled={loadingShot}
                       onClick={() => void handleSelectEdShot(shot)}
-                      className={`px-2.5 py-1.5 text-[10px] border text-left cursor-pointer transition-colors ${
+                      className={`px-2.5 py-1.5 text-micro border text-left cursor-pointer transition-colors ${
                         active
-                          ? "border-[#3B9EFF] bg-[#3B9EFF]/20 text-[#EDF2FA]"
-                          : "border-[#242936] bg-[#090A0D] text-[#9AA3B8] hover:border-[#3B9EFF]/50 hover:text-[#EDF2FA]"
+                          ? "border-accent bg-accent/20 text-ink"
+                          : "border-hairline bg-surface-canvas text-ink-secondary hover:border-accent/50 hover:text-ink"
                       }`}
                     >
                       <div className="truncate max-w-[200px]">{shot.fileName}</div>
                       {cap?.bodyName && (
-                        <div className="text-[9px] text-[#4FB39A] truncate">
+                        <div className="text-micro text-status-complete truncate">
                           {cap.bodyName}
                           {cap.latitudeDeg != null && cap.longitudeDeg != null
                             ? ` (${cap.latitudeDeg.toFixed(1)}°, ${cap.longitudeDeg.toFixed(1)}°)`
@@ -399,41 +402,41 @@ export function GalleryPage() {
             )}
 
             {loadingShot && (
-              <div className="text-[11px] text-[#6CC6FF]">
+              <div className="text-caption text-accent-hi">
                 Compressing screenshot to WebP...
               </div>
             )}
 
             {selectedShot && (
-              <div className="grid grid-cols-1 lg:grid-cols-[320px_minmax(0,1fr)] gap-4 border-t border-[#242936] pt-3 items-start">
+              <div className="grid grid-cols-1 lg:grid-cols-[320px_minmax(0,1fr)] gap-4 border-t border-hairline pt-3 items-start">
                 <img
                   src={selectedShot.dataUrl}
                   alt={selectedShot.fileName}
-                  className="w-full aspect-video object-cover border border-[#242936] bg-[#090A0D]"
+                  className="w-full aspect-video object-cover border border-hairline bg-surface-canvas"
                 />
-                <div className="space-y-2.5 text-[11px]">
-                  <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                    <span className="px-2 py-0.5 border border-[#3B9EFF]/40 bg-[#3B9EFF]/10 text-[#6CC6FF]">
+                <div className="space-y-2.5 text-caption">
+                  <div className="flex flex-wrap items-center gap-1.5 text-micro">
+                    <span className="px-2 py-0.5 border border-accent/40 bg-accent/10 text-accent-hi">
                       {selectedShot.systemName ?? "HIP 88323"}
                     </span>
                     {selectedShot.bodyName && (
-                      <span className="px-2 py-0.5 border border-[#4FB39A]/40 bg-[#4FB39A]/10 text-[#4FB39A]">
+                      <span className="px-2 py-0.5 border border-status-complete/40 bg-status-complete/10 text-status-complete">
                         {selectedShot.bodyName}
                       </span>
                     )}
                     {selectedShot.latitudeDeg != null &&
                       selectedShot.longitudeDeg != null && (
-                        <span className="px-2 py-0.5 border border-[#242936] bg-[#090A0D] text-[#E6E8EE]">
+                        <span className="px-2 py-0.5 border border-hairline bg-surface-canvas text-ink">
                           {selectedShot.latitudeDeg.toFixed(2)}°,{" "}
                           {selectedShot.longitudeDeg.toFixed(2)}°
                         </span>
                       )}
                     {selectedShot.shipType && (
-                      <span className="px-2 py-0.5 border border-[#242936] bg-[#090A0D] text-[#8B93A7]">
+                      <span className="px-2 py-0.5 border border-hairline bg-surface-canvas text-ink-secondary">
                         {selectedShot.shipType}
                       </span>
                     )}
-                    <span className="text-[#5A6275]">
+                    <span className="text-ink-tertiary">
                       {selectedShot.width}×{selectedShot.height} WebP
                     </span>
                   </div>
@@ -444,15 +447,15 @@ export function GalleryPage() {
                     value={caption}
                     onChange={(e) => setCaption(e.target.value)}
                     placeholder="Add a caption (e.g. Ring sunrise over HIP 88323 BC 1)..."
-                    className="w-full bg-[#090A0D] border border-[#242936] px-2.5 py-2 text-[#E6E8EE] placeholder:text-[#5A6275] focus:outline-none focus:border-[#3B9EFF]"
+                    className="w-full bg-surface-canvas border border-hairline px-2.5 py-2 text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-accent"
                   />
 
-                  <div className="flex flex-wrap items-center gap-2 text-[10px]">
+                  <div className="flex flex-wrap items-center gap-2 text-micro">
                     <button
                       type="button"
                       disabled={publishing}
                       onClick={() => void handlePublish(false)}
-                      className="px-3 py-1.5 border border-[#3B9EFF]/70 bg-[#3B9EFF]/20 hover:bg-[#3B9EFF]/30 text-[#EDF2FA] uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                      className="px-3 py-1.5 border border-accent/70 bg-accent/20 hover:bg-accent/30 text-ink uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
                     >
                       <Send className="w-3.5 h-3.5" />
                       <span>{publishing ? "Publishing..." : "Publish to Gallery"}</span>
@@ -461,7 +464,7 @@ export function GalleryPage() {
                       type="button"
                       disabled={publishing}
                       onClick={() => void handlePublish(true)}
-                      className="px-3 py-1.5 border border-[#4FB39A]/60 bg-[#4FB39A]/15 hover:bg-[#4FB39A]/25 text-[#4FB39A] uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                      className="px-3 py-1.5 border border-status-complete/60 bg-status-complete/15 hover:bg-status-complete/25 text-status-complete uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
                     >
                       <Send className="w-3.5 h-3.5" />
                       <span>Publish + Post in #colony-ops</span>
@@ -475,14 +478,14 @@ export function GalleryPage() {
 
         {/* Shared Gallery Grid */}
         {galleryItems.length === 0 ? (
-          <div className="bg-[#101218] border border-[#242936] p-8 text-center space-y-2 font-mono-tabular">
-            <ImageIcon className="w-8 h-8 text-[#5A6275] mx-auto" />
-            <div className="text-xs text-[#EDF2FA]">
+          <div className="bg-surface-panel border border-hairline p-8 text-center space-y-2 font-mono-tabular">
+            <ImageIcon className="w-8 h-8 text-ink-tertiary mx-auto" />
+            <div className="text-xs text-ink">
               No squadron screenshots shared yet
             </div>
-            <div className="text-[11px] text-[#8B93A7]">
+            <div className="text-caption text-ink-secondary">
               Hit F10 in Elite Dangerous and click{" "}
-              <strong className="text-[#6CC6FF]">Share F10 Capture</strong> to
+              <strong className="text-accent-hi">Share F10 Capture</strong> to
               publish a shot with live HIP 88323 telemetry.
             </div>
           </div>
@@ -493,12 +496,12 @@ export function GalleryPage() {
               return (
                 <article
                   key={post.id}
-                  className="bg-[#101218] border border-[#242936] overflow-hidden flex flex-col"
+                  className="bg-surface-panel border border-hairline overflow-hidden flex flex-col"
                 >
                   <button
                     type="button"
                     onClick={() => setLightbox({ post, att })}
-                    className="relative group block w-full bg-[#090A0D] cursor-pointer overflow-hidden"
+                    className="relative group block w-full bg-surface-canvas cursor-pointer overflow-hidden"
                   >
                     <img
                       src={att.dataUrl}
@@ -508,30 +511,30 @@ export function GalleryPage() {
                   </button>
 
                   <div className="p-3 space-y-2">
-                    <div className="flex items-center justify-between gap-2 text-[10px]">
-                      <span className="text-[#EDF2FA] font-semibold truncate">
+                    <div className="flex items-center justify-between gap-2 text-micro">
+                      <span className="text-ink font-semibold truncate">
                         CMDR {post.senderCmdr}
                         {post.senderHandle ? (
-                          <span className="text-[#6CC6FF] font-normal ml-1">
+                          <span className="text-accent-hi font-normal ml-1">
                             @{post.senderHandle}
                           </span>
                         ) : null}
                       </span>
-                      <span className="text-[#5A6275] shrink-0">
+                      <span className="text-ink-tertiary shrink-0">
                         {formatDateTime(post.createdAt)}
                       </span>
                     </div>
 
                     {post.text && (
-                      <p className="text-xs font-sans text-[#C5CCD9] leading-snug">
+                      <p className="text-xs font-sans text-ink leading-snug">
                         {post.text}
                       </p>
                     )}
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#1E2330] text-[9.5px]">
-                      <div className="flex flex-wrap items-center gap-1.5 text-[#8B93A7]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-hairline text-micro">
+                      <div className="flex flex-wrap items-center gap-1.5 text-ink-secondary">
                         {att.bodyName && (
-                          <span className="text-[#4FB39A]">{att.bodyName}</span>
+                          <span className="text-status-complete">{att.bodyName}</span>
                         )}
                         {!att.bodyName && att.systemName && (
                           <span>{att.systemName}</span>
@@ -550,7 +553,7 @@ export function GalleryPage() {
                             type="button"
                             onClick={() => focusBodyIn3D(att.bodyId!)}
                             title="Focus body in 3D Map"
-                            className="px-1.5 py-0.5 border border-[#242936] bg-[#090A0D] text-[#6CC6FF] hover:border-[#3B9EFF] inline-flex items-center gap-1 cursor-pointer"
+                            className="px-1.5 py-0.5 border border-hairline bg-surface-canvas text-accent-hi hover:border-accent inline-flex items-center gap-1 cursor-pointer"
                           >
                             <Crosshair className="w-2.5 h-2.5" />
                             <span>3D</span>
@@ -564,7 +567,7 @@ export function GalleryPage() {
                               await loadGallery();
                             }}
                             title="Delete screenshot"
-                            className="p-1 text-[#5A6275] hover:text-[#F04E5E] cursor-pointer"
+                            className="p-1 text-ink-tertiary hover:text-status-warning cursor-pointer"
                           >
                             <Trash2 className="w-3 h-3" />
                           </button>
@@ -582,20 +585,20 @@ export function GalleryPage() {
       {/* Lightbox Modal */}
       {lightbox && (
         <div
-          className="fixed inset-0 z-[95] bg-[#040508]/90 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-[95] bg-surface-canvas/90 backdrop-blur-xs flex items-center justify-center p-4"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setLightbox(null);
           }}
         >
-          <div className="max-w-5xl w-full bg-[#101218] border border-[#32394B] overflow-hidden flex flex-col">
-            <div className="px-4 py-2.5 border-b border-[#242936] flex items-center justify-between gap-3 font-mono-tabular text-xs">
-              <div className="truncate text-[#EDF2FA]">
+          <div className="max-w-5xl w-full bg-surface-panel border border-line-strong overflow-hidden flex flex-col">
+            <div className="px-4 py-2.5 border-b border-hairline flex items-center justify-between gap-3 font-mono-tabular text-xs">
+              <div className="truncate text-ink">
                 CMDR {lightbox.post.senderCmdr} · {lightbox.post.text}
               </div>
               <button
                 type="button"
                 onClick={() => setLightbox(null)}
-                className="text-[#8B93A7] hover:text-[#EDF2FA] cursor-pointer"
+                className="text-ink-secondary hover:text-ink cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -603,7 +606,7 @@ export function GalleryPage() {
             <img
               src={lightbox.att.dataUrl}
               alt={lightbox.post.text}
-              className="w-full max-h-[80vh] object-contain bg-[#050609]"
+              className="w-full max-h-[80vh] object-contain bg-surface-canvas"
             />
           </div>
         </div>

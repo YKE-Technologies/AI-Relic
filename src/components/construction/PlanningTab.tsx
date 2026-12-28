@@ -19,6 +19,17 @@ import {
 } from "./ObservedAssetsPanels";
 import { TrailblazerSlotsPanel } from "./TrailblazerSlotsPanel";
 import { RenameArxCalculatorPanel } from "./RenameArxCalculatorPanel";
+import { MasterBlueprintPanel } from "./MasterBlueprintPanel";
+import {
+  PlanningVisualsStrip,
+  type ClusterSlotStat,
+  type TrajectoryPoint,
+} from "./PlanningVisualsStrip";
+import {
+  extractEraFromPlanItem,
+  planCompletionLabel,
+  type MasterPlanEraId,
+} from "../../lib/trailblazers/masterPlan";
 import {
   formatCommodityDisplayName,
   groupByCommodityCategory,
@@ -54,6 +65,7 @@ import type {
   SystemSignal,
 } from "../../lib/types";
 import { useCollapsibleSet } from "../../lib/useCollapsible";
+import { useAppStore } from "../../store/appStore";
 import { economyColor } from "../status/StationEconomiesPanel";
 
 interface PlanningTabProps {
@@ -75,23 +87,31 @@ interface PlanningTabProps {
   onOpenSourcing: (target: { name: string; deficit: number }) => void;
 }
 
-const STAR_GROUPS = [
+const HIP_88323_ADDRESS = 560182888811;
+
+const HIP_88323_STAR_GROUPS = [
   { id: "A", label: "Star A" },
   { id: "B", label: "Star B" },
   { id: "C", label: "Star C" },
   { id: "BC", label: "Cluster BC" },
 ] as const;
 
-function classifyStarGroup(body: SystemBody): "A" | "B" | "C" | "BC" {
-  const short = body.name.replace(/^HIP 88323\s*/i, "").trim();
-  if (short.startsWith("BC")) return "BC";
-  if (short.startsWith("B")) return "B";
-  if (short.startsWith("C")) return "C";
-  return "A";
+function shortBodyLabel(name: string, systemName = "HIP 88323"): string {
+  const escaped = systemName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const stripped = name.replace(new RegExp(`^${escaped}\\s*`, "i"), "").trim();
+  return stripped || name;
 }
 
-function shortBodyLabel(name: string): string {
-  return name.replace(/^HIP 88323\s*/i, "").trim() || name;
+function classifyDynamicStarGroup(body: SystemBody, systemName: string): string {
+  const short = shortBodyLabel(body.name, systemName);
+  if (systemName.toUpperCase() === "HIP 88323") {
+    if (short.startsWith("BC")) return "BC";
+    if (short.startsWith("B")) return "B";
+    if (short.startsWith("C")) return "C";
+    return "A";
+  }
+  const match = /^([A-Z]{1,3})(?:\s|$)/.exec(short);
+  return match ? match[1] : "SYS";
 }
 
 export function PlanningTab({
@@ -112,20 +132,92 @@ export function PlanningTab({
   onFocusBody,
   onOpenSourcing,
 }: PlanningTabProps) {
+  const activeSystemAddress = useAppStore(
+    (s) => s.snapshot?.systemAddress ?? HIP_88323_ADDRESS
+  );
+  const activeSystemName = useAppStore(
+    (s) => s.snapshot?.systemName ?? "HIP 88323"
+  );
+  const isHip88323 = activeSystemAddress === HIP_88323_ADDRESS;
+
   const physicalBodies = useMemo(
     () => bodies.filter((b) => b.bodyType !== "Barycentre"),
     [bodies]
   );
 
   const [selectedBodyId, setSelectedBodyId] = useState<number>(23); // HIP 88323 B 3 default
+
+  useEffect(() => {
+    if (physicalBodies.length === 0) return;
+    if (!physicalBodies.some((b) => b.bodyId === selectedBodyId)) {
+      const preferred = isHip88323
+        ? physicalBodies.find((b) => b.bodyId === 23) ?? physicalBodies[0]
+        : physicalBodies.find((b) => b.bodyType !== "Star") ?? physicalBodies[0];
+      if (preferred) setSelectedBodyId(preferred.bodyId);
+    }
+  }, [activeSystemAddress, physicalBodies, selectedBodyId, isHip88323]);
   const [slotKind, setSlotKind] = useState<"orbital" | "surface">("orbital");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [facilityKey, setFacilityKey] = useState<string>("starport_coriolis");
   const [customName, setCustomName] = useState<string>("");
   const [status, setStatus] = useState<"planned" | "active" | "built">("planned");
-  const [showSystemQueue, setShowSystemQueue] = useState<boolean>(false);
+  const [showSystemQueue, setShowSystemQueue] = useState<boolean>(true);
+  const [queueFilter, setQueueFilter] = useState<
+    "all" | "planned" | "built" | `era:${MasterPlanEraId}`
+  >("all");
+  const [blueprintBusyLabel, setBlueprintBusyLabel] = useState<string | null>(
+    null
+  );
   const [showEmbeddedMap, setShowEmbeddedMap] = useState<boolean>(false);
+  const loadBankOffsets = (sysAddr: number, hip: boolean): [number, number] => {
+    try {
+      const t2Key = `airelic.planning.bankOffsetT2:${sysAddr}`;
+      const t3Key = `airelic.planning.bankOffsetT3:${sysAddr}`;
+      const savedT2 =
+        window.localStorage.getItem(t2Key) ??
+        (hip ? window.localStorage.getItem("airelic.planning.bankOffsetT2") : null);
+      const savedT3 =
+        window.localStorage.getItem(t3Key) ??
+        (hip ? window.localStorage.getItem("airelic.planning.bankOffsetT3") : null);
+      return [
+        savedT2 !== null ? Number(savedT2) || 0 : hip ? 2 : 0,
+        savedT3 !== null ? Number(savedT3) || 0 : 0,
+      ];
+    } catch {
+      return [hip ? 2 : 0, 0];
+    }
+  };
+  const [bankOffsetT2, setBankOffsetT2] = useState<number>(
+    () => loadBankOffsets(activeSystemAddress, isHip88323)[0]
+  );
+  const [bankOffsetT3, setBankOffsetT3] = useState<number>(
+    () => loadBankOffsets(activeSystemAddress, isHip88323)[1]
+  );
+  const shipCargoCapacity = useAppStore(
+    (s) => s.snapshot?.activeProfile?.shipCargoCapacity ?? 720
+  );
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const [nextT2, nextT3] = loadBankOffsets(activeSystemAddress, isHip88323);
+    setBankOffsetT2(nextT2);
+    setBankOffsetT3(nextT3);
+  }, [activeSystemAddress, isHip88323]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        `airelic.planning.bankOffsetT2:${activeSystemAddress}`,
+        String(bankOffsetT2)
+      );
+      window.localStorage.setItem(
+        `airelic.planning.bankOffsetT3:${activeSystemAddress}`,
+        String(bankOffsetT3)
+      );
+    } catch {
+      // ignore
+    }
+  }, [activeSystemAddress, bankOffsetT2, bankOffsetT3]);
   const [planError, setPlanError] = useState<string | null>(null);
   const [syncingPublic, setSyncingPublic] = useState(false);
   const [syncNote, setSyncNote] = useState<string | null>(null);
@@ -138,13 +230,14 @@ export function PlanningTab({
     "blueprint_haul",
     "unlinked_assets",
   ]);
-  const starGroupIds = useMemo(() => STAR_GROUPS.map((g) => g.id), []);
-  const allGroupsCollapsed = starGroupsCollapse.allCollapsed(starGroupIds);
 
   const slotCapByBodyId = useMemo(() => {
+    if (!isHip88323) {
+      return new Map<number, ReturnType<typeof resolveSlotSurvey>[number]>();
+    }
     const resolved = resolveSlotSurvey(bodies);
     return new Map(resolved.map((e) => [e.bodyId, e]));
-  }, [bodies]);
+  }, [bodies, isHip88323]);
 
   const bodyById = useMemo(
     () => new Map(bodies.map((b) => [b.bodyId, b])),
@@ -158,18 +251,46 @@ export function PlanningTab({
   const selectedBody =
     bodyById.get(selectedBodyId) ?? physicalBodies[0] ?? null;
 
-  const groupedBodies = useMemo(() => {
-    const groups: Record<"A" | "B" | "C" | "BC", SystemBody[]> = {
-      A: [],
-      B: [],
-      C: [],
-      BC: [],
-    };
-    for (const b of physicalBodies) {
-      groups[classifyStarGroup(b)].push(b);
+  const { starGroups, groupedBodies } = useMemo(() => {
+    if (isHip88323) {
+      const groups: Record<string, SystemBody[]> = {
+        A: [],
+        B: [],
+        C: [],
+        BC: [],
+      };
+      for (const b of physicalBodies) {
+        groups[classifyDynamicStarGroup(b, activeSystemName)].push(b);
+      }
+      return {
+        starGroups: HIP_88323_STAR_GROUPS.map((g) => ({ id: g.id, label: g.label })),
+        groupedBodies: groups,
+      };
     }
-    return groups;
-  }, [physicalBodies]);
+    const groups: Record<string, SystemBody[]> = {};
+    const order: string[] = [];
+    for (const b of physicalBodies) {
+      const key = classifyDynamicStarGroup(b, activeSystemName);
+      if (!groups[key]) {
+        groups[key] = [];
+        order.push(key);
+      }
+      groups[key].push(b);
+    }
+    const meta = order.map((id) => ({
+      id,
+      label:
+        id === "SYS"
+          ? "System Bodies"
+          : id.length > 1
+            ? `Cluster ${id}`
+            : `Star ${id}`,
+    }));
+    return { starGroups: meta, groupedBodies: groups };
+  }, [physicalBodies, isHip88323, activeSystemName]);
+
+  const starGroupIds = useMemo(() => starGroups.map((g) => g.id), [starGroups]);
+  const allGroupsCollapsed = starGroupsCollapse.allCollapsed(starGroupIds);
 
   const plansByBody = useMemo(() => {
     const m = new Map<number, ConstructionPlanItem[]>();
@@ -216,7 +337,7 @@ export function PlanningTab({
   }, [observed]);
 
   const handleSyncPublicAssets = async (silent = false) => {
-    if (localOnlyMode || syncingPublic) return;
+    if (localOnlyMode || syncingPublic || !isHip88323) return;
     setSyncingPublic(true);
     if (!silent) {
       setPlanError(null);
@@ -244,10 +365,10 @@ export function PlanningTab({
   // One-time gentle read-only cache fill on first open when never synced and Local-Only Mode is off
   useEffect(() => {
     if (autoSyncedOnceRef.current) return;
-    if (!isTauriRuntime() || localOnlyMode || publicAssetsSyncedAt) return;
+    if (!isHip88323 || !isTauriRuntime() || localOnlyMode || publicAssetsSyncedAt) return;
     autoSyncedOnceRef.current = true;
     void handleSyncPublicAssets(true);
-  }, [localOnlyMode, publicAssetsSyncedAt]);
+  }, [isHip88323, localOnlyMode, publicAssetsSyncedAt]);
 
   const handleImportObservedToPlan = async (asset: ObservedBodyAsset) => {
     if (asset.bodyId == null) return;
@@ -389,19 +510,28 @@ export function PlanningTab({
     }
   };
 
-  const handleCycleStatus = async (item: ConstructionPlanItem) => {
-    const next =
-      item.status === "planned"
-        ? "active"
-        : item.status === "active"
-          ? "built"
-          : "planned";
+  const handleSetPlanStatus = async (
+    item: ConstructionPlanItem,
+    nextStatus: ConstructionPlanItem["status"]
+  ) => {
+    if (item.status === nextStatus) return;
+    setPlanError(null);
     try {
-      await upsertPlanItem({ ...item, status: next });
+      await upsertPlanItem({ ...item, status: nextStatus });
       await onRefresh();
     } catch (err) {
       setPlanError(err instanceof Error ? err.message : String(err));
     }
+  };
+
+  const handleCycleStatus = async (item: ConstructionPlanItem) => {
+    const next: ConstructionPlanItem["status"] =
+      item.status === "active"
+        ? "built"
+        : item.status === "built"
+          ? "planned"
+          : "active";
+    await handleSetPlanStatus(item, next);
   };
 
   const handleShiftPriority = async (
@@ -433,6 +563,45 @@ export function PlanningTab({
     }
   };
 
+  const handleStageBlueprintBatch = async (
+    items: ConstructionPlanItem[],
+    label: string
+  ) => {
+    if (items.length === 0) return;
+    setSaving(true);
+    setPlanError(null);
+    try {
+      for (let i = 0; i < items.length; i++) {
+        setBlueprintBusyLabel(`${label} (${i + 1}/${items.length})...`);
+        await upsertPlanItem(items[i]);
+      }
+      await onRefresh();
+    } catch (err) {
+      setPlanError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBlueprintBusyLabel(null);
+      setSaving(false);
+    }
+  };
+
+  const handleRemoveBlueprintIds = async (ids: string[], label: string) => {
+    if (ids.length === 0) return;
+    setSaving(true);
+    setPlanError(null);
+    try {
+      for (let i = 0; i < ids.length; i++) {
+        setBlueprintBusyLabel(`${label} (${i + 1}/${ids.length})...`);
+        await deletePlanItem(ids[i]);
+      }
+      await onRefresh();
+    } catch (err) {
+      setPlanError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBlueprintBusyLabel(null);
+      setSaving(false);
+    }
+  };
+
   const handleSlotCapChange = async (
     kind: "orbital" | "surface",
     rawVal: string
@@ -453,12 +622,160 @@ export function PlanningTab({
   };
 
   const displayedPlans = useMemo(() => {
-    const list = showSystemQueue
+    const base = showSystemQueue
       ? [...plans]
       : [...(selectedBody ? plansByBody.get(selectedBody.bodyId) ?? [] : [])];
+    const filtered = base.filter((p) => {
+      if (queueFilter === "all") return true;
+      if (queueFilter === "planned") return p.status !== "built";
+      if (queueFilter === "built") return p.status === "built";
+      if (queueFilter.startsWith("era:")) {
+        const eraNum = Number(queueFilter.slice(4));
+        return extractEraFromPlanItem(p) === eraNum;
+      }
+      return true;
+    });
     const rank = { built: 0, active: 1, planned: 2 };
-    return list.sort((a, b) => rank[a.status] - rank[b.status] || a.priority - b.priority);
-  }, [plans, plansByBody, selectedBody, showSystemQueue]);
+    return filtered.sort(
+      (a, b) => rank[a.status] - rank[b.status] || a.priority - b.priority
+    );
+  }, [plans, plansByBody, selectedBody, showSystemQueue, queueFilter]);
+
+  // Step-by-step sequential T2/T3 point flow & affordability across the entire colony queue
+  const sequenceLedger = useMemo(() => {
+    const rank = { built: 0, active: 1, planned: 2 };
+    const ordered = [...plans].sort(
+      (a, b) => rank[a.status] - rank[b.status] || a.priority - b.priority
+    );
+    let runningT2 = bankOffsetT2;
+    let runningT3 = bankOffsetT3;
+    const byId = new Map<
+      string,
+      {
+        stepNum: number;
+        t2Before: number;
+        t2After: number;
+        t3Before: number;
+        t3After: number;
+        costT2: number;
+        costT3: number;
+        rewardT2: number;
+        rewardT3: number;
+        canAfford: boolean;
+        missingT2: number;
+        missingT3: number;
+        trips: number;
+      }
+    >();
+
+    let stepNum = 0;
+    const trajectory: TrajectoryPoint[] = [
+      {
+        id: "now",
+        label: "Now",
+        title: "Current In-Game Bank",
+        t2: runningT2,
+        t3: runningT3,
+        canAfford: true,
+        tons: 0,
+        trips: 0,
+        status: "now",
+      },
+    ];
+    for (const p of ordered) {
+      const f = facByKey.get(p.facilityKey);
+      const itemCost = ledger?.itemCosts[p.id];
+      const costT2 = itemCost ? itemCost.t2 : (f?.costT2 ?? 0);
+      const costT3 = itemCost ? itemCost.t3 : (f?.costT3 ?? 0);
+      const rewardT2 = f?.rewardT2 ?? 0;
+      const rewardT3 = f?.rewardT3 ?? 0;
+      const t2Before = runningT2;
+      const t3Before = runningT3;
+      const canAfford =
+        p.status === "built" || (t2Before >= costT2 && t3Before >= costT3);
+      const missingT2 = p.status === "built" ? 0 : Math.max(0, costT2 - t2Before);
+      const missingT3 = p.status === "built" ? 0 : Math.max(0, costT3 - t3Before);
+      if (p.status !== "built") {
+        runningT2 = runningT2 - costT2 + rewardT2;
+        runningT3 = runningT3 - costT3 + rewardT3;
+        stepNum++;
+      }
+      const tons = f?.estimatedTons ?? 0;
+      const trips =
+        tons > 0 ? Math.max(1, Math.ceil(tons / Math.max(16, shipCargoCapacity))) : 0;
+      byId.set(p.id, {
+        stepNum: p.status === "built" ? 0 : stepNum,
+        t2Before,
+        t2After: runningT2,
+        t3Before,
+        t3After: runningT3,
+        costT2,
+        costT3,
+        rewardT2,
+        rewardT3,
+        canAfford,
+        missingT2,
+        missingT3,
+        trips,
+      });
+      if (p.status !== "built") {
+        const b = bodyById.get(p.bodyId);
+        trajectory.push({
+          id: p.id,
+          label: `#${stepNum}`,
+          title: `${p.customName || f?.name || p.facilityKey}${b ? ` (${shortBodyLabel(b.name, activeSystemName)})` : ""}`,
+          t2: runningT2,
+          t3: runningT3,
+          canAfford,
+          tons,
+          trips,
+          status: p.status === "active" ? "active" : "planned",
+        });
+      }
+    }
+    return { byId, endT2: runningT2, endT3: runningT3, trajectory };
+  }, [plans, facByKey, ledger, bankOffsetT2, bankOffsetT3, shipCargoCapacity, bodyById]);
+
+  const clusterSlotStats = useMemo<ClusterSlotStat[]>(() => {
+    return starGroups.map((g) => {
+      let built = 0;
+      let planned = 0;
+      let total = 0;
+      for (const b of groupedBodies[g.id] ?? []) {
+        const cap = slotCapByBodyId.get(b.bodyId);
+        const orbCap = b.orbitalSlots ?? cap?.orbital ?? 0;
+        const surfCap = b.surfaceSlots ?? (b.landable ? (cap?.planetary ?? 0) : 0);
+        total += orbCap + surfCap;
+        const bodyPlans = plansByBody.get(b.bodyId) ?? [];
+        const obs = observed.byBody.get(b.bodyId) ?? [];
+        const builtPlans = bodyPlans.filter((p) => p.status === "built");
+        const builtCleanNames = new Set(
+          builtPlans
+            .map((p) =>
+              p.customName ? stripConstructionPrefix(p.customName).toLowerCase() : ""
+            )
+            .filter(Boolean)
+        );
+        const extraObserved = obs.filter(
+          (a) =>
+            !builtCleanNames.has(
+              stripConstructionPrefix(a.cleanName).toLowerCase()
+            )
+        ).length;
+        built += Math.min(orbCap + surfCap, builtPlans.length + extraObserved);
+        planned += bodyPlans.filter((p) => p.status !== "built").length;
+      }
+      return { id: g.id, label: g.label, built, planned, total };
+    });
+  }, [starGroups, groupedBodies, slotCapByBodyId, plansByBody, observed.byBody]);
+
+  const selectedEconomyMix = useMemo(() => {
+    if (!prediction) return [];
+    return prediction.shares.map((s) => ({
+      economy: s.economy,
+      sharePct: s.percent,
+    }));
+  }, [prediction]);
 
   const statusCounts = useMemo(() => {
     let built = 0;
@@ -476,82 +793,119 @@ export function PlanningTab({
     <div className="space-y-4">
       {/* 4-Card Architect Ledger Command Strip */}
       {ledger && (
+        <>
         <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
           <div
             className={`relic-kpi px-4 py-3.5 space-y-1.5 ${
-              ledger.t2Balance < 0
-                ? "border-t-2 border-t-[#D93848]"
-                : "border-t-2 border-t-[#4FB39A]"
+              sequenceLedger.endT2 < 0
+                ? "border-t-2 border-t-status-critical"
+                : "border-t-2 border-t-status-complete"
             }`}
           >
-            <div className="text-[11px] font-display font-medium text-[#9AA3B8]">
-              Tier 2 Construction Points
+            <div className="flex items-center justify-between gap-2 text-caption font-display font-medium text-ink-secondary">
+              <span>Tier 2 Construction Points</span>
+              <div className="inline-flex items-center gap-1 font-mono-tabular text-micro">
+                <span className="text-ink-tertiary">Bank:</span>
+                <button
+                  type="button"
+                  onClick={() => setBankOffsetT2((v) => Math.max(0, v - 1))}
+                  className="px-1 border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink cursor-pointer"
+                >
+                  -
+                </button>
+                <span className="text-ink min-w-[14px] text-center">{bankOffsetT2}</span>
+                <button
+                  type="button"
+                  onClick={() => setBankOffsetT2((v) => v + 1)}
+                  className="px-1 border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink cursor-pointer"
+                >
+                  +
+                </button>
+              </div>
             </div>
             <div className="flex items-baseline justify-between gap-2 font-mono-tabular">
               <span
                 className={`text-2xl font-semibold ${
-                  ledger.t2Balance < 0 ? "text-[#F04E5E]" : "text-[#4FB39A]"
+                  sequenceLedger.endT2 < 0 ? "text-status-warning" : "text-status-complete"
                 }`}
               >
-                {ledger.t2Balance >= 0
-                  ? `+${ledger.t2Balance}`
-                  : ledger.t2Balance}
+                {sequenceLedger.endT2 >= 0
+                  ? `+${sequenceLedger.endT2}`
+                  : sequenceLedger.endT2}
               </span>
-              <span className="text-[11px] text-[#9AA3B8]">
+              <span className="text-caption text-ink-secondary">
                 +{ledger.t2Earned} / -{ledger.t2Spent}
               </span>
             </div>
-            <div className="text-[11px] text-[#656E85]">
-              Earned from T1 builds · Spent on T2 ports
+            <div className="text-caption text-ink-tertiary">
+              Projected after queue · Set Bank to match in-game T2 pts
             </div>
           </div>
 
           <div
             className={`relic-kpi px-4 py-3.5 space-y-1.5 ${
-              ledger.t3Balance < 0
-                ? "border-t-2 border-t-[#D93848]"
-                : "border-t-2 border-t-[#3B9EFF]"
+              sequenceLedger.endT3 < 0
+                ? "border-t-2 border-t-status-critical"
+                : "border-t-2 border-t-accent"
             }`}
           >
-            <div className="text-[11px] font-display font-medium text-[#9AA3B8]">
-              Tier 3 Construction Points
+            <div className="flex items-center justify-between gap-2 text-caption font-display font-medium text-ink-secondary">
+              <span>Tier 3 Construction Points</span>
+              <div className="inline-flex items-center gap-1 font-mono-tabular text-micro">
+                <span className="text-ink-tertiary">Bank:</span>
+                <button
+                  type="button"
+                  onClick={() => setBankOffsetT3((v) => Math.max(0, v - 1))}
+                  className="px-1 border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink cursor-pointer"
+                >
+                  -
+                </button>
+                <span className="text-ink min-w-[14px] text-center">{bankOffsetT3}</span>
+                <button
+                  type="button"
+                  onClick={() => setBankOffsetT3((v) => v + 1)}
+                  className="px-1 border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink cursor-pointer"
+                >
+                  +
+                </button>
+              </div>
             </div>
             <div className="flex items-baseline justify-between gap-2 font-mono-tabular">
               <span
                 className={`text-2xl font-semibold ${
-                  ledger.t3Balance < 0 ? "text-[#F04E5E]" : "text-[#6CC6FF]"
+                  sequenceLedger.endT3 < 0 ? "text-status-warning" : "text-accent-hi"
                 }`}
               >
-                {ledger.t3Balance >= 0
-                  ? `+${ledger.t3Balance}`
-                  : ledger.t3Balance}
+                {sequenceLedger.endT3 >= 0
+                  ? `+${sequenceLedger.endT3}`
+                  : sequenceLedger.endT3}
               </span>
-              <span className="text-[11px] text-[#9AA3B8]">
+              <span className="text-caption text-ink-secondary">
                 +{ledger.t3Earned} / -{ledger.t3Spent}
               </span>
             </div>
-            <div className="text-[11px] text-[#656E85]">
-              Earned from T2 builds · Spent on T3 ports
+            <div className="text-caption text-ink-tertiary">
+              Projected after queue · Set Bank to match in-game T3 pts
             </div>
           </div>
 
-          <div className="relic-kpi border-t-2 border-t-[#D99B38] px-4 py-3.5 space-y-1.5">
-            <div className="text-[11px] font-display font-medium text-[#9AA3B8]">
+          <div className="relic-kpi border-t-2 border-t-status-active px-4 py-3.5 space-y-1.5">
+            <div className="text-caption font-display font-medium text-ink-secondary">
               Next Major Port Escalation
             </div>
             <div className="flex items-baseline justify-between gap-2 font-mono-tabular">
-              <span className="text-xl font-semibold text-[#EEF1F7] whitespace-nowrap">
+              <span className="text-xl font-semibold text-ink whitespace-nowrap">
                 {ledger.nextTier2PortCost} T2{" "}
-                <span className="text-xs text-[#656E85]">/</span>{" "}
-                <span className="text-[#6CC6FF]">
+                <span className="text-xs text-ink-tertiary">/</span>{" "}
+                <span className="text-accent-hi">
                   {ledger.nextTier3PortCost} T3
                 </span>
               </span>
               <span
-                className={`text-[10px] whitespace-nowrap ${
+                className={`text-micro whitespace-nowrap ${
                   ledger.additionalTieredPorts >= 2
-                    ? "text-[#F5C97B]"
-                    : "text-[#4FB39A]"
+                    ? "text-status-active"
+                    : "text-status-complete"
                 }`}
               >
                 {ledger.additionalTieredPorts >= 2
@@ -559,47 +913,81 @@ export function PlanningTab({
                   : `${2 - ledger.additionalTieredPorts} grace left`}
               </span>
             </div>
-            <div className="text-[11px] text-[#656E85]">
+            <div className="text-caption text-ink-tertiary">
               {ledger.additionalTieredPorts} post-claim T2/T3 port
               {ledger.additionalTieredPorts === 1 ? "" : "s"} queued
             </div>
           </div>
 
-          <div className="relic-kpi border-t-2 border-t-[#3A445B] px-4 py-3.5 space-y-1.5">
-            <div className="text-[11px] font-display font-medium text-[#9AA3B8]">
+          <div className="relic-kpi border-t-2 border-t-line-strong px-4 py-3.5 space-y-1.5">
+            <div className="text-caption font-display font-medium text-ink-secondary">
               Blueprint Queue &amp; Haulage
             </div>
             <div className="flex items-baseline justify-between gap-2 font-mono-tabular">
-              <span className="text-2xl font-semibold text-[#EEF1F7]">
+              <span className="text-2xl font-semibold text-ink">
                 {plans.length}{" "}
-                <span className="text-xs font-normal text-[#9AA3B8]">slots</span>
+                <span className="text-xs font-normal text-ink-secondary">slots</span>
               </span>
-              <span className="text-[11px] text-[#6CC6FF]">
+              <span className="text-caption text-accent-hi">
                 {ledger.remainingPlannedTons.toLocaleString()} t left
               </span>
             </div>
-            <div className="text-[11px] font-mono-tabular text-[#9AA3B8]">
-              <span className="text-[#4FB39A]">{statusCounts.built} built</span>
+            <div className="text-caption font-mono-tabular text-ink-secondary">
+              <span className="text-status-complete">{statusCounts.built} built</span>
               {" · "}
-              <span className="text-[#F5C97B]">{statusCounts.active} active</span>
+              <span className="text-status-active">{statusCounts.active} active</span>
               {" · "}
-              <span className="text-[#6CC6FF]">
+              <span className="text-accent-hi">
                 {statusCounts.planned} planned
               </span>
             </div>
           </div>
         </section>
+
+        <PlanningVisualsStrip
+          trajectory={sequenceLedger.trajectory}
+          clusterStats={clusterSlotStats}
+          selectedBodyName={selectedBody?.name ?? "HIP 88323"}
+          economyMix={selectedEconomyMix}
+          onSelectCluster={(clusterId) => {
+            if (starGroupsCollapse.isCollapsed(clusterId)) {
+              starGroupsCollapse.toggle(clusterId);
+            }
+          }}
+        />
+
+        {isHip88323 && (
+          <MasterBlueprintPanel
+            plans={plans}
+            bodyById={bodyById}
+            facByKey={facByKey}
+            systemAddress={activeSystemAddress}
+            activeLayer={activeLayer}
+            cmdrName={cmdrName}
+            collapsed={panelCollapse.isCollapsed("master_blueprint")}
+            onToggleCollapse={() => panelCollapse.toggle("master_blueprint")}
+            onSelectBody={(bodyId) => {
+              const target = bodyById.get(bodyId);
+              if (target) handleSelectBody(target);
+            }}
+            onStageBatch={handleStageBlueprintBatch}
+            onRemoveIds={handleRemoveBlueprintIds}
+            onSetPlanStatus={handleSetPlanStatus}
+            busyLabel={blueprintBusyLabel}
+          />
+        )}
+        </>
       )}
 
       {planError && (
-        <div className="p-3 border border-[#D93848]/60 bg-[#D93848]/10 text-xs font-mono-tabular text-[#FFD4D8]">
+        <div className="p-3 border border-status-critical/60 bg-status-critical/10 text-xs font-mono-tabular text-status-critical">
           {planError}
         </div>
       )}
 
       {/* System Validation Warnings */}
       {ledger && ledger.warnings.length > 0 && (
-        <section className="bg-[#D99B38]/10 border border-[#D99B38]/45 p-3 space-y-1 font-mono-tabular text-[11px] text-[#D99B38]">
+        <section className="bg-status-active/10 border border-status-active/45 p-3 space-y-1 font-mono-tabular text-caption text-status-active">
           {ledger.warnings.map((w, i) => (
             <div key={i} className="flex items-center gap-2">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
@@ -611,11 +999,11 @@ export function PlanningTab({
 
       {/* Body-Centric Architect Two-Pane Board */}
       <div className="grid grid-cols-1 lg:grid-cols-[310px_minmax(0,1fr)] gap-4 items-start">
-        {/* Left Pane: HIP 88323 Body Roster */}
-        <aside className="relic-panel max-h-[300px] lg:max-h-[700px] overflow-y-auto">
-          <div className="px-3.5 py-2.5 border-b border-[#242936] flex items-center justify-between sticky top-0 bg-[#101218] z-10">
-            <span className="text-[11px] font-mono-tabular uppercase tracking-[0.14em] text-[#EDF2FA]">
-              HIP 88323 Bodies ({physicalBodies.length})
+        {/* Left Pane: Active System Body Roster */}
+        <aside className="relic-panel relic-hud-frame max-h-[300px] lg:max-h-[700px] overflow-y-auto">
+          <div className="px-3.5 py-2.5 border-b border-hairline flex items-center justify-between sticky top-0 bg-surface-panel z-10">
+            <span className="text-caption font-mono-tabular uppercase tracking-[0.14em] text-ink">
+              {activeSystemName} Bodies ({physicalBodies.length})
             </span>
             <button
               type="button"
@@ -624,15 +1012,15 @@ export function PlanningTab({
                   ? starGroupsCollapse.expandAll()
                   : starGroupsCollapse.collapseAll(starGroupIds)
               }
-              className="text-[10px] font-mono-tabular text-[#6CC6FF] hover:text-[#EDF2FA] uppercase cursor-pointer"
+              className="text-micro font-mono-tabular text-accent-hi hover:text-ink uppercase cursor-pointer"
             >
               {allGroupsCollapsed ? "Expand All" : "Minimize All"}
             </button>
           </div>
 
-          <div className="divide-y divide-[#242936]/70">
-            {STAR_GROUPS.map((grp) => {
-              const list = groupedBodies[grp.id];
+          <div className="divide-y divide-hairline/70">
+            {starGroups.map((grp) => {
+              const list = groupedBodies[grp.id] ?? [];
               if (list.length === 0) return null;
               const grpCollapsed = starGroupsCollapse.isCollapsed(grp.id);
               return (
@@ -640,7 +1028,7 @@ export function PlanningTab({
                   <button
                     type="button"
                     onClick={() => starGroupsCollapse.toggle(grp.id)}
-                    className="w-full px-3.5 py-1.5 bg-[#090A0D]/80 text-[10px] font-mono-tabular uppercase tracking-[0.16em] text-[#6CC6FF] border-b border-[#242936]/60 flex items-center justify-between hover:bg-[#161922]/60 cursor-pointer"
+                    className="w-full px-3.5 py-1.5 bg-surface-canvas/80 text-micro font-mono-tabular uppercase tracking-[0.16em] text-accent-hi border-b border-hairline/60 flex items-center justify-between hover:bg-surface-elevated/60 cursor-pointer"
                   >
                     <span className="inline-flex items-center gap-1.5">
                       {grpCollapsed ? (
@@ -652,12 +1040,12 @@ export function PlanningTab({
                         {grp.label} ({list.length})
                       </span>
                     </span>
-                    <span className="text-[9px] text-[#8B93A7]">
+                    <span className="text-micro text-ink-secondary">
                       {grpCollapsed ? "SHOW" : "O / S"}
                     </span>
                   </button>
                   {!grpCollapsed && (
-                  <div className="divide-y divide-[#242936]/40">
+                  <div className="divide-y divide-hairline/40">
                     {list.map((b) => {
                       const bPlans = plansByBody.get(b.bodyId) ?? [];
                       const orbUsed = bPlans.filter((p) => p.slotKind === "orbital").length;
@@ -678,26 +1066,26 @@ export function PlanningTab({
                           onClick={() => handleSelectBody(b)}
                           className={`w-full px-3.5 py-2 text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                             isSel
-                              ? "bg-[#3B9EFF]/12 border-l-2 border-l-[#3B9EFF]"
-                              : "hover:bg-[#161922]/70 border-l-2 border-l-transparent"
+                              ? "bg-accent/12 border-l-2 border-l-accent"
+                              : "hover:bg-surface-elevated/70 border-l-2 border-l-transparent"
                           }`}
                         >
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span
                                 className={`text-xs font-mono-tabular font-semibold ${
-                                  isSel ? "text-[#EDF2FA]" : "text-[#E6E8EE]"
+                                  isSel ? "text-ink" : "text-ink"
                                 }`}
                               >
-                                {shortBodyLabel(b.name)}
+                                {shortBodyLabel(b.name, activeSystemName)}
                               </span>
-                              <span className="text-[9px] font-mono-tabular text-[#8B93A7] truncate">
+                              <span className="text-micro font-mono-tabular text-ink-secondary truncate">
                                 {nat.primaryLabel}
                               </span>
                               {builtObsCount > 0 && (
                                 <span
                                   title="Confirmed built station/settlement/installation observed on this body"
-                                  className="px-1 text-[9px] font-mono-tabular bg-[#4FB39A]/15 border border-[#4FB39A]/45 text-[#4FB39A]"
+                                  className="px-1 text-micro font-mono-tabular bg-status-complete/15 border border-status-complete/45 text-status-complete"
                                 >
                                   {builtObsCount} BUILT
                                 </span>
@@ -705,7 +1093,7 @@ export function PlanningTab({
                               {activeObsCount > 0 && (
                                 <span
                                   title="Active incomplete construction depot on this body"
-                                  className="px-1 text-[9px] font-mono-tabular bg-[#D93848]/20 border border-[#D93848]/50 text-[#FF8A95]"
+                                  className="px-1 text-micro font-mono-tabular bg-status-critical/20 border border-status-critical/50 text-status-critical"
                                 >
                                   {activeObsCount} LIVE
                                 </span>
@@ -713,27 +1101,27 @@ export function PlanningTab({
                               {unexplainedHuman > 0 && (
                                 <span
                                   title={`DSS detected ${humanSigCount} Human surface signal(s) (${unexplainedHuman} not matched to a known settlement yet — may include random POIs)`}
-                                  className="px-1 text-[9px] font-mono-tabular bg-[#D99B38]/15 border border-[#D99B38]/40 text-[#F5C97B]"
+                                  className="px-1 text-micro font-mono-tabular bg-status-active/15 border border-status-active/40 text-status-active"
                                 >
                                   HUM {humanSigCount}
                                 </span>
                               )}
                             </div>
-                            <div className="flex items-center gap-2 mt-0.5 text-[9.5px] font-mono-tabular text-[#656E85]">
+                            <div className="flex items-center gap-2 mt-0.5 text-micro font-mono-tabular text-ink-tertiary">
                               {b.landable && (
-                                <span className="text-[#4FB39A]/85">Landable</span>
+                                <span className="text-status-complete/85">Landable</span>
                               )}
                               {b.rings.length > 0 && (
-                                <span className="text-[#D99B38]/90">Rings</span>
+                                <span className="text-status-active/90">Rings</span>
                               )}
                               {b.volcanismType &&
                                 !b.volcanismType.toLowerCase().includes("no volcanism") && (
-                                  <span className="text-[#F04E5E]/85">Volcanic</span>
+                                  <span className="text-status-warning/85">Volcanic</span>
                                 )}
                             </div>
                           </div>
 
-                          <div className="text-[10px] font-mono-tabular text-right shrink-0">
+                          <div className="text-micro font-mono-tabular text-right shrink-0">
                             {(() => {
                               const cap = slotCapByBodyId.get(b.bodyId);
                               const orbCap = b.orbitalSlots ?? cap?.orbital ?? null;
@@ -742,11 +1130,11 @@ export function PlanningTab({
                                 (b.landable ? (cap?.planetary ?? null) : 0);
                               return (
                                 <>
-                                  <div className="text-[#E6E8EE]">
+                                  <div className="text-ink">
                                     O {orbUsed}
                                     {orbCap != null ? `/${orbCap}` : ""}
                                   </div>
-                                  <div className="text-[#8B93A7]">
+                                  <div className="text-ink-secondary">
                                     S {surfUsed}
                                     {surfCap != null ? `/${surfCap}` : ""}
                                   </div>
@@ -769,16 +1157,16 @@ export function PlanningTab({
         {selectedBody && (
           <div className="min-w-0 space-y-3">
             {showEmbeddedMap && (
-              <section className="bg-[#07080B] border border-[#3B9EFF]/40 overflow-hidden flex flex-col">
-                <div className="px-3 py-1.5 bg-[#101218] border-b border-[#242936] flex items-center justify-between text-[10px] font-mono-tabular">
-                  <span className="text-[#6CC6FF] uppercase tracking-wider inline-flex items-center gap-1.5">
+              <section className="bg-surface-canvas border border-accent/40 overflow-hidden flex flex-col">
+                <div className="px-3 py-1.5 bg-surface-panel border-b border-hairline flex items-center justify-between text-micro font-mono-tabular">
+                  <span className="text-accent-hi uppercase tracking-wider inline-flex items-center gap-1.5">
                     <Globe2 className="w-3 h-3" />
                     <span>Interactive 3D System Map — Click any orbiting body to select for slot planning</span>
                   </span>
                   <button
                     type="button"
                     onClick={() => setShowEmbeddedMap(false)}
-                    className="text-[#8B93A7] hover:text-[#EDF2FA] uppercase cursor-pointer"
+                    className="text-ink-secondary hover:text-ink uppercase cursor-pointer"
                   >
                     Close
                   </button>
@@ -792,17 +1180,17 @@ export function PlanningTab({
               </section>
             )}
             {/* Selected Body Header + Slot Cap Controls */}
-            <section className="bg-[#101218] border border-[#242936] p-3.5 space-y-3">
+            <section className="bg-surface-panel border border-hairline p-3.5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2">
-                    <h2 className="text-base font-semibold text-[#EDF2FA] font-mono-tabular">
+                    <h2 className="text-base font-semibold text-ink font-mono-tabular">
                       {selectedBody.name}
                     </h2>
                     <button
                       type="button"
                       onClick={() => onFocusBody(selectedBody.bodyId)}
-                      className="px-2 py-0.5 text-[10px] font-mono-tabular bg-[#161922] border border-[#242936] text-[#6CC6FF] hover:border-[#3B9EFF] inline-flex items-center gap-1 cursor-pointer"
+                      className="px-2 py-0.5 text-micro font-mono-tabular bg-surface-elevated border border-hairline text-accent-hi hover:border-accent inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Crosshair className="w-3 h-3" />
                       <span>Focus 3D</span>
@@ -811,17 +1199,17 @@ export function PlanningTab({
                       type="button"
                       onClick={() => setShowEmbeddedMap((v) => !v)}
                       title="Toggle embedded interactive 3D System Map (click any orbiting body to plan slots)"
-                      className={`px-2 py-0.5 text-[10px] font-mono-tabular border inline-flex items-center gap-1 cursor-pointer ${
+                      className={`px-2 py-0.5 text-micro font-mono-tabular border inline-flex items-center gap-1 cursor-pointer ${
                         showEmbeddedMap
-                          ? "bg-[#3B9EFF]/20 border-[#3B9EFF]/70 text-[#EDF2FA]"
-                          : "bg-[#161922] border-[#242936] text-[#8B93A7] hover:text-[#6CC6FF] hover:border-[#3B9EFF]"
+                          ? "bg-accent/20 border-accent/70 text-ink"
+                          : "bg-surface-elevated border-hairline text-ink-secondary hover:text-accent-hi hover:border-accent"
                       }`}
                     >
                       <Globe2 className="w-3 h-3" />
                       <span>{showEmbeddedMap ? "Hide 3D Picker" : "3D Map Picker"}</span>
                     </button>
                   </div>
-                  <div className="text-[11px] font-mono-tabular text-[#8B93A7] mt-0.5">
+                  <div className="text-caption font-mono-tabular text-ink-secondary mt-0.5">
                     {selectedBody.subType ?? selectedBody.bodyType} ·{" "}
                     {selectedBody.landable ? "Landable" : "Orbital Only"}
                     {selectedBody.gravityG != null
@@ -834,8 +1222,8 @@ export function PlanningTab({
                 </div>
 
                 {/* Per-body max slot inputs persisted to SQLite */}
-                <div className="flex items-center gap-3 font-mono-tabular text-[11px]">
-                  <label className="flex items-center gap-1.5 text-[#8B93A7]">
+                <div className="flex items-center gap-3 font-mono-tabular text-caption">
+                  <label className="flex items-center gap-1.5 text-ink-secondary">
                     <span>Orb Slots</span>
                     <input
                       type="number"
@@ -846,10 +1234,10 @@ export function PlanningTab({
                       onChange={(e) =>
                         void handleSlotCapChange("orbital", e.target.value)
                       }
-                      className="w-14 px-2 py-1 bg-[#090A0D] border border-[#242936] text-[#EDF2FA] text-center"
+                      className="w-14 px-2 py-1 bg-surface-canvas border border-hairline text-ink text-center"
                     />
                   </label>
-                  <label className="flex items-center gap-1.5 text-[#8B93A7]">
+                  <label className="flex items-center gap-1.5 text-ink-secondary">
                     <span>Surf Slots</span>
                     <input
                       type="number"
@@ -864,7 +1252,7 @@ export function PlanningTab({
                       onChange={(e) =>
                         void handleSlotCapChange("surface", e.target.value)
                       }
-                      className="w-14 px-2 py-1 bg-[#090A0D] border border-[#242936] text-[#EDF2FA] text-center disabled:opacity-50"
+                      className="w-14 px-2 py-1 bg-surface-canvas border border-hairline text-ink text-center disabled:opacity-50"
                     />
                   </label>
                 </div>
@@ -872,23 +1260,23 @@ export function PlanningTab({
 
               {/* Predicted Market Links & Economy Mix */}
               {prediction && (
-                <div className="border-t border-[#242936] pt-3 space-y-2.5">
+                <div className="border-t border-hairline pt-3 space-y-2.5">
                   <button
                     type="button"
                     onClick={() => panelCollapse.toggle("economy")}
-                    className="w-full flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono-tabular text-left cursor-pointer hover:text-[#6CC6FF]"
+                    className="w-full flex flex-wrap items-center justify-between gap-2 text-micro font-mono-tabular text-left cursor-pointer hover:text-accent-hi"
                   >
-                    <span className="inline-flex items-center gap-1.5 uppercase tracking-[0.14em] text-[#EDF2FA]">
+                    <span className="inline-flex items-center gap-1.5 uppercase tracking-[0.14em] text-ink">
                       {panelCollapse.isCollapsed("economy") ? (
-                        <ChevronRight className="w-3.5 h-3.5 text-[#8B93A7]" />
+                        <ChevronRight className="w-3.5 h-3.5 text-ink-secondary" />
                       ) : (
-                        <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7]" />
+                        <ChevronDown className="w-3.5 h-3.5 text-ink-secondary" />
                       )}
                       <span>
                         Predicted Port Economy (Strong: {prediction.strongLinkCount} · Weak: {prediction.weakLinkCount})
                       </span>
                     </span>
-                    <span className="text-[#8B93A7]">
+                    <span className="text-ink-secondary">
                       Natural: {prediction.natural.primaryLabel}
                     </span>
                   </button>
@@ -897,11 +1285,11 @@ export function PlanningTab({
                   <>
 
                   {prediction.shares.length === 0 ? (
-                    <div className="text-[11px] font-mono-tabular text-[#8B93A7]">
+                    <div className="text-caption font-mono-tabular text-ink-secondary">
                       Stellar body: orbital ports rely on intrinsic economy and Strong/Weak links.
                     </div>
                   ) : (
-                    <div className="space-y-1.5 font-mono-tabular text-[11px]">
+                    <div className="space-y-1.5 font-mono-tabular text-caption">
                       {prediction.shares.map((s) => (
                         <div key={s.economy} className="space-y-0.5">
                           <div className="flex items-center justify-between gap-2">
@@ -910,21 +1298,21 @@ export function PlanningTab({
                                 className="w-2 h-2 rounded-full shrink-0"
                                 style={{ backgroundColor: economyColor(s.economy) }}
                               />
-                              <span className="text-[#E6E8EE] font-medium">
+                              <span className="text-ink font-medium">
                                 {s.economy}
                               </span>
                               {s.protectedTopTwo && (
-                                <span className="inline-flex items-center gap-0.5 px-1 text-[9px] bg-[#4FB39A]/15 border border-[#4FB39A]/40 text-[#4FB39A]">
+                                <span className="inline-flex items-center gap-0.5 px-1 text-micro bg-status-complete/15 border border-status-complete/40 text-status-complete">
                                   <ShieldCheck className="w-2.5 h-2.5" />
                                   TOP-2 PROTECTED
                                 </span>
                               )}
                             </div>
-                            <span className="text-[#8B93A7] text-[10px]">
+                            <span className="text-ink-secondary text-micro">
                               {s.percent}% (w={s.weight.toFixed(2)} · S +{s.strongContribution.toFixed(2)} · W +{s.weakContribution.toFixed(2)})
                             </span>
                           </div>
-                          <div className="h-1.5 w-full bg-[#090A0D] border border-[#242936]/70 overflow-hidden">
+                          <div className="h-1.5 w-full bg-surface-canvas border border-hairline/70 overflow-hidden">
                             <div
                               className="h-full"
                               style={{
@@ -940,11 +1328,11 @@ export function PlanningTab({
                   )}
 
                   {/* Body Traits & Unlocked Services */}
-                  <div className="flex flex-wrap gap-1.5 pt-1 font-mono-tabular text-[10px]">
+                  <div className="flex flex-wrap gap-1.5 pt-1 font-mono-tabular text-micro">
                     {prediction.natural.traits.map((t, idx) => (
                       <span
                         key={`${t.label}-${idx}`}
-                        className="px-1.5 py-0.5 bg-[#161922] border border-[#D99B38]/40 text-[#D99B38]"
+                        className="px-1.5 py-0.5 bg-surface-elevated border border-status-active/40 text-status-active"
                       >
                         {t.label}: {t.delta > 0 ? `+${t.delta}` : t.delta} {t.economy}
                       </span>
@@ -952,7 +1340,7 @@ export function PlanningTab({
                     {prediction.unlockedServices.map((svc) => (
                       <span
                         key={svc}
-                        className="px-1.5 py-0.5 bg-[#3B9EFF]/10 border border-[#3B9EFF]/35 text-[#6CC6FF]"
+                        className="px-1.5 py-0.5 bg-accent/10 border border-accent/35 text-accent-hi"
                       >
                         {svc}
                       </span>
@@ -961,10 +1349,10 @@ export function PlanningTab({
 
                   {/* Cannibalization Warnings */}
                   {prediction.cannibalizationWarnings.length > 0 && (
-                    <div className="p-2.5 bg-[#D93848]/12 border border-[#D93848]/50 text-[11px] font-mono-tabular text-[#FFD4D8] space-y-1">
+                    <div className="p-2.5 bg-status-critical/12 border border-status-critical/50 text-caption font-mono-tabular text-status-critical space-y-1">
                       {prediction.cannibalizationWarnings.map((w, i) => (
                         <div key={i} className="flex items-center gap-2">
-                          <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-[#F04E5E]" />
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-status-warning" />
                           <span>{w}</span>
                         </div>
                       ))}
@@ -988,33 +1376,34 @@ export function PlanningTab({
               collapsed={panelCollapse.isCollapsed("observed_body")}
               onToggleCollapse={() => panelCollapse.toggle("observed_body")}
               onImportAsset={(asset) => void handleImportObservedToPlan(asset)}
+              systemName={activeSystemName}
             />
 
             {/* Add Facility to Selected Body */}
-            <section className="bg-[#101218] border border-[#242936] p-3.5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#242936] pb-2">
+            <section className="bg-surface-panel border border-hairline p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2">
                 <button
                   type="button"
                   onClick={() => panelCollapse.toggle("assign")}
-                  className="inline-flex items-center gap-1.5 text-xs font-mono-tabular uppercase tracking-[0.14em] text-[#EDF2FA] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 text-xs font-mono-tabular uppercase tracking-[0.14em] text-ink cursor-pointer"
                 >
                   {panelCollapse.isCollapsed("assign") ? (
-                    <ChevronRight className="w-3.5 h-3.5 text-[#8B93A7]" />
+                    <ChevronRight className="w-3.5 h-3.5 text-ink-secondary" />
                   ) : (
-                    <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7]" />
+                    <ChevronDown className="w-3.5 h-3.5 text-ink-secondary" />
                   )}
                   <span>
                     Assign Facility to {selectedBody.name} ({activeLayer.toUpperCase()})
                   </span>
                 </button>
                 {ledger && (
-                  <div className="text-[10px] font-mono-tabular text-[#8B93A7]">
+                  <div className="text-micro font-mono-tabular text-ink-secondary">
                     Next Major Port Cost:{" "}
-                    <span className="text-[#4FB39A]">T2 = {ledger.nextTier2PortCost}</span>
+                    <span className="text-status-complete">T2 = {ledger.nextTier2PortCost}</span>
                     {" · "}
-                    <span className="text-[#6CC6FF]">T3 = {ledger.nextTier3PortCost}</span>
+                    <span className="text-accent-hi">T3 = {ledger.nextTier3PortCost}</span>
                     {ledger.additionalTieredPorts >= 2 && (
-                      <span className="ml-1.5 text-[#D99B38]">
+                      <span className="ml-1.5 text-status-active">
                         (Escalation Active)
                       </span>
                     )}
@@ -1026,15 +1415,15 @@ export function PlanningTab({
               <>
 
               {/* Location + Category Filters */}
-              <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-[11px]">
-                <div className="inline-flex border border-[#242936]">
+              <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-caption">
+                <div className="inline-flex border border-hairline">
                   <button
                     type="button"
                     onClick={() => handleSlotKindChange("orbital")}
                     className={`px-3 py-1 cursor-pointer ${
                       slotKind === "orbital"
-                        ? "bg-[#3B9EFF]/20 text-[#EDF2FA]"
-                        : "bg-[#090A0D] text-[#8B93A7] hover:text-[#E6E8EE]"
+                        ? "bg-accent/20 text-ink"
+                        : "bg-surface-canvas text-ink-secondary hover:text-ink"
                     }`}
                   >
                     Orbital
@@ -1043,10 +1432,10 @@ export function PlanningTab({
                     type="button"
                     disabled={!selectedBody.landable}
                     onClick={() => handleSlotKindChange("surface")}
-                    className={`px-3 py-1 border-l border-[#242936] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                    className={`px-3 py-1 border-l border-hairline cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                       slotKind === "surface"
-                        ? "bg-[#3B9EFF]/20 text-[#EDF2FA]"
-                        : "bg-[#090A0D] text-[#8B93A7] hover:text-[#E6E8EE]"
+                        ? "bg-accent/20 text-ink"
+                        : "bg-surface-canvas text-ink-secondary hover:text-ink"
                     }`}
                   >
                     Surface {!selectedBody.landable ? "(N/A)" : ""}
@@ -1066,10 +1455,10 @@ export function PlanningTab({
                             : locationFacilities.find((f) => f.category === cat);
                         if (first) setFacilityKey(first.key);
                       }}
-                      className={`px-2 py-1 text-[10px] border cursor-pointer ${
+                      className={`px-2 py-1 text-micro border cursor-pointer ${
                         categoryFilter === cat
-                          ? "border-[#3B9EFF] bg-[#3B9EFF]/15 text-[#6CC6FF]"
-                          : "border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#E6E8EE]"
+                          ? "border-accent bg-accent/15 text-accent-hi"
+                          : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
                       }`}
                     >
                       {cat === "all" ? "All Types" : cat}
@@ -1082,7 +1471,7 @@ export function PlanningTab({
                 <select
                   value={activeFacility?.key ?? ""}
                   onChange={(e) => setFacilityKey(e.target.value)}
-                  className="w-full bg-[#090A0D] border border-[#242936] px-2.5 py-2 text-[#E6E8EE]"
+                  className="w-full bg-surface-canvas border border-hairline px-2.5 py-2 text-ink"
                 >
                   {filteredFacilities.map((f) => (
                     <option key={f.key} value={f.key}>
@@ -1097,7 +1486,7 @@ export function PlanningTab({
                     value={customName}
                     onChange={(e) => setCustomName(e.target.value)}
                     placeholder="Custom station name (optional)"
-                    className="sm:col-span-6 bg-[#090A0D] border border-[#242936] px-2.5 py-2 text-[#E6E8EE] placeholder:text-[#5A6275]"
+                    className="sm:col-span-6 bg-surface-canvas border border-hairline px-2.5 py-2 text-ink placeholder:text-ink-tertiary"
                   />
 
                   <select
@@ -1105,18 +1494,18 @@ export function PlanningTab({
                     onChange={(e) =>
                       setStatus(e.target.value as "planned" | "active" | "built")
                     }
-                    className="sm:col-span-3 bg-[#090A0D] border border-[#242936] px-2.5 py-2 text-[#E6E8EE]"
+                    className="sm:col-span-3 bg-surface-canvas border border-hairline px-2.5 py-2 text-ink"
                   >
                     <option value="planned">Planned</option>
-                    <option value="active">Active</option>
-                    <option value="built">Built</option>
+                    <option value="active">In Progress</option>
+                    <option value="built">Done (Built)</option>
                   </select>
 
                   <button
                     type="button"
                     disabled={saving || !activeFacility}
                     onClick={() => void handleAddPlan()}
-                    className="sm:col-span-3 px-3 py-2 bg-[#3B9EFF]/15 border border-[#3B9EFF]/60 text-[#EDF2FA] hover:bg-[#3B9EFF]/25 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                    className="sm:col-span-3 px-3 py-2 bg-accent/15 border border-accent/60 text-ink hover:bg-accent/25 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
                   >
                     <Plus className="w-3.5 h-3.5 shrink-0" />
                     <span>Add Slot</span>
@@ -1126,13 +1515,13 @@ export function PlanningTab({
 
               {/* Selected Facility Quick Spec Strip */}
               {activeFacility && (
-                <div className="px-3 py-2 bg-[#090A0D] border border-[#242936]/80 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono-tabular text-[#8B93A7]">
+                <div className="px-3 py-2 bg-surface-canvas border border-hairline/80 flex flex-wrap items-center justify-between gap-2 text-micro font-mono-tabular text-ink-secondary">
                   <div>
-                    <span className="text-[#E6E8EE]">
+                    <span className="text-ink">
                       {activeFacility.buildType ?? activeFacility.name}
                     </span>
                     {activeFacility.variants && activeFacility.variants.length > 0 && (
-                      <span className="text-[#6CC6FF]">
+                      <span className="text-accent-hi">
                         {" "}
                         [{activeFacility.variants.join(" / ")}]
                       </span>
@@ -1142,52 +1531,103 @@ export function PlanningTab({
                     Awards: {activeFacility.rewardT2 > 0 ? `+${activeFacility.rewardT2} T2` : activeFacility.rewardT3 > 0 ? `+${activeFacility.rewardT3} T3` : "None"}
                   </div>
                   <div className="flex items-center gap-2">
-                    <span>~{activeFacility.estimatedTons.toLocaleString()} t</span>
+                    <span>
+                      ~{activeFacility.estimatedTons.toLocaleString()} t (
+                      {Math.max(
+                        1,
+                        Math.ceil(
+                          activeFacility.estimatedTons /
+                            Math.max(16, shipCargoCapacity)
+                        )
+                      )}{" "}
+                      runs @ {shipCargoCapacity}t)
+                    </span>
                     {(activeFacility.requires?.length ?? 0) > 0 && (
-                      <span className="text-[#D99B38]">
+                      <span className="text-status-active">
                         REQ: {activeFacility.requires!.join(", ")}
                       </span>
                     )}
                   </div>
                 </div>
               )}
+
+              {/* Affordability Guard */}
+              {activeFacility &&
+                status !== "built" &&
+                (activeFacility.costT2 > sequenceLedger.endT2 ||
+                  activeFacility.costT3 > sequenceLedger.endT3) && (
+                  <div className="px-3 py-2 bg-status-active/10 border border-status-active/50 text-micro font-mono-tabular text-status-active flex items-center gap-2">
+                    <AlertTriangle className="w-3.5 h-3.5 text-status-active shrink-0" />
+                    <span>
+                      {activeFacility.costT2 > sequenceLedger.endT2
+                        ? `Needs ${activeFacility.costT2} T2 pts (${sequenceLedger.endT2} projected after current queue). Queue ${activeFacility.costT2 - Math.max(0, sequenceLedger.endT2)}× 0-cost T1 builds first to unlock.`
+                        : `Needs ${activeFacility.costT3} T3 pts (${sequenceLedger.endT3} projected after current queue). Queue T2 builds first to unlock.`}
+                    </span>
+                  </div>
+                )}
               </>
               )}
             </section>
 
             {/* Assigned Slots (Selected Body or Full System Build Queue) */}
-            <section className="bg-[#101218] border border-[#242936] p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between border-b border-[#242936] pb-2">
+            <section className="bg-surface-panel border border-hairline p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2">
                 <button
                   type="button"
                   onClick={() => panelCollapse.toggle("slots")}
-                  className="inline-flex items-center gap-1.5 text-xs font-mono-tabular uppercase tracking-[0.14em] text-[#EDF2FA] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 text-xs font-mono-tabular uppercase tracking-[0.14em] text-ink cursor-pointer"
                 >
                   {panelCollapse.isCollapsed("slots") ? (
-                    <ChevronRight className="w-3.5 h-3.5 text-[#8B93A7]" />
+                    <ChevronRight className="w-3.5 h-3.5 text-ink-secondary" />
                   ) : (
-                    <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7]" />
+                    <ChevronDown className="w-3.5 h-3.5 text-ink-secondary" />
                   )}
                   <span>
                     {showSystemQueue
-                      ? `Full System Build Queue (${plans.length})`
+                      ? `Full System Build Queue (${displayedPlans.length}${displayedPlans.length !== plans.length ? ` / ${plans.length}` : ""})`
                       : `Assigned Slots on ${selectedBody.name} (${displayedPlans.length})`}
                   </span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setShowSystemQueue((v) => !v)}
-                  className="px-2.5 py-1 text-[10px] font-mono-tabular border border-[#242936] bg-[#090A0D] text-[#6CC6FF] hover:border-[#3B9EFF] cursor-pointer"
-                >
-                  {showSystemQueue
-                    ? `Show Only ${shortBodyLabel(selectedBody.name)}`
-                    : `View All System (${plans.length})`}
-                </button>
+                <div className="flex flex-wrap items-center gap-1.5 font-mono-tabular text-micro">
+                  {(
+                    [
+                      { id: "all", label: "All" },
+                      { id: "planned", label: "Queued" },
+                      { id: "built", label: "Built" },
+                      { id: "era:1", label: "Era I" },
+                      { id: "era:2", label: "Era II" },
+                      { id: "era:3", label: "Era III" },
+                      { id: "era:4", label: "Era IV" },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setQueueFilter(f.id)}
+                      className={`px-1.5 py-0.5 border cursor-pointer ${
+                        queueFilter === f.id
+                          ? "border-accent/70 bg-accent/18 text-ink"
+                          : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setShowSystemQueue((v) => !v)}
+                    className="px-2 py-0.5 border border-hairline bg-surface-canvas text-accent-hi hover:border-accent cursor-pointer"
+                  >
+                    {showSystemQueue
+                      ? `Only ${shortBodyLabel(selectedBody.name, activeSystemName)}`
+                      : `All System (${plans.length})`}
+                  </button>
+                </div>
               </div>
 
               {!panelCollapse.isCollapsed("slots") &&
               (displayedPlans.length === 0 ? (
-                <div className="text-xs font-mono-tabular text-[#5A6275] py-2">
+                <div className="text-xs font-mono-tabular text-ink-tertiary py-2">
                   No facilities assigned yet. Pick a structure above to simulate
                   point escalation, Strong/Weak economy links, and haulage.
                 </div>
@@ -1197,37 +1637,60 @@ export function PlanningTab({
                     const b = bodyById.get(p.bodyId);
                     const f = facByKey.get(p.facilityKey);
                     const cost = ledger?.itemCosts[p.id];
+                    const seq = sequenceLedger.byId.get(p.id);
                     return (
                       <div
                         key={p.id}
-                        className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-[#090A0D] border border-[#242936] border-l-2 text-xs font-mono-tabular ${
+                        className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-surface-canvas border border-hairline border-l-2 text-xs font-mono-tabular ${
                           p.status === "built"
-                            ? "border-l-[#4FB39A]"
-                            : p.status === "active"
-                              ? "border-l-[#D99B38]"
-                              : "border-l-[#3B9EFF]"
+                            ? "border-l-status-complete"
+                            : seq && !seq.canAfford
+                              ? "border-l-status-critical"
+                              : p.status === "active"
+                                ? "border-l-status-active"
+                                : "border-l-accent"
                         }`}
                       >
-                        <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
+                        <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                          {seq && seq.stepNum > 0 && (
+                            <span className="px-1.5 py-0.5 text-micro bg-surface-elevated border border-line-strong text-ink font-semibold">
+                              #{seq.stepNum}
+                            </span>
+                          )}
                           <button
                             type="button"
                             onClick={() => void handleCycleStatus(p)}
-                            title="Click to cycle planned -> active -> built"
-                            className={`px-1.5 py-0.5 text-[10px] uppercase border cursor-pointer ${
+                            title="Click to cycle: Planned -> In Progress -> Done (Built)"
+                            className={`px-1.5 py-0.5 text-micro uppercase border cursor-pointer ${
                               p.status === "built"
-                                ? "border-[#4FB39A]/60 text-[#4FB39A] bg-[#4FB39A]/10"
+                                ? "border-status-complete/60 text-status-complete bg-status-complete/10"
                                 : p.status === "active"
-                                  ? "border-[#D99B38]/60 text-[#D99B38] bg-[#D99B38]/10"
-                                  : "border-[#3B9EFF]/50 text-[#6CC6FF] bg-[#3B9EFF]/10"
+                                  ? "border-status-active/60 text-status-active bg-status-active/10"
+                                  : "border-accent/50 text-accent-hi bg-accent/10"
                             }`}
                           >
-                            {p.status}
+                            {planCompletionLabel(p.status)}
                           </button>
-                          <span className="text-[#EDF2FA] font-medium">
+                          {seq && p.status !== "built" && (
+                            <span
+                              className={`px-1.5 py-0.5 text-micro uppercase border ${
+                                seq.canAfford
+                                  ? "border-status-complete/50 bg-status-complete/12 text-status-complete"
+                                  : "border-status-critical/60 bg-status-critical/15 text-status-critical"
+                              }`}
+                            >
+                              {seq.canAfford
+                                ? "READY"
+                                : seq.missingT2 > 0
+                                  ? `LOCKED · NEEDS +${seq.missingT2} T2`
+                                  : `LOCKED · NEEDS +${seq.missingT3} T3`}
+                            </span>
+                          )}
+                          <span className="text-ink font-medium">
                             {p.customName || f?.name || p.facilityKey}
                           </span>
                           {p.customName && f && (
-                            <span className="text-[10px] text-[#8B93A7]">
+                            <span className="text-micro text-ink-secondary">
                               ({f.name})
                             </span>
                           )}
@@ -1238,24 +1701,33 @@ export function PlanningTab({
                                 setSelectedBodyId(b.bodyId);
                                 setShowSystemQueue(false);
                               }}
-                              className="text-[10px] text-[#6CC6FF] hover:underline cursor-pointer"
+                              className="text-micro text-accent-hi hover:underline cursor-pointer"
                             >
                               {b.name}
                             </button>
                           )}
-                          <span className="text-[10px] uppercase text-[#5A6275]">
+                          <span className="text-micro uppercase text-ink-tertiary">
                             {p.slotKind} · T{f?.tier ?? "?"}
                           </span>
+                          {seq && (
+                            <span className="px-1.5 py-0.5 text-micro bg-surface-panel border border-hairline text-ink-secondary">
+                              T2: {seq.t2Before}→{seq.t2After}
+                              {seq.costT3 > 0 || seq.rewardT3 > 0
+                                ? ` · T3: ${seq.t3Before}→${seq.t3After}`
+                                : ""}
+                              {seq.trips > 0 ? ` · ~${seq.trips}r` : ""}
+                            </span>
+                          )}
                           {cost?.isPrimary ? (
-                            <span className="px-1 text-[9px] bg-[#4FB39A]/15 border border-[#4FB39A]/40 text-[#4FB39A]">
+                            <span className="px-1 text-micro bg-status-complete/15 border border-status-complete/40 text-status-complete">
                               PRIMARY CLAIM (0 PTS)
                             </span>
                           ) : cost && (cost.t2 > 0 || cost.t3 > 0) ? (
                             <span
-                              className={`px-1 text-[9px] border ${
+                              className={`px-1 text-micro border ${
                                 cost.escalationStep > 0
-                                  ? "bg-[#D93848]/15 border-[#D93848]/50 text-[#F04E5E]"
-                                  : "bg-[#161922] border-[#242936] text-[#8B93A7]"
+                                  ? "bg-status-critical/15 border-status-critical/50 text-status-warning"
+                                  : "bg-surface-elevated border-hairline text-ink-secondary"
                               }`}
                             >
                               {cost.t2 > 0 ? `-${cost.t2} T2` : `-${cost.t3} T3`}
@@ -1265,14 +1737,14 @@ export function PlanningTab({
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
-                          <span className="text-[11px] text-[#8B93A7]">
+                          <span className="text-caption text-ink-secondary">
                             {(f?.estimatedTons ?? 0).toLocaleString()} t
                           </span>
                           <button
                             type="button"
                             title="Move earlier in build order"
                             onClick={() => void handleShiftPriority(p, -1)}
-                            className="p-1 text-[#8B93A7] hover:text-[#EDF2FA] cursor-pointer"
+                            className="p-1 text-ink-secondary hover:text-ink cursor-pointer"
                           >
                             <ArrowUp className="w-3.5 h-3.5" />
                           </button>
@@ -1280,7 +1752,7 @@ export function PlanningTab({
                             type="button"
                             title="Move later in build order"
                             onClick={() => void handleShiftPriority(p, 1)}
-                            className="p-1 text-[#8B93A7] hover:text-[#EDF2FA] cursor-pointer"
+                            className="p-1 text-ink-secondary hover:text-ink cursor-pointer"
                           >
                             <ArrowDown className="w-3.5 h-3.5" />
                           </button>
@@ -1288,7 +1760,7 @@ export function PlanningTab({
                             type="button"
                             title="Remove from plan"
                             onClick={() => void handleDelete(p.id)}
-                            className="p-1 text-[#8B93A7] hover:text-[#F04E5E] cursor-pointer"
+                            className="p-1 text-ink-secondary hover:text-status-warning cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1304,45 +1776,49 @@ export function PlanningTab({
       </div>
 
       {/* System-Wide Reference Panels (below active planner workspace) */}
-      <TrailblazerSlotsPanel
-        bodies={bodies}
-        selectedBodyId={selectedBody?.bodyId ?? null}
-        onSelectBody={setSelectedBodyId}
-      />
+      {isHip88323 && (
+        <TrailblazerSlotsPanel
+          bodies={bodies}
+          selectedBodyId={selectedBody?.bodyId ?? null}
+          onSelectBody={setSelectedBodyId}
+        />
+      )}
 
       <RenameArxCalculatorPanel
         observed={observed}
         plans={plans}
         bodyById={bodyById}
         facilityNameFor={(key) => facByKey.get(key)?.name ?? key}
+        activeSystemName={activeSystemName}
+        activeSystemAddress={activeSystemAddress}
       />
 
       {economyMatrix.length > 0 && (
-        <section className="bg-[#101218] border border-[#242936] p-3.5 space-y-2.5 font-mono-tabular">
+        <section className="bg-surface-panel border border-hairline p-3.5 space-y-2.5 font-mono-tabular">
           <button
             type="button"
             onClick={() => panelCollapse.toggle("econ_matrix")}
-            className="w-full flex items-center justify-between gap-2 text-left text-[11px] uppercase tracking-[0.14em] text-[#EDF2FA] cursor-pointer"
+            className="w-full flex items-center justify-between gap-2 text-left text-caption uppercase tracking-[0.14em] text-ink cursor-pointer"
           >
             <span className="inline-flex items-center gap-1.5">
               {panelCollapse.isCollapsed("econ_matrix") ? (
-                <ChevronRight className="w-3.5 h-3.5 text-[#8B93A7]" />
+                <ChevronRight className="w-3.5 h-3.5 text-ink-secondary" />
               ) : (
-                <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7]" />
+                <ChevronDown className="w-3.5 h-3.5 text-ink-secondary" />
               )}
               <span>
-                HIP 88323 System-Wide Economy Link Matrix ({economyMatrix.length} Active Bodies)
+                {activeSystemName} System-Wide Economy Link Matrix ({economyMatrix.length} Active Bodies)
               </span>
             </span>
-            <span className="text-[10px] text-[#8B93A7]">
+            <span className="text-micro text-ink-secondary">
               CLICK ANY ROW TO INSPECT
             </span>
           </button>
 
           {!panelCollapse.isCollapsed("econ_matrix") && (
-            <div className="border-t border-[#242936] pt-2 overflow-x-auto">
-              <table className="w-full text-left border-collapse text-[11px]">
-                <thead className="text-[9px] uppercase text-[#8B93A7] border-b border-[#242936]">
+            <div className="border-t border-hairline pt-2 overflow-x-auto">
+              <table className="w-full text-left border-collapse text-caption">
+                <thead className="text-micro uppercase text-ink-secondary border-b border-hairline">
                   <tr>
                     <th className="py-1 pr-3 w-28">Body</th>
                     <th className="py-1 px-2 w-24">Slots (O/S)</th>
@@ -1351,24 +1827,24 @@ export function PlanningTab({
                     <th className="py-1 pl-2 text-right w-20">Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#242936]/50">
+                <tbody className="divide-y divide-hairline/50">
                   {economyMatrix.map((row) => (
                     <tr
                       key={row.bodyId}
                       onClick={() => setSelectedBodyId(row.bodyId)}
                       className={`cursor-pointer transition-colors ${
                         selectedBody?.bodyId === row.bodyId
-                          ? "bg-[#3B9EFF]/12"
-                          : "hover:bg-[#161922]/70"
+                          ? "bg-accent/12"
+                          : "hover:bg-surface-elevated/70"
                       }`}
                     >
-                      <td className="py-1.5 pr-3 text-[#EDF2FA] font-semibold whitespace-nowrap">
-                        {shortBodyLabel(row.bodyName)}
+                      <td className="py-1.5 pr-3 text-ink font-semibold whitespace-nowrap">
+                        {shortBodyLabel(row.bodyName, activeSystemName)}
                       </td>
-                      <td className="py-1.5 px-2 text-[#8B93A7] whitespace-nowrap">
+                      <td className="py-1.5 px-2 text-ink-secondary whitespace-nowrap">
                         {row.orbitalCount} / {row.surfaceCount}
                       </td>
-                      <td className="py-1.5 px-2 text-[#6CC6FF] whitespace-nowrap">
+                      <td className="py-1.5 px-2 text-accent-hi whitespace-nowrap">
                         {row.strongLinkCount}S · {row.weakLinkCount}W
                       </td>
                       <td className="py-1.5 px-2">
@@ -1376,10 +1852,10 @@ export function PlanningTab({
                           {row.topEconomies.map((e) => (
                             <span
                               key={e.economy}
-                              className={`px-1.5 py-0.5 text-[9px] border inline-flex items-center gap-1 ${
+                              className={`px-1.5 py-0.5 text-micro border inline-flex items-center gap-1 ${
                                 e.protectedTopTwo
-                                  ? "border-[#4FB39A]/45 bg-[#4FB39A]/10 text-[#E6E8EE]"
-                                  : "border-[#D99B38]/40 bg-[#D99B38]/10 text-[#F5C97B]"
+                                  ? "border-status-complete/45 bg-status-complete/10 text-ink"
+                                  : "border-status-active/40 bg-status-active/10 text-status-active"
                               }`}
                             >
                               <span
@@ -1395,11 +1871,11 @@ export function PlanningTab({
                       </td>
                       <td className="py-1.5 pl-2 text-right whitespace-nowrap">
                         {row.warningCount > 0 ? (
-                          <span className="px-1.5 py-0.5 text-[9px] border border-[#D93848]/45 bg-[#D93848]/12 text-[#F04E5E]">
+                          <span className="px-1.5 py-0.5 text-micro border border-status-critical/45 bg-status-critical/12 text-status-warning">
                             {row.warningCount} WARN
                           </span>
                         ) : (
-                          <span className="px-1.5 py-0.5 text-[9px] border border-[#4FB39A]/35 bg-[#4FB39A]/10 text-[#4FB39A]">
+                          <span className="px-1.5 py-0.5 text-micro border border-status-complete/35 bg-status-complete/10 text-status-complete">
                             CLEAN
                           </span>
                         )}
@@ -1433,6 +1909,8 @@ export function PlanningTab({
         unlinkedCollapsed={panelCollapse.isCollapsed("unlinked_assets")}
         onToggleUnlinkedCollapse={() => panelCollapse.toggle("unlinked_assets")}
         onSyncPublic={() => void handleSyncPublicAssets(false)}
+        publicSyncAvailable={isHip88323}
+        systemName={activeSystemName}
       />
 
       {/* Planned Blueprint Commodity Rollup — Grouped by ED Category + Carrier Staging */}
@@ -1467,23 +1945,23 @@ export function PlanningTab({
         );
 
         return (
-          <section className="bg-[#101218] border border-[#242936] p-3.5 space-y-2.5">
+          <section className="bg-surface-panel border border-hairline p-3.5 space-y-2.5">
             <button
               type="button"
               onClick={() => panelCollapse.toggle("blueprint_haul")}
-              className="w-full flex flex-wrap items-center justify-between gap-2 border-b border-[#242936] pb-2 cursor-pointer text-left"
+              className="w-full flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2 cursor-pointer text-left"
             >
-              <span className="inline-flex items-center gap-1.5 text-xs font-mono-tabular uppercase tracking-[0.14em] text-[#EDF2FA]">
+              <span className="inline-flex items-center gap-1.5 text-xs font-mono-tabular uppercase tracking-[0.14em] text-ink">
                 {panelCollapse.isCollapsed("blueprint_haul") ? (
-                  <ChevronRight className="w-3.5 h-3.5 text-[#8B93A7]" />
+                  <ChevronRight className="w-3.5 h-3.5 text-ink-secondary" />
                 ) : (
-                  <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7]" />
+                  <ChevronDown className="w-3.5 h-3.5 text-ink-secondary" />
                 )}
                 <span>
                   Planned Blueprint Estimated Haulage ({ledger.shoppingList.length} Commodities · {grouped.length} Categories)
                 </span>
               </span>
-              <span className="text-[10px] font-mono-tabular text-[#8B93A7]">
+              <span className="text-micro font-mono-tabular text-ink-secondary">
                 Net Left: {totalAfterCarriers.toLocaleString()} /{" "}
                 {ledger.remainingPlannedTons.toLocaleString()} t
               </span>
@@ -1491,8 +1969,8 @@ export function PlanningTab({
 
             {!panelCollapse.isCollapsed("blueprint_haul") && (
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse font-mono-tabular text-[11px]">
-                  <thead className="text-[10px] text-[#8B93A7] uppercase border-b border-[#242936]">
+                <table className="w-full text-left border-collapse font-mono-tabular text-caption">
+                  <thead className="text-micro text-ink-secondary uppercase border-b border-hairline">
                     <tr>
                       <th className="py-1 pr-3">Commodity</th>
                       <th className="py-1 px-2 text-right w-24">Planned Est</th>
@@ -1501,7 +1979,7 @@ export function PlanningTab({
                       <th className="py-1 pl-2 text-right w-16">Source</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#242936]/50">
+                  <tbody className="divide-y divide-hairline/50">
                     {grouped.map((grp) => {
                       const catKey = `plan_cat:${grp.category}`;
                       const catMin = panelCollapse.isCollapsed(catKey);
@@ -1521,40 +1999,40 @@ export function PlanningTab({
                         <Fragment key={grp.category}>
                           <tr
                             onClick={() => panelCollapse.toggle(catKey)}
-                            className="bg-[#090A0D] hover:bg-[#161922] cursor-pointer"
+                            className="bg-surface-canvas hover:bg-surface-hover cursor-pointer"
                           >
-                            <td className="py-1 px-2 text-[10px] uppercase tracking-wider">
+                            <td className="py-1 px-2 text-micro uppercase tracking-wider">
                               <span className="inline-flex items-center gap-1.5">
                                 {catMin ? (
-                                  <ChevronRight className="w-3 h-3 text-[#8B93A7]" />
+                                  <ChevronRight className="w-3 h-3 text-ink-secondary" />
                                 ) : (
-                                  <ChevronDown className="w-3 h-3 text-[#8B93A7]" />
+                                  <ChevronDown className="w-3 h-3 text-ink-secondary" />
                                 )}
                                 <span
                                   className="w-2 h-2 rounded-full"
                                   style={{ backgroundColor: grp.accent }}
                                 />
-                                <span className="text-[#EDF2FA]">
+                                <span className="text-ink">
                                   {grp.category} ({grp.items.length})
                                 </span>
                               </span>
                             </td>
-                            <td className="py-1 px-2 text-right text-[10px] text-[#E6E8EE] whitespace-nowrap">
+                            <td className="py-1 px-2 text-right text-micro text-ink whitespace-nowrap">
                               {catPlanned.toLocaleString()} t
                             </td>
-                            <td className="py-1 px-2 text-right text-[10px] text-[#6CC6FF] whitespace-nowrap">
+                            <td className="py-1 px-2 text-right text-micro text-accent-hi whitespace-nowrap">
                               {catCarriers > 0
                                 ? `${catCarriers.toLocaleString()} t`
                                 : "--"}
                             </td>
                             <td
-                              className={`py-1 px-2 text-right text-[10px] font-semibold whitespace-nowrap ${
-                                catNet === 0 ? "text-[#4FB39A]" : "text-[#F04E5E]"
+                              className={`py-1 px-2 text-right text-micro font-semibold whitespace-nowrap ${
+                                catNet === 0 ? "text-status-complete" : "text-status-warning"
                               }`}
                             >
                               {catNet.toLocaleString()} t
                             </td>
-                            <td className="py-1 pl-2 text-right text-[9px] text-[#5A6275]">
+                            <td className="py-1 pl-2 text-right text-micro text-ink-tertiary">
                               {catMin ? "EXPAND" : "HIDE"}
                             </td>
                           </tr>
@@ -1562,15 +2040,15 @@ export function PlanningTab({
                             grp.items.map(({ item }) => (
                               <tr
                                 key={item.symbol}
-                                className="hover:bg-[#161922]/45"
+                                className="hover:bg-surface-elevated/45"
                               >
-                                <td className="py-1 pl-5 pr-3 text-[#E6E8EE]">
+                                <td className="py-1 pl-5 pr-3 text-ink">
                                   {item.name}
                                 </td>
-                                <td className="py-1 px-2 text-right text-[#8B93A7] whitespace-nowrap">
+                                <td className="py-1 px-2 text-right text-ink-secondary whitespace-nowrap">
                                   {item.plannedTons.toLocaleString()} t
                                 </td>
-                                <td className="py-1 px-2 text-right text-[#6CC6FF] whitespace-nowrap">
+                                <td className="py-1 px-2 text-right text-accent-hi whitespace-nowrap">
                                   {item.onCarriers > 0
                                     ? `${item.onCarriers.toLocaleString()} t`
                                     : "--"}
@@ -1578,8 +2056,8 @@ export function PlanningTab({
                                 <td
                                   className={`py-1 px-2 text-right font-semibold whitespace-nowrap ${
                                     item.afterCarriers === 0
-                                      ? "text-[#4FB39A]"
-                                      : "text-[#F04E5E]"
+                                      ? "text-status-complete"
+                                      : "text-status-warning"
                                   }`}
                                 >
                                   {item.afterCarriers.toLocaleString()} t
@@ -1594,7 +2072,7 @@ export function PlanningTab({
                                           deficit: item.afterCarriers,
                                         })
                                       }
-                                      className="px-1.5 py-0.5 border border-[#3B9EFF]/40 text-[#6CC6FF] hover:bg-[#3B9EFF]/15 text-[10px] cursor-pointer"
+                                      className="px-1.5 py-0.5 border border-accent/40 text-accent-hi hover:bg-accent/15 text-micro cursor-pointer"
                                     >
                                       <Search className="w-2.5 h-2.5 inline" />
                                     </button>

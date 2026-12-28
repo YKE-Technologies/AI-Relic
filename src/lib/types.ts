@@ -4,6 +4,7 @@ export type DataLayer = "local" | "global";
 
 export type NavSection =
   | "dashboard"
+  | "galaxy"
   | "orrery2d"
   | "map3d"
   | "planetary"
@@ -21,6 +22,7 @@ export type NavSection =
   | "relic"
   | "comms"
   | "gallery"
+  | "squadron"
   | "roster"
   | "profile"
   | "settings";
@@ -291,6 +293,31 @@ export interface CommoditySourceResult {
   updatedAt: string;
 }
 
+export interface MultiCommodityQueryItem {
+  name: string;
+  minSupply: number;
+}
+
+export interface StationCommodityStock {
+  name: string;
+  supply: number;
+  buyPrice: number;
+}
+
+export interface MultiCommoditySourceResult {
+  systemName: string;
+  stationName: string;
+  stationType: string;
+  distanceLy: number;
+  distanceToArrivalLs: number;
+  maxPadSize: string;
+  updatedAt: string;
+  ageHours: number | null;
+  matchedCount: number;
+  requestedCount: number;
+  commodities: StationCommodityStock[];
+}
+
 export interface FrontierAuthStatus {
   linked: boolean;
   clientIdConfigured: boolean;
@@ -345,6 +372,18 @@ export interface AiCoreStatus {
   accountUserId?: string;
   pinnedBinarySha256?: string;
   pinnedModelSha256?: string;
+  // Plan 29 resource budget (optional: absent on older backends)
+  idleUnloaded?: boolean;
+  manuallyStopped?: boolean;
+  runtimeState?: string;
+  logicalCores?: number;
+  threadCap?: number;
+  threadCapOverride?: number | null;
+  idleUnloadMinutes?: number;
+  vramFloorMib?: number;
+  effectiveComputeMode?: string | null;
+  computeDecisionReason?: string | null;
+  inFlightQueries?: number;
 }
 
 export interface RelicToolProposal {
@@ -358,6 +397,8 @@ export interface RelicQueryReply {
   toolCall: RelicToolProposal | null;
   mode: string;
   turnId?: string | null;
+  /** Plan 25: Plan 29 cancel epoch observed when the query started (echoed to the tool-result follow-up). */
+  cancelEpoch?: number | null;
 }
 
 export type RelicTurnRating = "good" | "off_voice" | "hallucination" | "bad";
@@ -416,6 +457,21 @@ export type CommsAttachment =
       altitudeM?: number | null;
       shipType?: string | null;
       capturedAt?: string | null;
+    }
+  | {
+      kind: "poll";
+      question: string;
+      options: string[];
+    }
+  | {
+      kind: "wing_beacon";
+      cmdrName: string;
+      shipType: string;
+      systemName: string;
+      bodyId?: number | null;
+      locationLabel: string;
+      cargoSummary: string;
+      objective: string;
     };
 
 export interface CommsMessageDto {
@@ -437,6 +493,14 @@ export interface CommsRoomBundle {
   messages: CommsMessageDto[];
   safetyNumber: string | null;
   voiceWingUrl: string | null;
+  channelKeyEpoch?: number | null;
+  channelKeyFingerprint?: string | null;
+}
+
+export interface SquadronChannelKeyInfo {
+  epoch: number;
+  fingerprint: string;
+  wrappedMembers: number;
 }
 
 export interface LatLonAlt {
@@ -467,6 +531,7 @@ export interface PilotKinematicAnchor {
   handle: string | null;
   shipType: string | null;
   isSelf: boolean;
+  systemAddress?: number | null;
   inHip88323: boolean;
   mode: PilotFlightMode | string;
   confidence: PilotConfidenceTier | string;
@@ -488,6 +553,52 @@ export interface LiveTelemetrySnapshot {
   remoteAnchors: PilotKinematicAnchor[];
   privacyMode: TelemetryPrivacyMode | string;
   paceFactor: number;
+  /** Plan 35 M35.3a — own-ship Status.json flags for the Layer 1 ship voice. */
+  shipVoice?: import("./audio/shipVoice").ShipVoiceFlags;
+  shipVoiceEvents?: import("./audio/shipVoice").ShipVoiceJournalEvent[];
+  shipVoiceSeq?: number;
+  /** Plan 49 - live cockpit readout from Status.json (local only). */
+  cockpit?: CockpitStatus | null;
+}
+
+/** Plan 49 - Status.json cockpit fields. 'pips' are raw half-pips [SYS, ENG, WEP] (8 = 4 pips). */
+export interface CockpitStatus {
+  pips?: [number, number, number] | null;
+  fireGroup?: number | null;
+  guiFocus?: number | null;
+  legalState?: string | null;
+  balance?: number | null;
+  cargo?: number | null;
+  statusTimestamp?: string | null;
+}
+
+// Plan 49: Live Cockpit & Incident Log
+export interface CockpitIncidentRow {
+  id: number;
+  timestamp: string;
+  lastTimestamp: string;
+  kind: string;
+  systemName?: string | null;
+  bodyName?: string | null;
+  stationName?: string | null;
+  detail: Record<string, unknown>;
+  repeatCount: number;
+  severity: "low" | "medium" | "high" | string;
+  lowPriority: boolean;
+}
+
+export interface CockpitIncidentFeed {
+  incidents: CockpitIncidentRow[];
+  totalInRange: number;
+  hiddenLowPriority: number;
+  backfillDone: boolean;
+}
+
+export interface CockpitIncidentQuery {
+  since?: string | null;
+  kind?: string | null;
+  includeLowPriority?: boolean;
+  limit?: number | null;
 }
 
 export interface HaulerClaimItem {
@@ -537,6 +648,51 @@ export interface UserProfilePatch {
   pinnedCommodities?: string[];
 }
 
+export interface ColonyRegion {
+  id: string;
+  name: string;
+  colorHex: string;
+  anchorSystemName: string;
+  description: string;
+  isCustom: boolean;
+  sortOrder: number;
+  systemCount: number;
+  hydratedCount: number;
+  totalPopulation: number;
+  centerLy: [number, number, number];
+  distFromHomeLy: number;
+  updatedAt: string;
+}
+
+export interface BulkControlledImportSummary {
+  totalSystems: number;
+  newlyAdded: number;
+  regionsCount: number;
+  byFaction: Record<string, number>;
+}
+
+export interface RegionHydrationSummary {
+  regionId: string;
+  hydratedNow: number;
+  remainingUnhydrated: number;
+  failed: number;
+}
+
+export interface ManagedSystem {
+  systemAddress: number;
+  name: string;
+  starPosLy: [number, number, number];
+  overseenFaction: string;
+  isHome: boolean;
+  bodyCount: number;
+  regionId?: string | null;
+  controlStatus?: string;
+  population?: number;
+  primaryEconomy?: string;
+  hydrated?: boolean;
+  adoptedAt: string;
+}
+
 export interface SystemSnapshot {
   systemName: string;
   systemAddress: number;
@@ -560,6 +716,46 @@ export interface SystemSnapshot {
   systemBgs?: SystemBgsSnapshot | null;
   bgsHistory?: SystemBgsSnapshot[];
   publicAssetsSyncedAt?: string | null;
+  managedSystems?: ManagedSystem[];
+  colonyRegions?: ColonyRegion[];
+  /**
+   * Plan 39 F2: set only by set_active_system when the on-demand Spansh import
+   * failed but cached bodies exist. The switch still succeeds; the overlay shows this with Retry.
+   */
+  importWarning?: string | null;
+  /** Plan 42: current plotted route (NavRoute.json + route events). Null/absent when no route is plotted. */
+  navRoute?: NavRouteSnapshot | null;
+}
+
+/** Plan 42: one plotted hop from NavRoute.json. starPos is Elite left-handed galactic LY [x, y, z]. */
+export interface NavRouteHop {
+  starSystem: string;
+  systemAddress: number;
+  starPos: [number, number, number];
+  starClass: string;
+}
+
+export interface NavRouteTarget {
+  name: string;
+  systemAddress?: number | null;
+  starClass?: string | null;
+}
+
+/** Plan 42: current plotted route view from the Rust snapshot (camelCase). */
+export interface NavRouteSnapshot {
+  active: boolean;
+  hops: NavRouteHop[];
+  plottedAt?: string | null;
+  nextTarget?: NavRouteTarget | null;
+  nextStarClass?: string | null;
+  nextScoopable: boolean;
+  remainingJumps?: number | null;
+  destination?: string | null;
+  destinationStarClass?: string | null;
+  pendingJump?: NavRouteTarget | null;
+  lastJumpDist?: number | null;
+  lastFuelUsed?: number | null;
+  updatedAt?: string | null;
 }
 
 export interface DevMcpStatus {
@@ -571,6 +767,19 @@ export interface DevMcpStatus {
   bearerToken: string;
   lastError: string | null;
   forumMessageCount: number;
+}
+
+export interface ControlBridgeStatus {
+  available: boolean;
+  enabled: boolean;
+  running: boolean;
+  endpoint: string | null;
+  port: number;
+  bearerToken: string;
+  lastError: string | null;
+  accountUserId: string;
+  discoveryFilePath: string;
+  startedAt: string | null;
 }
 
 export interface DevForumMessage {
@@ -647,7 +856,103 @@ export interface YtecTerritorySystem {
   ytecInfluence: number;
   activeState: string;
   conflictState: string;
+  overseenFaction: string;
+  overseenRole: "primary" | "secondary" | "allied" | "watch" | string;
   updatedAt: string;
+}
+
+export interface SquadronProfile {
+  id: string;
+  tag: string;
+  name: string;
+  homeSystemAddress: number;
+  homeSystemName: string;
+  allegiance: string;
+  description: string;
+  updatedAt: string;
+}
+
+export type SquadronFactionRole = "primary" | "secondary" | "allied" | "watch";
+
+export interface SquadronFaction {
+  id: string;
+  squadronId: string;
+  factionName: string;
+  role: SquadronFactionRole | string;
+  accentHex: string;
+  notes: string;
+  isActive: boolean;
+  sortOrder: number;
+  updatedAt: string;
+}
+
+export interface SquadronOverview {
+  squadron: SquadronProfile;
+  factions: SquadronFaction[];
+  canEdit: boolean;
+  memberRole: string;
+}
+
+export interface DynamicSystemBodySummary {
+  bodyId: number;
+  name: string;
+  bodyType: string;
+  subType: string;
+  distanceToArrivalLs: number;
+  landable: boolean;
+  gravityG: number | null;
+  surfaceTempK: number | null;
+  atmosphere: string | null;
+  volcanism: string | null;
+  ringCount: number;
+  bioSignals: number;
+  geoSignals: number;
+}
+
+export interface DynamicSystemStationSummary {
+  name: string;
+  stationType: string;
+  controllingFaction: string;
+  primaryEconomy: string;
+  distanceToArrivalLs: number | null;
+  largePads: number;
+  mediumPads: number;
+  source: string;
+}
+
+export interface DynamicSystemFactionSummary {
+  name: string;
+  influence: number;
+  state: string;
+  government: string;
+  allegiance: string;
+  isControlling: boolean;
+  overseenRole: string | null;
+}
+
+export interface DynamicSystemProbeResult {
+  systemAddress: number;
+  name: string;
+  coordsLy: [number, number, number];
+  distFromHip88323Ly: number;
+  population: number;
+  allegiance: string;
+  government: string;
+  security: string;
+  primaryEconomy: string;
+  secondaryEconomy: string;
+  controllingFaction: string;
+  starCount: number;
+  planetCount: number;
+  landableCount: number;
+  ringedCount: number;
+  bioSignalTotal: number;
+  geoSignalTotal: number;
+  maxDistanceLs: number;
+  bodies: DynamicSystemBodySummary[];
+  stations: DynamicSystemStationSummary[];
+  factions: DynamicSystemFactionSummary[];
+  sourceNotes: string[];
 }
 
 export interface TimelineEntities {
@@ -669,4 +974,721 @@ export interface TimelineEvent {
   summary: string;
   entities: TimelineEntities;
   sources: string[];
+}
+
+export interface DisplayInfo {
+  fingerprint: string;
+  name: string;
+  isPrimary: boolean;
+  physicalWidth: number;
+  physicalHeight: number;
+  positionX: number;
+  positionY: number;
+  scaleFactor: number;
+  workAreaWidth: number;
+  workAreaHeight: number;
+}
+
+export type UiDensityMode = "standard" | "compact" | "tablet-hud";
+export type TableLayoutMode = "auto" | "proportional" | "full";
+export type NavRailMode = "auto" | "expanded" | "collapsed";
+
+export interface DisplayProfile {
+  zoom: number;
+  density: UiDensityMode;
+  tableLayout: TableLayoutMode;
+  hideCompletedRows: boolean;
+  navRail: NavRailMode;
+  compactTitleBar: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Plan 41: Global NPC Ship Encounter Registry
+// ---------------------------------------------------------------------------
+
+export interface NpcEncounter {
+  encounterId: string;
+  npcKey: string;
+  npcKind: "named_npc" | "role_npc" | string;
+  pilotNameToken: string;
+  npcName: string;
+  pilotRank: string | null;
+  ship: string | null;
+  shipLocalised: string | null;
+  faction: string | null;
+  legalStatus: string | null;
+  bounty: number;
+  maxScanStage: number;
+  scanCount: number;
+  observerUserId: string | null;
+  observerCmdr: string;
+  systemName: string | null;
+  systemAddress: number | null;
+  bodyName: string | null;
+  bodyId: number | null;
+  stationName: string | null;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  outcome: string | null;
+  bountyReward: number | null;
+  commsLines: string[];
+  source: "local" | "global_ytec" | string;
+  syncState: "pending" | "synced" | "held" | string;
+  /** Plan 58: identity-proven count of Died incidents naming this NPC as killer. */
+  killedCommanderCount?: number;
+  /** Plan 58: timestamps of Died incidents naming this NPC as killer. */
+  killedCommanderAt?: string[];
+}
+
+export interface NpcEncounterFilter {
+  query?: string | null;
+  npcName?: string | null;
+  system?: string | null;
+  commander?: string | null;
+  faction?: string | null;
+  ship?: string | null;
+  rank?: string | null;
+  from?: string | null;
+  to?: string | null;
+  includeRoleNpcs?: boolean | null;
+}
+
+export interface NpcDossier {
+  npcName: string;
+  npcKeys: string[];
+  sightings: number;
+  distinctCommanders: number;
+  distinctSystems: number;
+  firstSeenAt: string | null;
+  lastSeenAt: string | null;
+  ships: string[];
+  factions: string[];
+  timeline: NpcEncounter[];
+  /** Plan 58: identity-proven count of Died incidents naming this NPC as killer. */
+  killedCommanderCount?: number;
+  /** Plan 58: timestamps of Died incidents naming this NPC as killer. */
+  killedCommanderAt?: string[];
+}
+
+export interface NpcRegistryPrefs {
+  share: boolean;
+  includeRoleNpcs: boolean;
+  cooldownMin: number;
+  localOnlyMode: boolean;
+  backfillDone: boolean;
+  unknownTokenCount: number;
+  lastPullAt: string | null;
+}
+
+export interface NpcSyncResult {
+  uploaded: number;
+  pulled: number;
+  uploadAllowed: boolean;
+  pullAllowed: boolean;
+  throttled: boolean;
+  message: string;
+  prefs: NpcRegistryPrefs;
+}
+
+// ---------------------------------------------------------------------------
+// Plan 43: Ship Hangar & Stored Modules registry
+// ---------------------------------------------------------------------------
+
+/** One fitted module from a ship's last Loadout, with ModulesInfo.json Power merged for the current ship. */
+export interface HangarFittedModule {
+  slot: string;
+  item: string;
+  on?: boolean | null;
+  priority?: number | null;
+  power?: number | null;
+  health?: number | null;
+  value?: number | null;
+  engineered: boolean;
+  blueprintName?: string | null;
+  engineer?: string | null;
+  level?: number | null;
+  quality?: number | null;
+  experimentalEffect?: string | null;
+  /** Raw Loadout Engineering block (PascalCase journal keys), kept for Plan 47. */
+  engineering?: Record<string, unknown> | null;
+}
+
+export type HangarShipState = "current" | "stored" | "in_transit" | "sold";
+
+export interface HangarShip {
+  shipId: number;
+  shipType: string;
+  shipTypeLocalised?: string | null;
+  shipName?: string | null;
+  shipIdent?: string | null;
+  locationSystem?: string | null;
+  locationStation?: string | null;
+  locationMarketId?: number | null;
+  state: HangarShipState | string;
+  maxJumpRange?: number | null;
+  cargoCapacity?: number | null;
+  rebuy?: number | null;
+  hullValue?: number | null;
+  modulesValue?: number | null;
+  unladenMass?: number | null;
+  shipValue?: number | null;
+  modules: HangarFittedModule[];
+  engineeredModuleCount: number;
+  loadoutAt?: string | null;
+  transferArrivalAt?: string | null;
+  updatedAt: string;
+}
+
+export interface HangarStoredModule {
+  storageKey: string;
+  storageSlot?: number | null;
+  item: string;
+  itemLocalised?: string | null;
+  starSystem?: string | null;
+  stationName?: string | null;
+  marketId?: number | null;
+  blueprintName?: string | null;
+  level?: number | null;
+  quality?: number | null;
+  engineered: boolean;
+  buyPrice?: number | null;
+  inTransit: boolean;
+  hot: boolean;
+  transferArrivalAt?: string | null;
+  updatedAt: string;
+}
+
+export interface HangarSummary {
+  ships: HangarShip[];
+  storedModules: HangarStoredModule[];
+  currentShipId?: number | null;
+  backfillDone: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Plan 44: BGS Mission Influence Ledger (local SQLite only)
+// ---------------------------------------------------------------------------
+
+export type MissionLedgerWindow = "24h" | "7d" | "30d" | "all";
+export type MissionStatus = "active" | "complete" | "failed" | "abandoned";
+
+export interface MissionLedgerFilter {
+  window?: MissionLedgerWindow | null;
+  faction?: string | null;
+  /** System name or numeric SystemAddress. */
+  system?: string | null;
+  status?: MissionStatus | null;
+}
+
+/** Count of raw journal pushes at one step ("+", "++", "+++", "+++++", "-", ...). */
+export interface StepCount {
+  step: string;
+  count: number;
+}
+
+export interface InfluenceTally {
+  faction: string;
+  systemAddress?: number | null;
+  systemName?: string | null;
+  pushes: number;
+  positiveSteps: StepCount[];
+  negativeSteps: StepCount[];
+  /** Sum of step lengths, negatives subtracted. An estimate, not an influence percentage. */
+  estimatedWeight: number;
+}
+
+export interface ReputationTally {
+  faction: string;
+  pushes: number;
+  positiveSteps: StepCount[];
+  negativeSteps: StepCount[];
+  estimatedWeight: number;
+}
+
+export interface MissionEffect {
+  faction: string;
+  systemAddress?: number | null;
+  systemName?: string | null;
+  influence?: string | null;
+  influenceTrend?: string | null;
+  reputation?: string | null;
+  reputationTrend?: string | null;
+}
+
+export interface MissionRecord {
+  /** Decimal text: the colonisation placeholder id exceeds JavaScript's safe integer range. */
+  missionId: string;
+  name?: string | null;
+  localisedName?: string | null;
+  faction?: string | null;
+  targetFaction?: string | null;
+  influence?: string | null;
+  reputation?: string | null;
+  destinationSystem?: string | null;
+  destinationStation?: string | null;
+  commodity?: string | null;
+  commodityCount?: number | null;
+  reward?: number | null;
+  expiry?: string | null;
+  wing: boolean;
+  status: MissionStatus | string;
+  acceptedAt?: string | null;
+  closedAt?: string | null;
+  originSystem?: string | null;
+  originSystemAddress?: number | null;
+  cargoUpdateType?: string | null;
+  cargoCollected?: number | null;
+  cargoDelivered?: number | null;
+  cargoTotal?: number | null;
+  cargoProgress?: number | null;
+  cargoUpdatedAt?: string | null;
+  effects: MissionEffect[];
+}
+
+export interface LedgerSystemOption {
+  systemAddress: number;
+  name?: string | null;
+}
+
+export interface MissionLedger {
+  window: MissionLedgerWindow | string;
+  since?: string | null;
+  influenceTallies: InfluenceTally[];
+  reputationTallies: ReputationTally[];
+  activeMissions: MissionRecord[];
+  recentCompletions: MissionRecord[];
+  missions: MissionRecord[];
+  factions: string[];
+  systems: LedgerSystemOption[];
+  totalMissions: number;
+  completedMissions: number;
+  completionsInWindow: number;
+  backfillDone: boolean;
+}
+
+
+// ---------------------------------------------------------------------------
+// Plan 45: Colonization Timeline
+// ---------------------------------------------------------------------------
+
+export type ColonizationMilestoneKind =
+  | "claim"
+  | "beacon"
+  | "depot_first_seen"
+  | "depot_complete"
+  | "depot_failed";
+
+export interface ColonizationMilestone {
+  kind: ColonizationMilestoneKind | string;
+  timestamp: string;
+  marketId?: number | null;
+  stationName?: string | null;
+  systemName?: string | null;
+  systemAddress?: number | null;
+}
+
+export interface DepotTimeline {
+  marketId: number;
+  stationName?: string | null;
+  buildType?: string | null;
+  progress: number;
+  complete: boolean;
+  failed: boolean;
+  firstSeenAt?: string | null;
+  completedAt?: string | null;
+  failedAt?: string | null;
+  contributedTons: number;
+  contributionCount: number;
+}
+
+export interface DailyContribution {
+  day: string;
+  commoditySymbol: string;
+  commodityName: string;
+  amount: number;
+  contributionCount: number;
+}
+
+export interface CommodityContributionTotal {
+  commoditySymbol: string;
+  commodityName: string;
+  amount: number;
+  contributionCount: number;
+}
+
+export interface ColonyTimeline {
+  systemAddress?: number | null;
+  systemName?: string | null;
+  claimAt?: string | null;
+  /** False when the colony has depot activity but no claim event in the journals. */
+  claimKnown: boolean;
+  beaconAt?: string | null;
+  firstDepotAt?: string | null;
+  completedAt?: string | null;
+  milestones: ColonizationMilestone[];
+  depots: DepotTimeline[];
+  dailyContributions: DailyContribution[];
+  commodityTotals: CommodityContributionTotal[];
+  contributedTons: number;
+}
+
+export interface SquadronBankSnapshot {
+  recordedAt: string;
+  commoditiesDeposited?: number | null;
+  creditsDeposited?: number | null;
+  colonisationContributionHigh?: number | null;
+}
+
+/** Plan 39 hook: claimed system with its claim date. */
+export interface ClaimedSystem {
+  systemAddress?: number | null;
+  systemName?: string | null;
+  claimedAt: string;
+}
+
+export interface ColonizationTimeline {
+  colonies: ColonyTimeline[];
+  bankSnapshots: SquadronBankSnapshot[];
+  claimedSystems: ClaimedSystem[];
+  backfillDone: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Plan 46: Commander Career Dashboard
+// ---------------------------------------------------------------------------
+
+export interface CareerField {
+  key: string;
+  label: string;
+  value?: number | null;
+  text?: string | null;
+  /** "cr" | "ly" | "s" | "" */
+  unit: string;
+  delta?: number | null;
+}
+
+export interface CareerCategory {
+  key: string;
+  label: string;
+  /** "primary" headline categories, "minor" collapsed group (D4). */
+  group: string;
+  fields: CareerField[];
+}
+
+export interface CareerRank {
+  key: string;
+  label: string;
+  rank?: number | null;
+  rankName: string;
+  progress?: number | null;
+  rankDelta?: number | null;
+  progressDelta?: number | null;
+}
+
+export interface CareerReputation {
+  key: string;
+  value?: number | null;
+  delta?: number | null;
+}
+
+export interface CareerSquadron {
+  squadronName?: string | null;
+  squadronId?: number | null;
+  currentRank?: number | null;
+  currentRankName?: string | null;
+  recordedAt?: string | null;
+}
+
+export interface CareerHeadline {
+  systemsVisited?: number | null;
+  systemsVisitedDelta?: number | null;
+  distanceTravelledLy?: number | null;
+  distanceTravelledLyDelta?: number | null;
+  exobiologySpecies?: number | null;
+  exobiologySpeciesDelta?: number | null;
+}
+
+export interface CareerBankSnapshot {
+  recordedAt: string;
+  creditsDeposited?: number | null;
+  commoditiesDeposited?: number | null;
+}
+
+export interface CareerSummary {
+  hasData: boolean;
+  /** "previous_session" (D2) or "since". */
+  baseline: string;
+  baselineAt?: string | null;
+  latestStatisticsAt?: string | null;
+  firstStatisticsAt?: string | null;
+  sessionCount: number;
+  snapshotCounts: Record<string, number>;
+  headline: CareerHeadline;
+  categories: CareerCategory[];
+  ranks: CareerRank[];
+  reputation: CareerReputation[];
+  squadron?: CareerSquadron | null;
+  squadronBankLatest?: CareerBankSnapshot | null;
+  backfillDone: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Plan 47: Engineering Bench
+// ---------------------------------------------------------------------------
+
+export interface EngineerProgressRow {
+  engineerId: number;
+  engineer: string;
+  /** "Known" | "Invited" | "Unlocked" */
+  progress?: string | null;
+  rank?: number | null;
+  rankProgress?: number | null;
+  updatedAt: string;
+}
+
+export interface EngineeringMaterialLine {
+  name: string;
+  nameLocalised?: string | null;
+  count?: number | null;
+}
+
+/** Modifier values may be numbers or strings; render them as given. */
+export interface EngineeringModifier {
+  label: string;
+  labelLocalised?: string | null;
+  value?: number | string | boolean | null;
+  originalValue?: number | string | boolean | null;
+  lessIsGood?: boolean | null;
+  valueStr?: string | null;
+}
+
+export interface EngineeringCraftRow {
+  id: number;
+  timestamp: string;
+  engineer?: string | null;
+  blueprintName: string;
+  level?: number | null;
+  quality?: number | null;
+  module: string;
+  slot: string;
+  ingredients: EngineeringMaterialLine[];
+  modifiers: EngineeringModifier[];
+  experimentalEffect?: string | null;
+}
+
+export interface SynthesisRow {
+  id: number;
+  timestamp: string;
+  name: string;
+  materials: EngineeringMaterialLine[];
+}
+
+export interface EngineeringHistory {
+  crafts: EngineeringCraftRow[];
+  synthesis: SynthesisRow[];
+  backfillDone: boolean;
+}
+
+export interface EngineeredModuleRow {
+  key: string;
+  /** "fitted" | "stored" */
+  source: string;
+  item: string;
+  itemLocalised?: string | null;
+  slot?: string | null;
+  blueprintName?: string | null;
+  engineer?: string | null;
+  level?: number | null;
+  quality?: number | null;
+  experimentalEffect?: string | null;
+  modifiers: EngineeringModifier[];
+  shipId?: number | null;
+  shipName?: string | null;
+  shipType?: string | null;
+  shipState?: string | null;
+  locationSystem?: string | null;
+  locationStation?: string | null;
+  inTransit: boolean;
+  locationLabel: string;
+}
+
+export interface EngineeredModules {
+  modules: EngineeredModuleRow[];
+  fittedCount: number;
+  storedCount: number;
+}
+
+// ---------------------------------------------------------------------------
+// Plan 48: Station Outfitting & Shipyard Catalogue
+// ---------------------------------------------------------------------------
+
+export interface StationModuleHit {
+  marketId: number;
+  stationName?: string | null;
+  starSystem?: string | null;
+  symbol: string;
+  label: string;
+  buyPrice: number;
+  snapshotAt?: string | null;
+  ageDays?: number | null;
+  stale: boolean;
+}
+
+export interface StationShipHit {
+  marketId: number;
+  stationName?: string | null;
+  starSystem?: string | null;
+  symbol: string;
+  label: string;
+  shipPrice: number;
+  snapshotAt?: string | null;
+  ageDays?: number | null;
+  stale: boolean;
+}
+
+export interface StationModuleSearch {
+  stationsCached: number;
+  totalMatches: number;
+  truncated: boolean;
+  results: StationModuleHit[];
+}
+
+export interface StationShipSearch {
+  stationsCached: number;
+  totalMatches: number;
+  truncated: boolean;
+  results: StationShipHit[];
+}
+
+export interface StationCatalogFilter {
+  query?: string;
+  station?: string;
+  system?: string;
+}
+
+// Plan 59: Squadron/Fleet Carrier jump schedule & countdown.
+export type CarrierJumpStatus =
+  | "scheduled"
+  | "completed"
+  | "superseded"
+  | "cancelled";
+
+export interface CarrierJumpScheduleEntry {
+  carrierId: number;
+  carrierType: string | null;
+  destinationSystem: string | null;
+  destinationSystemAddress: number | null;
+  destinationBody: string | null;
+  destinationBodyId: number | null;
+  requestedAt: string;
+  departureTime: string;
+  status: CarrierJumpStatus;
+  completedAt: string | null;
+}
+
+// Plan 60: On-Foot Kit & Hired Crew Wages Ledger on Profile.
+export type NpcCrewStatus = "active" | "fired" | "unknown";
+
+export interface NpcCrewMember {
+  crewId: number;
+  name: string;
+  role: string | null;
+  status: NpcCrewStatus;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  firedAt: string | null;
+  wagesPaidTotal: number;
+  wagePaymentCount: number;
+  wageEventCount: number;
+  lastWageAt: string | null;
+}
+
+export interface SuitLoadoutModule {
+  slotName: string;
+  suitModuleId: number | null;
+  moduleName: string;
+  moduleNameLocalised: string | null;
+  displayName: string;
+  class: number | null;
+  weaponMods: string[];
+}
+
+export interface SuitLoadoutEntry {
+  loadoutId: number;
+  loadoutName: string;
+  suitId: number;
+  suitName: string;
+  suitNameLocalised: string | null;
+  suitDisplayName: string;
+  suitMods: string[];
+  modules: SuitLoadoutModule[];
+  lastEvent: string;
+  updatedAt: string;
+  isCurrent: boolean;
+}
+
+export interface BackpackItem {
+  name: string;
+  nameLocalised: string | null;
+  displayName: string;
+  ownerId: number | null;
+  count: number;
+}
+
+export interface BackpackSnapshot {
+  timestamp: string;
+  items: BackpackItem[];
+  components: BackpackItem[];
+  consumables: BackpackItem[];
+  data: BackpackItem[];
+}
+
+export interface OnFootCrewLedger {
+  crew: NpcCrewMember[];
+  totalWagesPaid: number;
+  suitLoadouts: SuitLoadoutEntry[];
+  currentSuitLoadoutId: number | null;
+  backpack: BackpackSnapshot | null;
+  backfillDone: boolean;
+}
+
+export interface CostCategoryTotal {
+  category: string;
+  total: number;
+  count: number;
+}
+
+export interface CostEventRow {
+  id: number;
+  timestamp: string;
+  category: string;
+  amount: number;
+  faction: string | null;
+  detail: string | null;
+}
+
+export interface CostOfMistakesSnapshot {
+  mistakesTotal: number;
+  finesPaidTotal: number;
+  finesPaidCount: number;
+  bountiesPaidTotal: number;
+  bountiesPaidCount: number;
+  rebuyTotal: number;
+  rebuyCount: number;
+  finesAssessedTotal: number;
+  finesAssessedCount: number;
+  serviceTotal: number;
+  refuelTotal: number;
+  refuelCount: number;
+  repairTotal: number;
+  repairCount: number;
+  ammoTotal: number;
+  ammoCount: number;
+  dronesTotal: number;
+  dronesCount: number;
+  srvRestockTotal: number;
+  srvRestockCount: number;
+  categories: CostCategoryTotal[];
+  recentEvents: CostEventRow[];
+  backfillDone: boolean;
 }

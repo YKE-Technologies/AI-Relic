@@ -26,14 +26,14 @@ function SlotCell({
   inUse: number;
 }) {
   if (total == null) {
-    return <span className="text-[#5A6275]" title="Not recorded in survey">?</span>;
+    return <span className="text-ink-tertiary" title="Not recorded in survey">?</span>;
   }
   return (
     <span className="inline-flex items-center gap-1.5">
-      <span className={total === 0 ? "text-[#5A6275]" : "text-[#EDF2FA]"}>{total}</span>
+      <span className={total === 0 ? "text-ink-tertiary" : "text-ink"}>{total}</span>
       {inUse > 0 && (
         <span
-          className="px-1 text-[9px] bg-[#D99B38]/15 border border-[#D99B38]/40 text-[#F5C97B]"
+          className="px-1 text-micro bg-status-active/15 border border-status-active/40 text-status-active"
           title={`${inUse} filled / in use · ${Math.max(0, total - inUse)} open`}
         >
           {inUse} USED
@@ -60,36 +60,36 @@ export function TrailblazerSlotsPanel({
   const totalUsed = totals.orbitalInUse + totals.planetaryInUse;
 
   return (
-    <section className="bg-[#101218] border border-[#242936] p-3.5 space-y-2.5 font-mono-tabular">
+    <section className="bg-surface-panel border border-hairline p-3.5 space-y-2.5 font-mono-tabular">
       <button
         type="button"
         onClick={() => collapse.toggle("panel")}
-        className="w-full flex items-center justify-between gap-2 text-left text-[11px] uppercase tracking-[0.14em] text-[#EDF2FA] cursor-pointer"
+        className="w-full flex items-center justify-between gap-2 text-left text-caption uppercase tracking-[0.14em] text-ink cursor-pointer"
       >
         <span className="inline-flex items-center gap-1.5">
           {collapsed ? (
-            <ChevronRight className="w-3.5 h-3.5 text-[#8B93A7]" />
+            <ChevronRight className="w-3.5 h-3.5 text-ink-secondary" />
           ) : (
-            <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7]" />
+            <ChevronDown className="w-3.5 h-3.5 text-ink-secondary" />
           )}
-          <Layers className="w-3.5 h-3.5 text-[#4FB39A]" />
+          <Layers className="w-3.5 h-3.5 text-status-complete" />
           <span>Trailblazer Building Slots ({totals.bodies} Bodies)</span>
         </span>
-        <span className="text-[10px] text-[#8B93A7] normal-case tracking-normal">
-          <span className="text-[#6CC6FF]">{totals.orbital} orbital</span>
+        <span className="text-micro text-ink-secondary normal-case tracking-normal">
+          <span className="text-accent-hi">{totals.orbital} orbital</span>
           {" · "}
-          <span className="text-[#4FB39A]">{totals.planetary} planetary</span>
+          <span className="text-status-complete">{totals.planetary} planetary</span>
           {" · "}
-          <span className="text-[#F5C97B]">{totalUsed} filled / in use</span>
+          <span className="text-status-active">{totalUsed} filled / in use</span>
           {" · "}
           {totalSlots - totalUsed} open
         </span>
       </button>
 
       {!collapsed && (
-        <div className="border-t border-[#242936] pt-2 overflow-x-auto">
-          <table className="w-full text-left border-collapse text-[11px]">
-            <thead className="text-[9px] uppercase text-[#8B93A7] border-b border-[#242936]">
+        <div className="border-t border-hairline pt-2 overflow-x-auto">
+          <table className="w-full text-left border-collapse text-caption">
+            <thead className="text-micro uppercase text-ink-secondary border-b border-hairline">
               <tr>
                 <th className="py-1 pr-3 w-28">Body</th>
                 <th className="py-1 px-2 w-32">Orbital Slots</th>
@@ -98,7 +98,7 @@ export function TrailblazerSlotsPanel({
                 <th className="py-1 pl-2">Survey Note</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#242936]/50">
+            <tbody className="divide-y divide-hairline/50">
               {GROUP_ORDER.map((g) => {
                 const rows = resolvedSurvey.filter((e) => e.group === g);
                 const gt = tallySlots(rows);
@@ -113,7 +113,7 @@ export function TrailblazerSlotsPanel({
                   />
                 );
               })}
-              <tr className="border-t border-[#32394B] text-[#EDF2FA] font-semibold">
+              <tr className="border-t border-line-strong text-ink font-semibold">
                 <td className="py-1.5 pr-3">System Total</td>
                 <td className="py-1.5 px-2">
                   <SlotCell total={totals.orbital} inUse={totals.orbitalInUse} />
@@ -124,7 +124,7 @@ export function TrailblazerSlotsPanel({
                 <td className="py-1.5 px-2 text-right">
                   {totals.orbital - totals.orbitalInUse} / {totals.planetary - totals.planetaryInUse}
                 </td>
-                <td className="py-1.5 pl-2 text-[10px] font-normal text-[#8B93A7]">
+                <td className="py-1.5 pl-2 text-micro font-normal text-ink-secondary">
                   {totalSlots} slots total
                   {totals.unrecorded > 0
                     ? ` · ${totals.unrecorded} bodies have an unrecorded count (?)`
@@ -133,7 +133,7 @@ export function TrailblazerSlotsPanel({
               </tr>
             </tbody>
           </table>
-          <div className="mt-1.5 text-[9px] text-[#5A6275]">
+          <div className="mt-1.5 text-micro text-ink-tertiary">
             Click any row to inspect that body or edit its orbital and planetary slot counts.
           </div>
         </div>
@@ -157,14 +157,14 @@ function GroupRows({
 }) {
   return (
     <>
-      <tr className="bg-[#090A0D]/80">
+      <tr className="bg-surface-canvas/80">
         <td
           colSpan={4}
-          className="py-1 pr-3 text-[9px] uppercase tracking-[0.16em] text-[#6CC6FF]"
+          className="py-1 pr-3 text-micro uppercase tracking-[0.16em] text-accent-hi"
         >
           {label} ({rows.length})
         </td>
-        <td className="py-1 pl-2 text-right text-[9px] text-[#8B93A7]">{summary}</td>
+        <td className="py-1 pl-2 text-right text-micro text-ink-secondary">{summary}</td>
       </tr>
       {rows.map((e) => {
         const openO = e.orbital == null ? "?" : Math.max(0, e.orbital - e.orbitalInUse);
@@ -175,10 +175,10 @@ function GroupRows({
             key={e.bodyId}
             onClick={() => onSelectBody(e.bodyId)}
             className={`cursor-pointer transition-colors ${
-              isSel ? "bg-[#3B9EFF]/12" : "hover:bg-[#161922]/70"
+              isSel ? "bg-accent/12" : "hover:bg-surface-elevated/70"
             }`}
           >
-            <td className="py-1.5 pr-3 text-[#EDF2FA] font-semibold whitespace-nowrap">
+            <td className="py-1.5 pr-3 text-ink font-semibold whitespace-nowrap">
               {e.label}
             </td>
             <td className="py-1.5 px-2">
@@ -187,10 +187,10 @@ function GroupRows({
             <td className="py-1.5 px-2">
               <SlotCell total={e.planetary} inUse={e.planetaryInUse} />
             </td>
-            <td className="py-1.5 px-2 text-right text-[#8B93A7]">
+            <td className="py-1.5 px-2 text-right text-ink-secondary">
               {openO} / {openP}
             </td>
-            <td className="py-1.5 pl-2 text-[10px] text-[#8B93A7]">{e.note}</td>
+            <td className="py-1.5 pl-2 text-micro text-ink-secondary">{e.note}</td>
           </tr>
         );
       })}

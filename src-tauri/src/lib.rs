@@ -1,8 +1,13 @@
 pub mod ai_core;
 pub mod auth;
+pub mod capture;
 pub mod commands;
+pub mod config_registry;
+pub mod control_bridge;
 pub mod crypto;
 pub mod db;
+pub mod diagnostics;
+pub mod display;
 pub mod journal;
 pub mod math;
 pub mod sourcing;
@@ -16,48 +21,35 @@ use tauri::{Emitter, Manager};
 
 pub struct AppState {
     pub db: Mutex<rusqlite::Connection>,
+    pub db_path: std::path::PathBuf,
     pub journal: Mutex<JournalRuntime>,
     pub ai_core: Mutex<AiCoreRuntime>,
     pub live_telemetry: Mutex<LiveTelemetryRuntime>,
+    pub control_bridge: control_bridge::ControlBridgeMutex,
     #[cfg(debug_assertions)]
     pub dev_mcp: ai_core::dev_mcp::DevMcpMutex,
 }
 
-fn boot_log_path() -> std::path::PathBuf {
-    if let Some(appdata) = std::env::var_os("APPDATA") {
-        return std::path::PathBuf::from(appdata)
-            .join("YTEC")
-            .join("AI-Relic")
-            .join("boot.log");
-    }
-    std::path::PathBuf::from("boot.log")
+/// Plan 52 F-09: shared pooled HTTP client to avoid 49 per-request TLS/DNS allocations.
+pub fn shared_http_client() -> &'static reqwest::Client {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .user_agent("YTEC-AI-Relic/0.1")
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .timeout(std::time::Duration::from_secs(30))
+            .pool_idle_timeout(std::time::Duration::from_secs(60))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new())
+    })
 }
 
 fn reset_boot_log() {
-    let p = boot_log_path();
-    if let Some(parent) = p.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let header = format!(
-        "=== AI-Relic Boot Log ({}) ===\n",
-        chrono::Utc::now().to_rfc3339()
-    );
-    let _ = std::fs::write(&p, header);
+    diagnostics::reset_boot_log();
 }
 
 pub fn log_boot_stage(t0: std::time::Instant, stage: &str) {
-    use std::io::Write;
-    let ms = t0.elapsed().as_millis();
-    let line = format!("[+{ms:>5} ms] {stage}\n");
-    #[cfg(debug_assertions)]
-    eprint!("[BOOT] {line}");
-    if let Ok(mut f) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(boot_log_path())
-    {
-        let _ = f.write_all(line.as_bytes());
-    }
+    diagnostics::record_boot_stage(t0, stage);
 }
 
 /// Spawns a non-blocking worker thread to SHA-256 verify and start the local `llama-server`
@@ -89,14 +81,36 @@ pub fn spawn_ai_core_autostart(app: tauri::AppHandle) {
         let status = match state.ai_core.lock() {
             Ok(mut ai) => {
                 match spawned {
-                    Ok((child, port, token)) => {
+                    Ok((child, port, token, effective_mode, decision_reason)) => {
+                        // Plan 35 M35.1 Zero-AI guard: hashing the 2.6 GB GGUF happens without the
+                        // lock, so the account may have turned Nadir off (or pressed Stop) meanwhile.
+                        // Never attach a sidecar that finished starting after that; kill it instead.
+                        if !ai.enabled || ai.manually_stopped {
+                            let mut discarded = child;
+                            let _ = discarded.kill();
+                            let _ = discarded.wait();
+                            ai.stop_sidecar();
+                            ai.starting = false;
+                            log_boot_stage(
+                                t_ai,
+                                "ai_core: autostart discarded (Zero-AI Mode active or sidecar stopped meanwhile)",
+                            );
+                            let status = ai.status();
+                            drop(ai);
+                            let _ = app.emit("ai-core://status", &status);
+                            return;
+                        }
                         ai.stop_sidecar();
-                        ai.child = Some(child);
+                        ai.set_sidecar_child(child);
                         ai.port = Some(port);
                         ai.bearer_token = Some(token);
                         ai.binary_verified = true;
                         ai.model_verified = true;
                         ai.running_compute_mode = Some(compute_mode);
+                        ai.effective_compute_mode = Some(effective_mode);
+                        ai.compute_decision_reason = Some(decision_reason);
+                        ai.idle_unloaded = false;
+                        ai.touch_activity();
                         ai.manually_stopped = false;
                         ai.last_error = None;
                         log_boot_stage(t_ai, &format!("ai_core: sidecar online on 127.0.0.1:{port}"));
@@ -115,14 +129,121 @@ pub fn spawn_ai_core_autostart(app: tauri::AppHandle) {
     });
 }
 
+/// Plan 34 M34.2 — Sleep-Time Compute daemon.
+/// Ticks every 60 s. Does nothing (no process polling, no DB access, no sidecar calls) while
+/// Nadir is disabled or sleep-time compute is off. Otherwise it runs a pass only when Plan 29's
+/// background-compute rule allows it (game closed or docked, no memory pressure), the sidecar is
+/// already running, and no commander request is active or recent. It never starts the sidecar.
+pub fn spawn_nadir_sleep_daemon(app: tauri::AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(60));
+        let state = app.state::<AppState>();
+        let (enabled, sidecar, in_flight) = match state.ai_core.lock() {
+            Ok(ai) => (
+                ai.enabled,
+                match (ai.child.is_some(), ai.port, ai.bearer_token.clone()) {
+                    (true, Some(port), Some(token)) => Some((port, token)),
+                    _ => None,
+                },
+                ai.in_flight_queries,
+            ),
+            Err(_) => continue,
+        };
+        if !enabled {
+            continue;
+        }
+        use crate::ai_core::moonshot as ms;
+        let prefs = ms::load_prefs();
+        if !prefs.sleep_enabled {
+            continue;
+        }
+        let elite = ai_core::resource_budget::elite_dangerous_running();
+        let dir = match state.db.lock() {
+            Ok(conn) => journal::resolve_journal_dir(&conn),
+            Err(_) => continue,
+        };
+        let flags = journal::status::read_status_json_file(&dir)
+            .and_then(|raw| raw.get("Flags").and_then(|f| f.as_u64()));
+        let mode = state
+            .live_telemetry
+            .lock()
+            .ok()
+            .and_then(|rt| rt.self_anchor.as_ref().map(|a| a.mode.clone()));
+        let activity = ai_core::resource_budget::classify_game_activity(elite, flags, mode.as_deref());
+        let background_allowed = ai_core::resource_budget::background_compute_allowed(
+            enabled,
+            activity,
+            ai_core::resource_budget::memory_pressure_detected(),
+        );
+        let gate = ms::SleepGateInput {
+            nadir_enabled: enabled,
+            sleep_enabled: prefs.sleep_enabled,
+            background_allowed,
+            sidecar_running: sidecar.is_some(),
+            commander_queries_in_flight: in_flight + if ms::sleep_generation_in_flight() { 1 } else { 0 },
+            seconds_since_commander_query: ms::seconds_since_commander_query(),
+            sleep_already_running: false,
+        };
+        let (port, token) = match sidecar {
+            Some((p, t)) => (Some(p), Some(t)),
+            None => (None, None),
+        };
+        tauri::async_runtime::block_on(ms::run_sleep_tick(gate, port, token));
+    });
+}
+
+/// Plan 29 M29.2 / M29.5 — idle-unload timer plus voice teardown on memory pressure.
+/// Sleeps 30 s between ticks and does no work while Nadir is disabled (Zero-AI Mode), so it never
+/// starts the sidecar, voice processes, or any sampling loop while AI is off.
+pub fn spawn_ai_core_idle_watchdog(app: tauri::AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(30));
+        let state = app.state::<AppState>();
+        let enabled = match state.ai_core.lock() {
+            Ok(ai) => ai.enabled,
+            Err(_) => continue,
+        };
+        if !enabled {
+            continue;
+        }
+        let pressure = ai_core::resource_budget::memory_pressure_detected();
+        let status = match state.ai_core.lock() {
+            Ok(mut ai) => {
+                if !ai.enabled {
+                    continue;
+                }
+                if pressure {
+                    ai_core::resource_budget::request_voice_teardown();
+                }
+                if ai.idle_unload_tick(std::time::Instant::now()) {
+                    log_boot_stage(
+                        std::time::Instant::now(),
+                        "ai_core: sidecar unloaded after idle period (Nadir stays enabled)",
+                    );
+                    Some(ai.status())
+                } else {
+                    None
+                }
+            }
+            Err(_) => None,
+        };
+        if let Some(status) = status {
+            let _ = app.emit("ai-core://status", &status);
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Plan 52 F-13: capture release panics into %APPDATA%/YTEC/AI-Relic/logs/crash.log.
+    diagnostics::install_panic_hook();
     tauri::Builder::default()
         .setup(|app| {
             let t0 = std::time::Instant::now();
             reset_boot_log();
             log_boot_stage(t0, "setup: start");
             let fallback_dir = app.path().app_data_dir().ok();
+            let db_path = db::resolve_db_path(fallback_dir.clone());
             let conn = db::open_and_initialize(fallback_dir)
                 .map_err(|e| format!("Failed to initialize SQLite database: {e}"))?;
             log_boot_stage(t0, "setup: sqlite opened & pruned");
@@ -137,29 +258,157 @@ pub fn run() {
 
             let mut ai_rt = AiCoreRuntime::default();
             ai_rt.apply_account_prefs(&active_user_id, &ai_prefs);
+            ai_rt.apply_budget_prefs(db::load_account_ai_budget_prefs(&conn, &active_user_id));
             let should_autostart = ai_rt.enabled;
 
             let (privacy_mode, pace_factor) = journal::status::load_telemetry_prefs(&conn);
             let live_rt = LiveTelemetryRuntime::new(privacy_mode, pace_factor);
 
+            let cb_prefs = db::load_account_control_bridge_prefs(&conn, &active_user_id);
+            let mut cb_rt = control_bridge::ControlBridgeRuntime::default();
+            cb_rt.account_user_id = active_user_id.clone();
+            cb_rt.port = cb_prefs.port;
+
             app.manage(AppState {
                 db: Mutex::new(conn),
+                db_path,
                 journal: Mutex::new(JournalRuntime::default()),
                 ai_core: Mutex::new(ai_rt),
                 live_telemetry: Mutex::new(live_rt),
+                control_bridge: Mutex::new(cb_rt),
                 #[cfg(debug_assertions)]
                 dev_mcp: Mutex::new(ai_core::dev_mcp::DevMcpRuntime::default()),
             });
+
+            // Plan 53 M53.1: sync Local Control Bridge to active account prefs & clean stale discovery file on background task
+            control_bridge::spawn_sync_control_bridge_to_active_account(app.handle().clone());
 
             if should_autostart {
                 spawn_ai_core_autostart(app.handle().clone());
                 log_boot_stage(t0, "setup: ai_core autostart spawned (non-blocking)");
             }
 
+            // Plan 29 M29.2: lightweight idle-unload timer (30 s tick, no VRAM/process polling).
+            spawn_ai_core_idle_watchdog(app.handle().clone());
+
+            // Plan 34 M34.2: sleep-time compute daemon (60 s tick; idle unless enabled).
+            spawn_nadir_sleep_daemon(app.handle().clone());
+
             // Start read-only local ED journal & F10 screenshot watchers on background threads
             journal::start_watcher(app.handle().clone());
             journal::screenshots::start_screenshot_watcher(app.handle().clone());
             log_boot_stage(t0, "setup: journal & screenshot watchers spawned (ready)");
+
+            // Monitor / multi-display tracking (Plan 30): emit `display://changed` only when the
+            // active display fingerprint actually changes across launch, move, scale, or resize.
+            if let Some(main_win) = app.get_webview_window("main") {
+                let tracker = std::sync::Arc::new(Mutex::new(display::DisplayTracker::default()));
+                if let Some(initial) = display::resolve_current_display(&main_win) {
+                    if let Ok(mut tr) = tracker.lock() {
+                        tr.seed(&initial, std::time::Instant::now());
+                    }
+                    let _ = app.handle().emit("display://changed", &initial);
+                }
+                let win_for_evt = main_win.clone();
+                let handle_for_evt = app.handle().clone();
+                let tracker_for_evt = tracker.clone();
+                main_win.on_window_event(move |evt| {
+                    if matches!(
+                        evt,
+                        tauri::WindowEvent::Moved(_)
+                            | tauri::WindowEvent::ScaleFactorChanged { .. }
+                            | tauri::WindowEvent::Resized(_)
+                    ) {
+                        if let Some(info) = display::resolve_current_display(&win_for_evt) {
+                            let decision = tracker_for_evt
+                                .lock()
+                                .map(|mut tr| tr.observe(&info, std::time::Instant::now()))
+                                .unwrap_or(display::DisplayDecision::None);
+                            match decision {
+                                display::DisplayDecision::Emit => {
+                                    let _ = handle_for_evt.emit("display://changed", &info);
+                                }
+                                display::DisplayDecision::Schedule { generation } => {
+                                    // Trailing-edge re-check (Plan 30 F2): a change inside the
+                                    // debounce window is re-read after the window instead of dropped.
+                                    let win = win_for_evt.clone();
+                                    let handle = handle_for_evt.clone();
+                                    let tracker = tracker_for_evt.clone();
+                                    std::thread::spawn(move || {
+                                        std::thread::sleep(display::DisplayTracker::recheck_delay());
+                                        let Some(current) = display::resolve_current_display(&win)
+                                        else {
+                                            return;
+                                        };
+                                        let emit = tracker
+                                            .lock()
+                                            .map(|mut tr| {
+                                                tr.take_recheck_emit(
+                                                    generation,
+                                                    &current,
+                                                    std::time::Instant::now(),
+                                                )
+                                            })
+                                            .unwrap_or(false);
+                                        if emit {
+                                            let _ = handle.emit("display://changed", &current);
+                                        }
+                                    });
+                                }
+                                display::DisplayDecision::None => {}
+                            }
+                        }
+                    }
+                });
+            }
+
+            // Suppress native Edge WebView2 browser popups (Allow 127.0.0.1 mic/clipboard prompts,
+            // default context menus, and bottom-left URL hover status bar); consent is handled by
+            // AI-Relic's own diegetic UI modals.
+            #[cfg(target_os = "windows")]
+            if let Some(main_win) = app.get_webview_window("main") {
+                let _ = main_win.with_webview(|webview| {
+                    use webview2_com::Microsoft::Web::WebView2::Win32::{
+                        ICoreWebView2, ICoreWebView2PermissionRequestedEventArgs,
+                        COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ,
+                        COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
+                        COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+                    };
+                    use webview2_com::PermissionRequestedEventHandler;
+
+                    unsafe {
+                        if let Ok(core) = webview.controller().CoreWebView2() {
+                            if let Ok(settings) = core.Settings() {
+                                let _ = settings.SetIsStatusBarEnabled(false);
+                                #[cfg(not(debug_assertions))]
+                                {
+                                    let _ = settings.SetAreDefaultContextMenusEnabled(false);
+                                    let _ = settings.SetAreDevToolsEnabled(false);
+                                }
+                            }
+                            let mut token = 0i64;
+                            let handler = PermissionRequestedEventHandler::create(Box::new(
+                                move |_sender: Option<ICoreWebView2>,
+                                      args: Option<ICoreWebView2PermissionRequestedEventArgs>| {
+                                    if let Some(args) = args {
+                                        let mut kind = Default::default();
+                                        if args.PermissionKind(&mut kind).is_ok()
+                                            && (kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE
+                                                || kind
+                                                    == COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ)
+                                        {
+                                            let _ = args
+                                                .SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW);
+                                        }
+                                    }
+                                    Ok(())
+                                },
+                            ));
+                            let _ = core.add_PermissionRequested(&handler, &mut token);
+                        }
+                    }
+                });
+            }
 
             // Clean Ctrl+C terminal shutdown handler (works in both dev and release CLI launches)
             let ctrlc_handle = app.handle().clone();
@@ -168,6 +417,9 @@ pub fn run() {
                     if let Some(state) = ctrlc_handle.try_state::<AppState>() {
                         if let Ok(mut ai) = state.ai_core.lock() {
                             ai.stop_sidecar();
+                        }
+                        if let Ok(mut cb) = state.control_bridge.lock() {
+                            cb.stop();
                         }
                     }
                     ctrlc_handle.exit(0);
@@ -196,6 +448,7 @@ pub fn run() {
             commands::claim_hauling_task,
             commands::release_hauling_task,
             commands::query_commodity_sources,
+            commands::query_multi_commodity_sources,
             commands::get_auth_status,
             commands::set_frontier_client_id,
             commands::link_frontier_capi,
@@ -214,12 +467,39 @@ pub fn run() {
             commands::start_ai_core_verified,
             commands::stop_ai_core,
             commands::execute_relic_tool_check,
+            commands::search_lore_vault,
             commands::download_ai_core_asset,
             commands::query_ai_core,
+            commands::query_ai_core_with_tool_result,
+            commands::cancel_ai_core_query,
+            commands::set_ai_resource_budget,
+            commands::get_ai_background_compute_allowed,
+            commands::get_layer2_voice_gate,
             commands::rate_relic_turn,
             commands::get_relic_transcripts_path,
+            // Plan 33 — episodic memory, compute tier, staged-model approval/rollback.
+            commands::list_nadir_memory,
+            commands::update_nadir_memory_episode,
+            commands::delete_nadir_memory_episode,
+            commands::clear_nadir_memory,
+            commands::get_nadir_compute_tier,
+            commands::set_nadir_compute_tier,
+            commands::get_nadir_staged_model,
+            commands::approve_nadir_staged_model,
+            commands::activate_nadir_staged_model,
+            commands::rollback_nadir_model,
+            // Plan 34 — sleep-time briefs, associative graph memory, micro-LoRA gate, cockpit speed.
+            commands::get_nadir_moonshot_status,
+            commands::set_nadir_moonshot_prefs,
+            commands::clear_nadir_sleep_briefs,
+            commands::rebuild_nadir_memory_graph,
+            commands::preview_nadir_associative_recall,
+            commands::preview_nadir_router,
+            commands::approve_nadir_adapter,
+            commands::rollback_nadir_adapters,
             commands::get_e2ee_identity,
             commands::rotate_e2ee_identity,
+            commands::rotate_squadron_channel_key,
             commands::list_comms_messages,
             commands::send_channel_message,
             commands::send_encrypted_dm,
@@ -233,6 +513,7 @@ pub fn run() {
             commands::read_ed_screenshot_data_url,
             commands::get_ed_graphics_fov,
             commands::list_planet_captures,
+            commands::list_gallery_photo_pins,
             commands::delete_planet_capture,
             commands::delete_ed_screenshot_file,
             commands::capture_ui_review_snapshot,
@@ -260,15 +541,92 @@ pub fn run() {
             commands::list_field_logs,
             commands::list_ytec_territory,
             commands::sync_ytec_territory,
+            commands::get_squadron_overview,
+            commands::update_squadron_profile,
+            commands::upsert_squadron_faction,
+            commands::delete_squadron_faction,
+            commands::probe_dynamic_system,
+            commands::list_managed_systems,
+            commands::set_active_system,
+            commands::refresh_active_system_astrometry,
+            commands::import_all_controlled_systems,
+            commands::hydrate_region_systems,
+            commands::update_colony_region,
+            commands::adopt_managed_system,
+            commands::remove_managed_system,
+            commands::get_current_display,
+            commands::list_displays,
+            commands::set_ui_zoom,
+            commands::adapt_window_to_display,
             commands::get_realtime_auth_ticket,
             commands::get_dev_mcp_status,
             commands::set_dev_mcp_enabled,
+            commands::get_control_bridge_status,
+            commands::set_control_bridge_enabled,
+            commands::regenerate_control_bridge_token,
+            commands::control_bridge_reply,
             commands::list_dev_forum_messages,
             commands::post_dev_forum_message,
             commands::clear_dev_forum_messages,
             commands::append_dev_note,
             commands::read_dev_notes,
             commands::clear_dev_notes,
+            commands::list_asset_planned_names,
+            commands::upsert_asset_planned_name,
+            commands::delete_asset_planned_name,
+            commands::get_arx_rename_settings,
+            commands::set_arx_rename_rate,
+            commands::mark_arx_rename_legacy_migrated,
+            commands::get_arx_rename_calc_state,
+            commands::save_arx_rename_calc_state,
+            commands::list_colony_rename_assets,
+            // Plan 41 — global NPC ship encounter registry.
+            commands::list_npc_encounters,
+            commands::get_npc_dossier,
+            commands::list_recent_npc_encounters,
+            commands::get_npc_registry_prefs,
+            commands::set_npc_registry_prefs,
+            commands::sync_npc_encounters,
+            commands::backfill_npc_encounters,
+            // Plan 43 — ship hangar & stored modules registry.
+            commands::get_hangar_summary,
+            commands::get_hangar_ships,
+            commands::get_stored_modules,
+            commands::backfill_hangar,
+            // Plan 44 — BGS mission influence ledger.
+            commands::get_mission_ledger,
+            commands::backfill_bgs_missions,
+            // Plan 45 — colonization timeline.
+            commands::get_colonization_timeline,
+            commands::backfill_colonization_timeline,
+            // Plan 46 — commander career dashboard.
+            commands::get_career_summary,
+            commands::backfill_career,
+            // Plan 47 — engineering bench.
+            commands::get_engineer_progress,
+            commands::get_engineering_history,
+            commands::get_engineered_modules,
+            commands::backfill_engineering,
+            // Plan 48 — station outfitting & shipyard catalogue.
+            commands::search_station_modules,
+            commands::search_station_ships,
+            commands::refresh_station_catalog,
+            // Plan 49 - live cockpit & incident log.
+            commands::get_cockpit_incidents,
+            commands::backfill_cockpit_incidents,
+            // Plan 52: Unified Local-Only Diagnostics
+            commands::get_diagnostics_summary,
+            commands::log_frontend_diagnostic,
+            commands::open_logs_folder,
+            // Plan 59: Squadron/Fleet Carrier jump schedule.
+            commands::get_carrier_jump_schedule,
+            // Plan 60: On-Foot Kit & Hired Crew Wages Ledger.
+            commands::get_on_foot_crew_ledger,
+            // Plan 61: Crime, Fines & Cost of Mistakes Ledger.
+            commands::get_cost_of_mistakes,
+            // Plan 63: Unified Config & Settings Registry bridge.
+            commands::get_config_values,
+            commands::set_config_value,
         ])
         .build(tauri::generate_context!())
         .expect("error while building AI-Relic Tauri application")
@@ -281,9 +639,8 @@ pub fn run() {
                     if let Ok(mut ai) = state.ai_core.lock() {
                         ai.stop_sidecar();
                     }
-                    #[cfg(debug_assertions)]
-                    if let Ok(mut mcp) = state.dev_mcp.lock() {
-                        mcp.stop();
+                    if let Ok(mut cb) = state.control_bridge.lock() {
+                        cb.stop();
                     }
                 }
             }

@@ -12,9 +12,12 @@ import {
   Search,
   Send,
   Trophy,
+  Radar,
 } from "lucide-react";
 import { searchLoreCrossRef } from "../../lib/ipc";
 import { shareOpsCardToComms } from "../../lib/comms/shareCard";
+import { useBridgeSubTab } from "../../lib/bridge/useBridgeSubTab";
+import { usePersistedSubTab } from "../../lib/shell/subTabMemory";
 import type { CrossRefHit, CrossRefSearchResult } from "../../lib/types";
 
 const TimelineView = lazy(() =>
@@ -32,6 +35,9 @@ const TouristBeaconsPage = lazy(() =>
 const CodexPage = lazy(() =>
   import("./CodexPage").then((m) => ({ default: m.CodexPage }))
 );
+const NpcEncountersTab = lazy(() =>
+  import("./NpcEncountersTab").then((m) => ({ default: m.NpcEncountersTab }))
+);
 
 type ArchiveSubTab =
   | "timeline"
@@ -39,7 +45,17 @@ type ArchiveSubTab =
   | "field_logs"
   | "galnet"
   | "beacons"
-  | "codex";
+  | "codex"
+  | "npc_encounters";
+const ARCHIVE_TABS: readonly ArchiveSubTab[] = [
+  "timeline",
+  "crossref",
+  "field_logs",
+  "galnet",
+  "beacons",
+  "codex",
+  "npc_encounters",
+];
 type SourceFilter =
   | "all"
   | "codex"
@@ -72,44 +88,49 @@ function sourceBadge(src: CrossRefHit["source"]): {
     case "codex":
       return {
         label: "CODEX",
-        color: "text-[#6CC6FF]",
-        border: "border-[#3B9EFF]/50 bg-[#3B9EFF]/12",
+        color: "text-accent-hi",
+        border: "border-accent/50 bg-accent/12",
       };
     case "galnet":
       return {
         label: "GALNET",
-        color: "text-[#F0B44C]",
-        border: "border-[#D99B38]/50 bg-[#D99B38]/12",
+        color: "text-status-active",
+        border: "border-status-active/50 bg-status-active/12",
       };
     case "beacon":
       return {
         label: "BEACON",
-        color: "text-[#4FB39A]",
-        border: "border-[#4FB39A]/50 bg-[#4FB39A]/12",
+        color: "text-status-complete",
+        border: "border-status-complete/50 bg-status-complete/12",
       };
     case "field_log":
       return {
         label: "FIELD LOG",
-        color: "text-[#38D9F5]",
-        border: "border-[#38D9F5]/50 bg-[#38D9F5]/12",
+        color: "text-accent-hi",
+        border: "border-accent-hi/50 bg-accent-hi/12",
       };
     case "cg":
       return {
         label: "COMM GOAL",
-        color: "text-[#F04E5E]",
-        border: "border-[#D93848]/50 bg-[#D93848]/12",
+        color: "text-status-warning",
+        border: "border-status-critical/50 bg-status-critical/12",
       };
     case "registry":
       return {
         label: "REGISTRY",
-        color: "text-[#C084FC]",
-        border: "border-[#C084FC]/50 bg-[#C084FC]/12",
+        color: "text-accent-hi",
+        border: "border-accent-hi/50 bg-accent-hi/12",
       };
   }
 }
 
 export function LoreArchivePage() {
-  const [subTab, setSubTab] = useState<ArchiveSubTab>("crossref");
+  const [subTab, setSubTab] = usePersistedSubTab<ArchiveSubTab>(
+    "archive",
+    "crossref",
+    ARCHIVE_TABS
+  );
+  useBridgeSubTab("archive", ARCHIVE_TABS, subTab, setSubTab);
   const [query, setQuery] = useState("Colonia");
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
   const [result, setResult] = useState<CrossRefSearchResult | null>(null);
@@ -188,10 +209,10 @@ export function LoreArchivePage() {
     (result?.registryCount ?? 0);
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#07080B]">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-surface-canvas">
       {/* Unified Lore Archive Sub-Tab Strip (keeps NavRail clean) */}
-      <div className="px-5 py-2 border-b border-[#242936] bg-[#0D1017] flex flex-wrap items-center justify-between gap-2 shrink-0 font-mono-tabular text-[11px]">
-        <div className="inline-flex border border-[#242936]">
+      <div className="px-5 py-2 border-b border-hairline bg-surface-inset flex flex-wrap items-center justify-between gap-2 shrink-0 font-mono-tabular text-caption">
+        <div className="inline-flex border border-hairline">
           {(
             [
               ["timeline", "Timeline (2026–3312)", Clock],
@@ -200,6 +221,7 @@ export function LoreArchivePage() {
               ["galnet", "GalNet", Newspaper],
               ["beacons", "Tourist Beacons", Radio],
               ["codex", "Codex", BookOpen],
+              ["npc_encounters", "NPC Encounters", Radar],
             ] as const
           ).map(([id, label, Icon], idx) => (
             <button
@@ -207,11 +229,11 @@ export function LoreArchivePage() {
               type="button"
               onClick={() => setSubTab(id)}
               className={`px-3 py-1.5 inline-flex items-center gap-1.5 cursor-pointer ${
-                idx > 0 ? "border-l border-[#242936]" : ""
+                idx > 0 ? "border-l border-hairline" : ""
               } ${
                 subTab === id
-                  ? "bg-[#3B9EFF]/20 text-[#EDF2FA]"
-                  : "bg-[#090A0D] text-[#8B93A7] hover:text-[#E6E8EE]"
+                  ? "bg-accent/20 text-ink"
+                  : "bg-surface-canvas text-ink-secondary hover:text-ink"
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -219,7 +241,7 @@ export function LoreArchivePage() {
             </button>
           ))}
         </div>
-        <span className="text-[10px] uppercase tracking-[0.14em] text-[#5A6275]">
+        <span className="text-micro uppercase tracking-[0.14em] text-ink-tertiary">
           Galactic Archive Hub · Codex · GalNet · Beacons · Registry
         </span>
       </div>
@@ -227,7 +249,7 @@ export function LoreArchivePage() {
       {subTab !== "crossref" ? (
         <Suspense
           fallback={
-            <div className="flex-1 flex items-center justify-center text-xs font-mono-tabular text-[#8B93A7]">
+            <div className="flex-1 flex items-center justify-center text-xs font-mono-tabular text-ink-secondary">
               LOADING ARCHIVE MODULE...
             </div>
           }
@@ -237,39 +259,40 @@ export function LoreArchivePage() {
           {subTab === "galnet" && <GalnetPage />}
           {subTab === "beacons" && <TouristBeaconsPage />}
           {subTab === "codex" && <CodexPage />}
+          {subTab === "npc_encounters" && <NpcEncountersTab />}
         </Suspense>
       ) : (
       <>
       {/* Header + Cross-Modal Search + Source Toggles */}
-      <header className="border-b border-[#262D3D] bg-[#11141C]/95 px-5 py-3 shrink-0 space-y-2.5">
+      <header className="border-b border-hairline bg-surface-panel/95 px-5 py-3 shrink-0 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-base font-display font-semibold text-[#EEF1F7] flex items-center gap-2.5">
-              <Layers className="w-4 h-4 text-[#6CC6FF] shrink-0" />
+            <h1 className="text-base font-display font-semibold text-ink flex items-center gap-2.5">
+              <Layers className="w-4 h-4 text-accent-hi shrink-0" />
               <span>Combined Lore Archive</span>
-              <span className="text-[10px] font-mono-tabular uppercase tracking-[0.14em] text-[#656E85]">
+              <span className="text-micro font-mono-tabular uppercase tracking-[0.14em] text-ink-tertiary">
                 · {loading ? "Searching..." : `${totalMatches} cross-modal matches`}
               </span>
             </h1>
-            <p className="text-xs text-[#9AA3B5] mt-0.5">
+            <p className="text-xs text-ink-secondary mt-0.5">
               Cross-reference Codex Knowledge Base, GalNet (3301–3312), Tourist Beacons, and Galactic Registry simultaneously.
             </p>
           </div>
 
           <div className="relative font-mono-tabular">
-            <Search className="w-3.5 h-3.5 text-[#656E85] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-ink-tertiary absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Cross-reference any person, system, faction, or event..."
-              className="w-72 sm:w-96 pl-8 pr-3 py-1.5 bg-[#090A0D] border border-[#3B9EFF]/60 text-xs text-[#EEF1F7] placeholder:text-[#5A6275] focus:outline-none focus:border-[#6CC6FF]"
+              className="w-72 sm:w-96 pl-8 pr-3 py-1.5 bg-surface-canvas border border-accent/60 text-xs text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-accent-hi"
             />
           </div>
         </div>
 
         {/* Source Filter Pills + Quick Lore Probes */}
-        <div className="flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-[10px]">
+        <div className="flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-micro">
           <div className="flex flex-wrap items-center gap-1.5 uppercase">
             {(
               [
@@ -290,20 +313,20 @@ export function LoreArchivePage() {
                   onClick={() => setSourceFilter(key)}
                   className={`px-2.5 py-1 border inline-flex items-center gap-1.5 cursor-pointer ${
                     isActive
-                      ? "border-[#3B9EFF] bg-[#3B9EFF]/18 text-[#EDF2FA]"
-                      : "border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#EDF2FA]"
+                      ? "border-accent bg-accent/18 text-ink"
+                      : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
                   }`}
                 >
                   <Icon className="w-3 h-3" />
                   <span>{label}</span>
-                  <span className="text-[#5A6275]">{cnt}</span>
+                  <span className="text-ink-tertiary">{cnt}</span>
                 </button>
               );
             })}
           </div>
 
           <div className="flex flex-wrap items-center gap-1">
-            <span className="text-[#5A6275] uppercase mr-1">Probes:</span>
+            <span className="text-ink-tertiary uppercase mr-1">Probes:</span>
             {QUICK_TOPICS.map((t) => (
               <button
                 key={t}
@@ -311,8 +334,8 @@ export function LoreArchivePage() {
                 onClick={() => setQuery(t)}
                 className={`px-2 py-0.5 border cursor-pointer ${
                   query.toLowerCase() === t.toLowerCase()
-                    ? "border-[#4FB39A] bg-[#4FB39A]/15 text-[#4FB39A]"
-                    : "border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#EDF2FA]"
+                    ? "border-status-complete bg-status-complete/15 text-status-complete"
+                    : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
                 }`}
               >
                 {t}
@@ -325,9 +348,9 @@ export function LoreArchivePage() {
       {/* 3-Column Cross-Modal Explorer */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
         {/* Left Unified Results */}
-        <aside className="w-72 sm:w-80 xl:w-96 border-r border-[#242936] bg-[#0B0D12]/90 overflow-y-auto shrink-0 divide-y divide-[#1A202D]">
+        <aside className="w-72 sm:w-80 xl:w-96 border-r border-hairline bg-surface-inset/90 overflow-y-auto shrink-0 divide-y divide-hairline">
           {visibleHits.length === 0 ? (
-            <div className="p-5 text-xs font-mono-tabular text-[#5A6275]">
+            <div className="p-5 text-xs font-mono-tabular text-ink-tertiary">
               No cross-modal records matched "{query}".
             </div>
           ) : (
@@ -341,20 +364,20 @@ export function LoreArchivePage() {
                   onClick={() => setSelectedId(h.id)}
                   className={`w-full text-left px-4 py-2.5 transition-colors cursor-pointer ${
                     isSelected
-                      ? "bg-[#3B9EFF]/14 border-l-2 border-[#3B9EFF]"
-                      : "hover:bg-[#131722]/70 border-l-2 border-transparent"
+                      ? "bg-accent/14 border-l-2 border-accent"
+                      : "hover:bg-surface-panel/70 border-l-2 border-transparent"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2 text-[9px] font-mono-tabular uppercase">
+                  <div className="flex items-center justify-between gap-2 text-micro font-mono-tabular uppercase">
                     <span className={`px-1.5 py-0.2 border ${badge.border} ${badge.color}`}>
                       {badge.label}
                     </span>
-                    <span className="text-[#5A6275] truncate">{h.dateOrMeta}</span>
+                    <span className="text-ink-tertiary truncate">{h.dateOrMeta}</span>
                   </div>
-                  <div className="text-xs font-medium text-[#EDF2FA] mt-1 line-clamp-2">
+                  <div className="text-xs font-medium text-ink mt-1 line-clamp-2">
                     {h.title}
                   </div>
-                  <div className="text-[10px] font-mono-tabular text-[#8B93A7] truncate mt-0.5">
+                  <div className="text-micro font-mono-tabular text-ink-secondary truncate mt-0.5">
                     {h.subtitle}
                   </div>
                 </button>
@@ -371,8 +394,8 @@ export function LoreArchivePage() {
               (() => {
                 const badge = sourceBadge(active.source);
                 return (
-                  <article className="flex flex-col bg-[#101218]/92 border border-[#2B3345] shadow-[0_12px_36px_rgba(0,0,0,0.45)]">
-                    <div className="px-5 py-3 border-b border-[#242936] bg-[#141822]/90 flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-[10px] uppercase tracking-[0.16em]">
+                  <article className="flex flex-col bg-surface-panel/92 border border-line-strong shadow-[0_12px_36px_rgba(0,0,0,0.45)]">
+                    <div className="px-5 py-3 border-b border-hairline bg-surface-elevated/90 flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-micro uppercase tracking-[0.16em]">
                       <span className={badge.color}>{active.subtitle}</span>
                       <div className="flex items-center gap-2">
                         <button
@@ -383,12 +406,12 @@ export function LoreArchivePage() {
                             setCopiedCite(true);
                             window.setTimeout(() => setCopiedCite(false), 1600);
                           }}
-                          className="px-2 py-0.5 border border-[#32394B] bg-[#090A0D] text-[#8B93A7] hover:text-[#EDF2FA] hover:border-[#4FB39A] inline-flex items-center gap-1 cursor-pointer"
+                          className="px-2 py-0.5 border border-line-strong bg-surface-canvas text-ink-secondary hover:text-ink hover:border-status-complete inline-flex items-center gap-1 cursor-pointer"
                         >
                           {copiedCite ? (
                             <>
-                              <Check className="w-3 h-3 text-[#4FB39A]" />
-                              <span className="text-[#4FB39A]">Copied</span>
+                              <Check className="w-3 h-3 text-status-complete" />
+                              <span className="text-status-complete">Copied</span>
                             </>
                           ) : (
                             <>
@@ -401,14 +424,14 @@ export function LoreArchivePage() {
                           type="button"
                           onClick={() =>
                             void shareOpsCardToComms({
-                              roomId: "general",
+                              roomId: "channel:colony-ops",
                               tag: badge.label,
                               title: active.title,
                               summary: `${active.subtitle} — ${active.body.slice(0, 180)}${active.body.length > 180 ? "..." : ""}`,
                               jumpView: "archive",
                             })
                           }
-                          className="px-2 py-0.5 border border-[#3B9EFF]/50 bg-[#3B9EFF]/12 text-[#6CC6FF] hover:bg-[#3B9EFF]/25 inline-flex items-center gap-1 cursor-pointer"
+                          className="px-2 py-0.5 border border-accent/50 bg-accent/12 text-accent-hi hover:bg-accent/25 inline-flex items-center gap-1 cursor-pointer"
                         >
                           <Send className="w-3 h-3" />
                           <span>Share to Comms</span>
@@ -418,12 +441,12 @@ export function LoreArchivePage() {
                         </span>
                       </div>
                     </div>
-                    <div className="px-6 py-5 border-b border-[#242936]/80">
-                      <h2 className="text-xl font-display font-semibold text-[#EDF2FA] tracking-wide">
+                    <div className="px-6 py-5 border-b border-hairline/80">
+                      <h2 className="text-xl font-display font-semibold text-ink tracking-wide">
                         {active.title}
                       </h2>
                     </div>
-                    <div className="p-6 text-[13.5px] leading-7 text-[#D4DAE6] whitespace-pre-wrap">
+                    <div className="p-6 text-body leading-7 text-ink whitespace-pre-wrap">
                       {active.source === "beacon"
                         ? active.body.replace(/\s*\/\s*/g, "\n\n")
                         : active.body}
@@ -432,39 +455,39 @@ export function LoreArchivePage() {
                 );
               })()
             ) : (
-              <div className="p-6 border border-[#242936] bg-[#101218]/90 text-xs font-mono-tabular text-[#8B93A7]">
+              <div className="p-6 border border-hairline bg-surface-panel/90 text-xs font-mono-tabular text-ink-secondary">
                 Enter a topic above to cross-reference across Codex, GalNet, Tourist Beacons, and Registry.
               </div>
             )}
           </section>
 
           {/* Right Cross-Modal Associations Rail */}
-          <aside className="xl:w-80 2xl:w-96 border-t xl:border-t-0 xl:border-l border-[#242936] bg-[#0B0D12]/90 p-4 space-y-4 shrink-0 xl:overflow-y-auto font-mono-tabular">
-            <div className="border border-[#242936] bg-[#101218] p-3.5 space-y-2 text-[11px]">
-              <div className="text-[10px] uppercase tracking-[0.14em] text-[#EDF2FA]">
+          <aside className="xl:w-80 2xl:w-96 border-t xl:border-t-0 xl:border-l border-hairline bg-surface-inset/90 p-4 space-y-4 shrink-0 xl:overflow-y-auto font-mono-tabular">
+            <div className="border border-hairline bg-surface-panel p-3.5 space-y-2 text-caption">
+              <div className="text-micro uppercase tracking-[0.14em] text-ink">
                 Cross-Modal Footprint: "{query.trim() || "ALL"}"
               </div>
-              <div className="flex justify-between text-[#8B93A7]">
+              <div className="flex justify-between text-ink-secondary">
                 <span>Codex Knowledge Base</span>
-                <span className="text-[#6CC6FF]">{result?.codexCount ?? 0}</span>
+                <span className="text-accent-hi">{result?.codexCount ?? 0}</span>
               </div>
-              <div className="flex justify-between text-[#8B93A7]">
+              <div className="flex justify-between text-ink-secondary">
                 <span>GalNet Dispatches</span>
-                <span className="text-[#F0B44C]">{result?.galnetCount ?? 0}</span>
+                <span className="text-status-active">{result?.galnetCount ?? 0}</span>
               </div>
-              <div className="flex justify-between text-[#8B93A7]">
+              <div className="flex justify-between text-ink-secondary">
                 <span>Tourist Beacons</span>
-                <span className="text-[#4FB39A]">{result?.beaconCount ?? 0}</span>
+                <span className="text-status-complete">{result?.beaconCount ?? 0}</span>
               </div>
-              <div className="flex justify-between text-[#8B93A7]">
+              <div className="flex justify-between text-ink-secondary">
                 <span>Galactic Registry</span>
-                <span className="text-[#C084FC]">{result?.registryCount ?? 0}</span>
+                <span className="text-accent-hi">{result?.registryCount ?? 0}</span>
               </div>
             </div>
 
             {crossModalPeers.length > 0 && (
-              <div className="border border-[#242936] bg-[#101218] p-3.5 space-y-2">
-                <div className="text-[10px] uppercase tracking-[0.14em] text-[#4FB39A]">
+              <div className="border border-hairline bg-surface-panel p-3.5 space-y-2">
+                <div className="text-micro uppercase tracking-[0.14em] text-status-complete">
                   Linked Across Other Archives
                 </div>
                 <div className="space-y-1.5">
@@ -478,15 +501,15 @@ export function LoreArchivePage() {
                           setSourceFilter("all");
                           setSelectedId(h.id);
                         }}
-                        className="w-full text-left p-2 border border-[#242936] bg-[#090A0D] hover:border-[#3B9EFF] cursor-pointer"
+                        className="w-full text-left p-2 border border-hairline bg-surface-canvas hover:border-accent cursor-pointer"
                       >
-                        <div className="flex items-center justify-between gap-2 text-[9px] uppercase">
+                        <div className="flex items-center justify-between gap-2 text-micro uppercase">
                           <span className={badge.color}>{badge.label}</span>
-                          <span className="text-[#5A6275] truncate">
+                          <span className="text-ink-tertiary truncate">
                             {h.dateOrMeta}
                           </span>
                         </div>
-                        <div className="text-[11px] text-[#EDF2FA] line-clamp-2 mt-0.5">
+                        <div className="text-caption text-ink line-clamp-2 mt-0.5">
                           {h.title}
                         </div>
                       </button>

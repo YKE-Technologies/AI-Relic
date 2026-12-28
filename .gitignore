@@ -1,29 +1,75 @@
-# Dependencies
+# Dependencies & Frontend Build Output
 node_modules/
 dist/
 dist-ssr/
+.vite/
+coverage/
 
 # Rust / Tauri
+target/
 src-tauri/target/
 src-tauri/gen/
+**/*.rs.bk
 
-# Local databases, logs, secrets, personal telemetry & UI review snapshots
+# Local Databases (keep bundled lore seed)
 *.db
 *.db-shm
 *.db-wal
+*.sqlite
+*.sqlite3
+*.sqlite-shm
+*.sqlite-wal
+!src-tauri/resources/lore_seed.sqlite
+
+# Logs & Diagnostics
+logs/
 *.log
+app.log
+boot.log
+boot.prev.log
+crash.log
+
+# Nadir / Runtime AI Core Downloads & Model Weights
+relic_core/
+llama-server.exe
+ggml-*.dll
+*.gguf
+*.ggml
+
+# Secrets, Tokens & Local Config
 .env
 .env.*
 !.env.example
+control-bridge.json
 ytec-config.json
 data/ytec-config.json
-ui-captures/
+*.pem
+*.key
 
-# OS / Editor
-.DS_Store
-Thumbs.db
-.vscode/
+# UI Captures & Personal Docs/Scratch
+ui-captures/
 docs/.obsidian/workspace.json
 docs/drafts/
 docs/ytec-space/
 docs/reference_images/
+
+# Large Media & Archives / Wikipedia Dumps
+*.zim
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.zip
+*.7z
+*.tar.gz
+
+# OS & IDE Junk
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Supabase CLI local state
+supabase/.temp/
+supabase/.branches/

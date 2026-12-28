@@ -8,6 +8,32 @@ use url::Url;
 
 const KEYRING_ACCOUNT: &str = "ytec_supabase_session";
 
+pub const ARCHITECT_CONTACT_HINT: &str = "A YTEC Architect is a squadron admin who approves new members. Send your Approval ID to a YTEC Architect through your squadron's Discord.";
+
+pub fn format_unapproved_discord_message(user_id: &str) -> String {
+    format!(
+        "Your Discord account is signed in (Approval ID: {user_id}), but it is still waiting for approval. {ARCHITECT_CONTACT_HINT} Once approved, sign in again."
+    )
+}
+
+pub fn format_unapproved_email_message(user_id: &str) -> String {
+    format!(
+        "Your account is verified (Approval ID: {user_id}), but it is still waiting for approval. {ARCHITECT_CONTACT_HINT} Once approved, sign in again."
+    )
+}
+
+pub fn format_pending_approval_signup_message() -> String {
+    format!(
+        "Account created and waiting for approval. {ARCHITECT_CONTACT_HINT} Once approved, sign in with your email and password."
+    )
+}
+
+pub fn format_confirm_email_signup_message() -> String {
+    format!(
+        "Account created. Check your email to confirm your address, then wait for approval before signing in. {ARCHITECT_CONTACT_HINT}"
+    )
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct YtecSession {
@@ -58,18 +84,44 @@ impl YtecSession {
     }
 }
 
+// Plan 52 F-10: cache the keyring session in memory so high-frequency callers
+// (like the 400 ms Status.json telemetry watcher) never hit Windows Credential Manager repeatedly.
+static SESSION_CACHE: std::sync::OnceLock<std::sync::Mutex<Option<Option<YtecSession>>>> =
+    std::sync::OnceLock::new();
+
+fn session_cache() -> &'static std::sync::Mutex<Option<Option<YtecSession>>> {
+    SESSION_CACHE.get_or_init(|| std::sync::Mutex::new(None))
+}
+
 pub fn load_session() -> Option<YtecSession> {
-    let raw = cred::load_secret(KEYRING_ACCOUNT)?;
-    serde_json::from_str(&raw).ok()
+    if let Ok(guard) = session_cache().lock() {
+        if let Some(cached) = guard.as_ref() {
+            return cached.clone();
+        }
+    }
+    let loaded = cred::load_secret(KEYRING_ACCOUNT)
+        .and_then(|raw| serde_json::from_str::<YtecSession>(&raw).ok());
+    if let Ok(mut guard) = session_cache().lock() {
+        *guard = Some(loaded.clone());
+    }
+    loaded
 }
 
 pub fn save_session(session: &YtecSession) -> Result<(), String> {
     let raw = serde_json::to_string(session).map_err(|e| format!("encode ytec session: {e}"))?;
-    cred::store_secret(KEYRING_ACCOUNT, &raw)
+    cred::store_secret(KEYRING_ACCOUNT, &raw)?;
+    if let Ok(mut guard) = session_cache().lock() {
+        *guard = Some(Some(session.clone()));
+    }
+    Ok(())
 }
 
 pub fn sign_out() -> Result<(), String> {
-    cred::delete_secret(KEYRING_ACCOUNT)
+    let res = cred::delete_secret(KEYRING_ACCOUNT);
+    if let Ok(mut guard) = session_cache().lock() {
+        *guard = Some(None);
+    }
+    res
 }
 
 /// Checks a JWT's `exp` claim (without signature verification, purely for proactive refresh).
@@ -130,6 +182,25 @@ pub async fn ensure_fresh_session() -> Option<YtecSession> {
     Some(session)
 }
 
+fn build_user_profile_payload(session: &YtecSession, profile: &crate::db::UserProfile) -> Value {
+    json!({
+        "user_id": session.user_id,
+        "cmdr_name": profile.cmdr_name,
+        "handle": profile.handle,
+        "squadron_title": profile.squadron_title,
+        "timezone": profile.timezone,
+        "bio": profile.bio,
+        "avatar_url": profile.avatar_data_url,
+        "encryption_pubkey": profile.encryption_pubkey,
+        "ship_cargo_capacity": profile.ship_cargo_capacity,
+        "default_pad_size": profile.default_pad_size,
+        "default_sourcing_ly": profile.default_sourcing_ly,
+        "home_carrier_market_id": profile.home_carrier_market_id,
+        "pinned_commodities_json": profile.pinned_commodities,
+        "updated_at": profile.updated_at,
+    })
+}
+
 /// Pushes the active user's profile preferences to private YTEC Supabase when signed in.
 pub async fn push_user_profile_to_supabase(
     session: &YtecSession,
@@ -138,26 +209,9 @@ pub async fn push_user_profile_to_supabase(
     if !session.approved {
         return Ok(());
     }
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(12))
-        .build()
-        .map_err(|e| format!("http client: {e}"))?;
+    let client = crate::shared_http_client();
 
-    let payload = json!({
-        "user_id": session.user_id,
-        "cmdr_name": profile.cmdr_name,
-        "handle": profile.handle,
-        "squadron_title": profile.squadron_title,
-        "timezone": profile.timezone,
-        "bio": profile.bio,
-        "avatar_url": profile.avatar_data_url,
-        "ship_cargo_capacity": profile.ship_cargo_capacity,
-        "default_pad_size": profile.default_pad_size,
-        "default_sourcing_ly": profile.default_sourcing_ly,
-        "home_carrier_market_id": profile.home_carrier_market_id,
-        "pinned_commodities_json": profile.pinned_commodities,
-        "updated_at": profile.updated_at,
-    });
+    let payload = build_user_profile_payload(session, profile);
 
     let resp = client
         .post(format!("{}/rest/v1/ytec_user_profiles", session.supabase_url))
@@ -311,10 +365,7 @@ pub async fn run_discord_oauth_login(
         .await
         .map_err(|e| format!("callback join: {e}"))??;
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(|e| format!("http client: {e}"))?;
+    let client = crate::shared_http_client();
 
     let resp = client
         .post(format!("{base}/auth/v1/token?grant_type=pkce"))
@@ -342,10 +393,7 @@ pub async fn run_discord_oauth_login(
     if !session.approved {
         // Do not overwrite/hijack the user's established local Architect profile with an unapproved pending session.
         let _ = sign_out();
-        return Err(format!(
-            "Discord account authenticated on Supabase (user_id: {}), but is not yet approved on the YTEC member allowlist. Ask a YTEC Architect to approve your account in public.ytec_members, then sign in again.",
-            session.user_id
-        ));
+        return Err(format_unapproved_discord_message(&session.user_id));
     }
 
     save_session(&session)?;
@@ -375,10 +423,7 @@ pub async fn sign_in_with_email_password(
         return Err("Enter your password.".to_string());
     }
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(|e| format!("http client: {e}"))?;
+    let client = crate::shared_http_client();
 
     let resp = client
         .post(format!("{base}/auth/v1/token?grant_type=password"))
@@ -401,10 +446,7 @@ pub async fn sign_in_with_email_password(
     let session = verify_membership_and_build_session(&client, base, key, &body).await?;
     if !session.approved {
         let _ = sign_out();
-        return Err(format!(
-            "Account authenticated on Supabase (user_id: {}), but is not yet approved on the YTEC member allowlist. Ask a YTEC Architect to approve your account in public.ytec_members, then sign in again.",
-            session.user_id
-        ));
+        return Err(format_unapproved_email_message(&session.user_id));
     }
 
     save_session(&session)?;
@@ -437,10 +479,7 @@ pub async fn sign_up_with_email_password(
         return Err("Password must be at least 6 characters.".to_string());
     }
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(|e| format!("http client: {e}"))?;
+    let client = crate::shared_http_client();
 
     let trimmed_cmdr = cmdr_name.map(str::trim).filter(|s| !s.is_empty());
     let payload = if let Some(cmdr) = trimmed_cmdr {
@@ -496,10 +535,8 @@ pub async fn sign_up_with_email_password(
         let uid = session.user_id;
         return Ok(YtecEmailSignUpResult {
             status: "pending_approval".to_string(),
-            user_id: Some(uid.clone()),
-            message: format!(
-                "Account created (user_id: {uid}). Ask a YTEC Architect to approve your account in public.ytec_members, then sign in."
-            ),
+            user_id: Some(uid),
+            message: format_pending_approval_signup_message(),
             auth_status: None,
         });
     }
@@ -511,17 +548,10 @@ pub async fn sign_up_with_email_password(
         .and_then(Value::as_str)
         .map(str::to_string);
 
-    let uid_note = user_id
-        .as_deref()
-        .map(|id| format!(" (user_id: {id})"))
-        .unwrap_or_default();
-
     Ok(YtecEmailSignUpResult {
         status: "confirm_email".to_string(),
         user_id,
-        message: format!(
-            "Account created{uid_note}. Check your email to confirm your address, then ask a YTEC Architect to approve your account in public.ytec_members before signing in."
-        ),
+        message: format_confirm_email_signup_message(),
         auth_status: None,
     })
 }
@@ -544,10 +574,7 @@ pub async fn send_password_reset_email(
         return Err("Enter a valid email address.".to_string());
     }
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(|e| format!("http client: {e}"))?;
+    let client = crate::shared_http_client();
 
     let resp = client
         .post(format!("{base}/auth/v1/recover"))
@@ -585,10 +612,7 @@ pub async fn update_account_password(new_password: &str) -> Result<String, Strin
         .ok_or_else(|| "Sign in to your YTEC account before setting a password.".to_string())?;
 
     let base = session.supabase_url.trim().trim_end_matches('/');
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(|e| format!("http client: {e}"))?;
+    let client = crate::shared_http_client();
 
     let resp = client
         .put(format!("{base}/auth/v1/user"))
@@ -610,4 +634,75 @@ pub async fn update_account_password(new_password: &str) -> Result<String, Strin
     }
 
     Ok("Password saved on your YTEC account. You can now sign in with Email + Password as well as Discord.".to_string())
+}
+
+#[cfg(test)]
+mod profile_payload_tests {
+    use super::*;
+
+    #[test]
+    fn user_profile_supabase_payload_includes_encryption_pubkey() {
+        let sess = YtecSession {
+            supabase_url: "https://example.supabase.co".to_string(),
+            anon_key: "anon".to_string(),
+            access_token: "tok".to_string(),
+            refresh_token: None,
+            user_id: "uid-1".to_string(),
+            discord_handle: None,
+            cmdr_name: Some("CMDR Test".to_string()),
+            role: "architect".to_string(),
+            approved: true,
+        };
+        let prof = crate::db::UserProfile {
+            user_id: "uid-1".to_string(),
+            auth_provider: "discord_ytec".to_string(),
+            cmdr_name: "CMDR Test".to_string(),
+            handle: Some("test".to_string()),
+            squadron_title: None,
+            timezone: None,
+            bio: String::new(),
+            avatar_data_url: None,
+            encryption_pubkey: Some("BASE64PUBKEY==".to_string()),
+            discord_handle: None,
+            role: "architect".to_string(),
+            approved: true,
+            ship_cargo_capacity: 720,
+            default_pad_size: "L".to_string(),
+            default_sourcing_ly: 50,
+            home_carrier_market_id: None,
+            pinned_commodities: vec![],
+            total_delivered_tons: 0,
+            updated_at: "2026-12-27T12:00:00Z".to_string(),
+        };
+        let payload = build_user_profile_payload(&sess, &prof);
+        assert_eq!(
+            payload.get("encryption_pubkey").and_then(Value::as_str),
+            Some("BASE64PUBKEY==")
+        );
+    }
+
+    #[test]
+    fn approval_messages_use_plain_language_and_architect_hint() {
+        let uid = "user-1234-abcd";
+        let discord_msg = format_unapproved_discord_message(uid);
+        let email_msg = format_unapproved_email_message(uid);
+        let pending_msg = format_pending_approval_signup_message();
+        let confirm_msg = format_confirm_email_signup_message();
+
+        for msg in [&discord_msg, &email_msg, &pending_msg, &confirm_msg] {
+            let lower = msg.to_lowercase();
+            assert!(!lower.contains("public.ytec_members"), "unexpected table name: {msg}");
+            assert!(!lower.contains("supabase"), "unexpected backend name: {msg}");
+            assert!(!lower.contains("allowlist"), "unexpected allowlist jargon: {msg}");
+            assert!(msg.contains("YTEC Architect"), "missing Architect hint: {msg}");
+            assert!(msg.contains("Discord"), "missing Discord contact hint: {msg}");
+        }
+
+        // Sign-in errors have no Approval ID box, so they include the ID inline.
+        assert!(discord_msg.contains(uid));
+        assert!(email_msg.contains(uid));
+        // Sign-up notices render alongside the Approval ID + Copy ID box.
+        assert!(!pending_msg.contains("user_id:"));
+        assert!(!confirm_msg.contains("user_id:"));
+    }
 }

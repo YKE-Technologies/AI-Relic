@@ -16,11 +16,14 @@ import {
   Plus,
   Sun,
   Trash2,
+  X,
 } from "lucide-react";
 import {
   getEdGraphicsFov,
+  listGalleryPhotoPins,
   listPlanetCaptures,
   subscribeScreenshotCaptured,
+  type GalleryPhotoPin,
   type PlanetCaptureRecord,
 } from "../../lib/ipc";
 import {
@@ -44,6 +47,7 @@ import { resolveSlotSurvey } from "../../lib/trailblazers/buildingSlots";
 import type { LatLonAlt, StationInfo, SurfacePoi, SystemBody } from "../../lib/types";
 import { useCollapsibleSet } from "../../lib/useCollapsible";
 import { useAppStore } from "../../store/appStore";
+import { MapScaleBreadcrumb } from "../galaxy/MapScaleBreadcrumb";
 import { disposeObjectTree, getPlanetColorHex } from "../map3d/sceneHelpers";
 import { TerrainUnwrapModal } from "./TerrainUnwrapModal";
 
@@ -60,10 +64,19 @@ export interface PlannedSurfacePin {
 }
 
 const PINS_STORAGE_KEY = "airelic.planetary.pins.v1";
+const HIP_88323_ADDRESS = 560182888811;
 
-function loadPins(): PlannedSurfacePin[] {
+function pinsStorageKeyFor(systemAddress: number): string {
+  return `${PINS_STORAGE_KEY}:${systemAddress}`;
+}
+
+function loadPinsForSystem(systemAddress: number): PlannedSurfacePin[] {
   try {
-    const raw = window.localStorage.getItem(PINS_STORAGE_KEY);
+    const raw =
+      window.localStorage.getItem(pinsStorageKeyFor(systemAddress)) ??
+      (systemAddress === HIP_88323_ADDRESS
+        ? window.localStorage.getItem(PINS_STORAGE_KEY)
+        : null);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as PlannedSurfacePin[]) : [];
@@ -91,18 +104,18 @@ function sunLightingBadge(elevDeg: number): {
   if (elevDeg > 6) {
     return {
       label: `DAY +${Math.round(elevDeg)}°`,
-      cls: "border-[#D99B38]/45 bg-[#D99B38]/12 text-[#F5C97B]",
+      cls: "border-status-active/45 bg-status-active/12 text-status-active",
     };
   }
   if (elevDeg >= -6) {
     return {
       label: `TWILIGHT ${elevDeg >= 0 ? "+" : ""}${Math.round(elevDeg)}°`,
-      cls: "border-[#3B9EFF]/45 bg-[#3B9EFF]/12 text-[#6CC6FF]",
+      cls: "border-accent/45 bg-accent/12 text-accent-hi",
     };
   }
   return {
     label: `NIGHT ${Math.round(elevDeg)}°`,
-    cls: "border-[#32394B] bg-[#090A0D] text-[#8B93A7]",
+    cls: "border-line-strong bg-surface-canvas text-ink-secondary",
   };
 }
 
@@ -114,9 +127,12 @@ interface GlobeCanvasProps {
   stations: readonly StationInfo[];
   pois: readonly SurfacePoi[];
   pins: readonly PlannedSurfacePin[];
+  galleryPins: readonly GalleryPhotoPin[];
+  selectedGalleryPinId: string | null;
   shipPos: LatLonAlt | null;
   draftCoord: { latDeg: number; lonDeg: number } | null;
   onPickCoord: (latDeg: number, lonDeg: number) => void;
+  onSelectGalleryPin: (messageId: string | null) => void;
 }
 
 function createGlobeLabelSprite(
@@ -158,13 +174,19 @@ function PlanetaryGlobe3D({
   stations,
   pois,
   pins,
+  galleryPins,
+  selectedGalleryPinId,
   shipPos,
   draftCoord,
   onPickCoord,
+  onSelectGalleryPin,
 }: GlobeCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const [rendererEpoch, setRendererEpoch] = useState(0);
   const onPickRef = useRef(onPickCoord);
   onPickRef.current = onPickCoord;
+  const onSelectGalleryPinRef = useRef(onSelectGalleryPin);
+  onSelectGalleryPinRef.current = onSelectGalleryPin;
 
   const sceneRef = useRef<{
     ambientLight: THREE.AmbientLight;
@@ -192,6 +214,15 @@ function PlanetaryGlobe3D({
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(w, h);
+    const onContextLost = (ev: Event) => {
+      // Allow the browser to restore the context instead of leaving a dead canvas.
+      ev.preventDefault();
+    };
+    const onContextRestored = () => {
+      setRendererEpoch((n) => n + 1);
+    };
+    renderer.domElement.addEventListener("webglcontextlost", onContextLost);
+    renderer.domElement.addEventListener("webglcontextrestored", onContextRestored);
     container.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -353,6 +384,16 @@ function PlanetaryGlobe3D({
       pointer.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
+      const pinHits = raycaster.intersectObjects(markersGroup.children, false);
+      const hitGallery = pinHits.find(
+        (h) => typeof h.object.userData?.galleryPinId === "string"
+      );
+      if (hitGallery) {
+        onSelectGalleryPinRef.current(
+          hitGallery.object.userData.galleryPinId as string
+        );
+        return;
+      }
       const hits = raycaster.intersectObject(planetMesh, false);
       if (hits.length > 0) {
         const p = hits[0].point;
@@ -361,8 +402,31 @@ function PlanetaryGlobe3D({
       }
     };
 
+    let zoomOutStreak = 0;
+    let lastZoomOutMs = 0;
+    const onWheel = (ev: WheelEvent) => {
+      const st = useAppStore.getState();
+      if (!st.mapNav.zoomOutStepUpEnabled || ev.deltaY <= 0) {
+        zoomOutStreak = 0;
+        return;
+      }
+      const dist = camera.position.distanceTo(controls.target);
+      if (dist >= controls.maxDistance * 0.95) {
+        const now = performance.now();
+        zoomOutStreak = now - lastZoomOutMs < 900 ? zoomOutStreak + 1 : 1;
+        lastZoomOutMs = now;
+        if (zoomOutStreak >= 3) {
+          zoomOutStreak = 0;
+          st.stepUpMapScale();
+        }
+      } else {
+        zoomOutStreak = 0;
+      }
+    };
+
     renderer.domElement.addEventListener("pointerdown", onPointerDown);
     renderer.domElement.addEventListener("pointerup", onPointerUp);
+    renderer.domElement.addEventListener("wheel", onWheel, { passive: true });
 
     const ro = new ResizeObserver(() => {
       const nw = Math.max(1, container.clientWidth);
@@ -381,21 +445,30 @@ function PlanetaryGlobe3D({
     };
     animate();
 
+    // Plan 53 F3: bridge capture can request an immediate redraw.
+    const onBridgeRedraw = () => renderer.render(scene, camera);
+    window.addEventListener("ai-relic:redraw-webgl", onBridgeRedraw);
+
     return () => {
+      window.removeEventListener("ai-relic:redraw-webgl", onBridgeRedraw);
       cancelAnimationFrame(rafId);
       ro.disconnect();
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
+      renderer.domElement.removeEventListener("wheel", onWheel);
+      renderer.domElement.removeEventListener("webglcontextlost", onContextLost);
+      renderer.domElement.removeEventListener("webglcontextrestored", onContextRestored);
       controls.dispose();
       disposeObjectTree(scene);
       renderer.dispose();
+      renderer.forceContextLoss();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }
       sceneRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [rendererEpoch]);
 
   // Update planet color/texture, live sunlight direction, surface stations, pins, POIs, and ship marker
   useEffect(() => {
@@ -506,6 +579,34 @@ function PlanetaryGlobe3D({
       rt.markersGroup.add(mesh);
     }
 
+    // Geotagged Squadron Gallery Photo Pins (vivid magenta octahedrons)
+    for (const gpin of galleryPins) {
+      const isSelected = gpin.messageId === selectedGalleryPinId;
+      const v = latLonToUnitVec(gpin.latitudeDeg, gpin.longitudeDeg);
+      const dir = new THREE.Vector3(v.x, v.y, v.z).normalize();
+      const mesh = new THREE.Mesh(
+        new THREE.OctahedronGeometry(isSelected ? 0.028 : 0.022, 0),
+        new THREE.MeshBasicMaterial({ color: isSelected ? 0xf5d0fe : 0xe879f9 })
+      );
+      mesh.position.copy(dir).multiplyScalar(1.034);
+      mesh.userData.galleryPinId = gpin.messageId;
+      rt.markersGroup.add(mesh);
+
+      if (isSelected) {
+        const halo = new THREE.Mesh(
+          new THREE.RingGeometry(0.032, 0.044, 32),
+          new THREE.MeshBasicMaterial({
+            color: 0xe879f9,
+            side: THREE.DoubleSide,
+          })
+        );
+        halo.position.copy(dir).multiplyScalar(1.018);
+        halo.lookAt(dir.clone().multiplyScalar(2));
+        halo.userData.galleryPinId = gpin.messageId;
+        rt.markersGroup.add(halo);
+      }
+    }
+
     // Draft picked coordinate reticle (amber)
     if (draftCoord) {
       const v = latLonToUnitVec(draftCoord.latDeg, draftCoord.lonDeg);
@@ -574,7 +675,7 @@ function PlanetaryGlobe3D({
       );
       rt.shipGroup.add(shipChevron);
     }
-  }, [body, subSolar, showTerminator, terrainTexture, stations, pois, pins, shipPos, draftCoord]);
+  }, [body, subSolar, showTerminator, terrainTexture, stations, pois, pins, galleryPins, selectedGalleryPinId, shipPos, draftCoord, rendererEpoch]);
 
   return (
     <div
@@ -593,9 +694,12 @@ function PlanetaryEquirect2D({
   stations,
   pois,
   pins,
+  galleryPins,
+  selectedGalleryPinId,
   shipPos,
   draftCoord,
   onPickCoord,
+  onSelectGalleryPin,
 }: GlobeCanvasProps) {
   const W = 720;
   const H = 360;
@@ -640,11 +744,11 @@ function PlanetaryEquirect2D({
   };
 
   return (
-    <div className="w-full h-full flex items-center justify-center p-4 bg-[#090A0D] overflow-auto">
+    <div className="w-full h-full flex items-center justify-center p-4 bg-surface-canvas overflow-auto">
       <svg
         viewBox={`0 0 ${W} ${H}`}
         onClick={handleSvgClick}
-        className="w-full max-w-[960px] h-auto border border-[#242936] cursor-crosshair select-none"
+        className="w-full max-w-[960px] h-auto border border-hairline cursor-crosshair select-none"
       >
         {/* Base planet surface tint or custom equirectangular terrain texture */}
         <defs>
@@ -837,6 +941,53 @@ function PlanetaryEquirect2D({
           );
         })}
 
+        {/* Geotagged Squadron Gallery Photo Pins */}
+        {galleryPins.map((gpin) => {
+          const x = lonToX(gpin.longitudeDeg);
+          const y = latToY(gpin.latitudeDeg);
+          const isSelected = gpin.messageId === selectedGalleryPinId;
+          return (
+            <g
+              key={gpin.messageId}
+              transform={"translate(" + x + ", " + y + ")"}
+              className="cursor-pointer"
+              onClick={(ev) => {
+                ev.stopPropagation();
+                onSelectGalleryPin(isSelected ? null : gpin.messageId);
+              }}
+            >
+              <title>
+                {gpin.fileName + " — " + gpin.authorCmdr + " (" + gpin.latitudeDeg.toFixed(2) + "°, " + gpin.longitudeDeg.toFixed(2) + "°)"}
+              </title>
+              {isSelected && (
+                <circle
+                  r={9}
+                  fill="#E879F9"
+                  fillOpacity={0.22}
+                  stroke="#F5D0FE"
+                  strokeWidth={1.2}
+                />
+              )}
+              <circle
+                r={isSelected ? 5.5 : 4.5}
+                fill="#E879F9"
+                stroke="#EDF2FA"
+                strokeWidth={0.9}
+              />
+              <circle r={1.6} fill="#090A0D" />
+              <text
+                x={8}
+                y={3}
+                fill="#F0ABFC"
+                fontSize="8.5"
+                fontFamily="monospace"
+              >
+                {gpin.fileName.replace(/\.[^.]+$/, "").slice(0, 18)}
+              </text>
+            </g>
+          );
+        })}
+
         {/* Draft clicked coordinate crosshair */}
         {draftCoord && (
           <g
@@ -888,13 +1039,26 @@ export function PlanetaryMapView() {
   const setSelectedBodyId = useAppStore((s) => s.setSelectedBodyId);
   const epochUtcS = useAppStore((s) => s.epochUtcS);
 
+  const activeSystemAddress = snapshot?.systemAddress ?? HIP_88323_ADDRESS;
+  const isHip88323 = activeSystemAddress === HIP_88323_ADDRESS;
   const bodies = snapshot?.bodies ?? [];
   const landableBodies = useMemo(
     () => bodies.filter((b) => b.bodyType === "Planet" && b.landable),
     [bodies]
   );
 
-  const liveShipLatLon = liveTelemetry?.selfAnchor?.latLonAlt ?? null;
+  const selfAnchor = liveTelemetry?.selfAnchor ?? null;
+  const pilotInActiveSystem = useMemo(() => {
+    if (selfAnchor?.systemAddress != null) {
+      return selfAnchor.systemAddress === activeSystemAddress;
+    }
+    if (snapshot?.pilot?.currentSystemAddress != null) {
+      return snapshot.pilot.currentSystemAddress === activeSystemAddress;
+    }
+    return isHip88323 && Boolean(selfAnchor?.inHip88323);
+  }, [selfAnchor?.systemAddress, selfAnchor?.inHip88323, snapshot?.pilot?.currentSystemAddress, activeSystemAddress, isHip88323]);
+
+  const liveShipLatLon = pilotInActiveSystem ? (selfAnchor?.latLonAlt ?? null) : null;
 
   const activeBody = useMemo(() => {
     const bySel = landableBodies.find((b) => b.bodyId === selectedBodyId);
@@ -905,19 +1069,27 @@ export function PlanetaryMapView() {
       );
       if (byShip) return byShip;
     }
-    return (
-      landableBodies.find((b) => b.bodyId === 23) ?? landableBodies[0] ?? null
-    );
-  }, [landableBodies, selectedBodyId, liveShipLatLon?.bodyId]);
+    if (isHip88323) {
+      return (
+        landableBodies.find((b) => b.bodyId === 23) ?? landableBodies[0] ?? null
+      );
+    }
+    return landableBodies[0] ?? null;
+  }, [landableBodies, selectedBodyId, liveShipLatLon?.bodyId, isHip88323]);
 
   const [projection, setProjection] = useState<PlanetaryProjection>("globe3d");
   const [showTerminator, setShowTerminator] = useState<boolean>(true);
-  const [pins, setPins] = useState<PlannedSurfacePin[]>(loadPins);
+  const [pins, setPins] = useState<PlannedSurfacePin[]>(() =>
+    loadPinsForSystem(activeSystemAddress)
+  );
   const [terrainTexture, setTerrainTexture] =
     useState<StoredPlanetTexture | null>(null);
   const [showTerrainModal, setShowTerrainModal] = useState(false);
   const [edFovDeg, setEdFovDeg] = useState<number>(56.25);
   const [bodyCaptures, setBodyCaptures] = useState<PlanetCaptureRecord[]>([]);
+  const [galleryPins, setGalleryPins] = useState<GalleryPhotoPin[]>([]);
+  const [showGalleryPins, setShowGalleryPins] = useState<boolean>(true);
+  const [selectedGalleryPinId, setSelectedGalleryPinId] = useState<string | null>(null);
   const sideCollapse = useCollapsibleSet("planetary.sidebar");
   const [draftCoord, setDraftCoord] = useState<{
     latDeg: number;
@@ -927,10 +1099,19 @@ export function PlanetaryMapView() {
   const [pinNote, setPinNote] = useState("");
 
   useEffect(() => {
+    setPins(loadPinsForSystem(activeSystemAddress));
+    setDraftCoord(null);
+  }, [activeSystemAddress]);
+
+  useEffect(() => {
     let cancelled = false;
-    void getEdGraphicsFov().then((fov) => {
-      if (!cancelled && fov != null) setEdFovDeg(fov);
-    });
+    void getEdGraphicsFov()
+      .then((fov) => {
+        if (!cancelled && fov != null) setEdFovDeg(fov);
+      })
+      .catch((err) => {
+        console.warn("Failed to read Elite graphics FOV", err);
+      });
     return () => {
       cancelled = true;
     };
@@ -940,59 +1121,87 @@ export function PlanetaryMapView() {
     if (!activeBody) {
       setTerrainTexture(null);
       setBodyCaptures([]);
+      setGalleryPins([]);
+      setSelectedGalleryPinId(null);
       return;
     }
+    setSelectedGalleryPinId(null);
     let cancelled = false;
-    void loadPlanetTexture(activeBody.bodyId).then((tex) => {
-      if (!cancelled) setTerrainTexture(tex);
-    });
-    void listPlanetCaptures(activeBody.bodyId, 32).then((caps) => {
-      if (!cancelled) setBodyCaptures(caps);
-    });
+    void loadPlanetTexture(activeBody.bodyId, activeSystemAddress)
+      .then((tex) => {
+        if (!cancelled) setTerrainTexture(tex);
+      })
+      .catch((err) => {
+        console.warn("Failed to load planet texture", err);
+      });
+    void listPlanetCaptures(activeBody.bodyId, 32)
+      .then((caps) => {
+        if (!cancelled) setBodyCaptures(caps);
+      })
+      .catch((err) => {
+        console.warn("Failed to list planet captures", err);
+      });
+    void listGalleryPhotoPins(activeSystemAddress, activeBody.bodyId)
+      .then((pinsList) => {
+        if (!cancelled) setGalleryPins(pinsList);
+      })
+      .catch((err) => {
+        console.warn("Failed to list gallery photo pins", err);
+        if (!cancelled) setGalleryPins([]);
+      });
     let unsub = () => {};
     void subscribeScreenshotCaptured((rec) => {
       if (cancelled) return;
-      if (rec.bodyId === activeBody.bodyId) {
+      const recSys = (rec as PlanetCaptureRecord & { systemAddress?: number | null }).systemAddress ?? HIP_88323_ADDRESS;
+      if (recSys === activeSystemAddress && rec.bodyId === activeBody.bodyId) {
         setBodyCaptures((prev) => [
           rec,
           ...prev.filter((p) => p.filePath !== rec.filePath),
         ]);
       }
-    }).then((fn) => {
-      if (cancelled) fn();
-      else unsub = fn;
-    });
+    })
+      .then((fn) => {
+        if (cancelled) fn();
+        else unsub = fn;
+      })
+      .catch((err) => {
+        console.warn("Failed to subscribe to screenshot captures", err);
+      });
     return () => {
       cancelled = true;
       unsub();
     };
-  }, [activeBody?.bodyId]);
+  }, [activeBody?.bodyId, activeSystemAddress]);
 
   const handleApplyTexture = async (entry: StoredPlanetTexture) => {
-    await savePlanetTexture(entry);
-    setTerrainTexture(entry);
+    const scoped = { ...entry, systemAddress: activeSystemAddress };
+    await savePlanetTexture(scoped, activeSystemAddress);
+    setTerrainTexture(scoped);
   };
 
   const handleClearTexture = async () => {
     if (!activeBody) return;
-    await deletePlanetTexture(activeBody.bodyId);
+    await deletePlanetTexture(activeBody.bodyId, activeSystemAddress);
     setTerrainTexture(null);
   };
 
   const handleLonOffsetChange = async (lonOffsetDeg: number) => {
     if (!terrainTexture) return;
-    const next = { ...terrainTexture, lonOffsetDeg };
+    const next = { ...terrainTexture, lonOffsetDeg, systemAddress: activeSystemAddress };
     setTerrainTexture(next);
-    await savePlanetTexture(next);
+    await savePlanetTexture(next, activeSystemAddress);
   };
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(PINS_STORAGE_KEY, JSON.stringify(pins));
+      window.localStorage.setItem(
+        pinsStorageKeyFor(activeSystemAddress),
+        JSON.stringify(pins)
+      );
     } catch {
       // ignore storage restrictions
     }
-  }, [pins]);
+  }, [pins, activeSystemAddress]);
 
   const shipOnThisBody = useMemo(() => {
     if (!activeBody || !liveShipLatLon) return null;
@@ -1030,9 +1239,9 @@ export function PlanetaryMapView() {
 
   const slotInfo = useMemo(() => {
     if (!activeBody) return null;
-    const resolved = resolveSlotSurvey(bodies).find(
-      (e) => e.bodyId === activeBody.bodyId
-    );
+    const resolved = isHip88323
+      ? resolveSlotSurvey(bodies).find((e) => e.bodyId === activeBody.bodyId)
+      : undefined;
     const usedSurface = (snapshot?.plans ?? []).filter(
       (p) => p.bodyId === activeBody.bodyId && p.slotKind === "surface"
     ).length;
@@ -1040,7 +1249,7 @@ export function PlanetaryMapView() {
       surfaceCap: activeBody.surfaceSlots ?? resolved?.planetary ?? null,
       usedSurface,
     };
-  }, [activeBody, bodies, snapshot?.plans]);
+  }, [activeBody, bodies, snapshot?.plans, isHip88323]);
 
   const bodyPins = useMemo(() => {
     if (!activeBody) return [];
@@ -1069,19 +1278,23 @@ export function PlanetaryMapView() {
     setPins((prev) => prev.filter((p) => p.id !== id));
   };
 
-  if (!activeBody || !subSolar) {
-    return (
-      <div className="flex-1 flex items-center justify-center text-xs font-mono-tabular text-[#8B93A7]">
-        No landable HIP 88323 bodies loaded.
-      </div>
-    );
-  }
-
-  const radiusM = activeBody.radiusM ?? shipOnThisBody?.planetRadiusM ?? 1_500_000;
+  const radiusM = activeBody?.radiusM ?? shipOnThisBody?.planetRadiusM ?? 1_500_000;
   const surveyGuide = useMemo(
     () => computePlanetSurveyGuidance(radiusM, edFovDeg, 16 / 9),
     [radiusM, edFovDeg]
   );
+
+  if (!activeBody || !subSolar) {
+    return (
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-surface-canvas">
+        <MapScaleBreadcrumb />
+        <div className="flex-1 flex items-center justify-center text-xs font-mono-tabular text-ink-secondary">
+          No landable bodies loaded for {snapshot?.systemName ?? "this system"}.
+        </div>
+      </div>
+    );
+  }
+
   const shipSunElev = shipOnThisBody
     ? solarElevationDeg(
         shipOnThisBody.latitudeDeg,
@@ -1092,11 +1305,13 @@ export function PlanetaryMapView() {
     : null;
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden bg-[#090A0D]">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-surface-canvas">
+      <MapScaleBreadcrumb />
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
       {/* Main Viewport (3D Globe or 2D Equirectangular) */}
       <div className="flex-1 min-w-0 min-h-0 flex flex-col">
         {/* Top Toolbar */}
-        <div className="px-4 py-2 border-b border-[#242936] bg-[#101218] flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-[11px] shrink-0">
+        <div className="px-4 py-2 border-b border-hairline bg-surface-panel flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-caption shrink-0">
           <div className="flex flex-wrap items-center gap-2">
             <select
               aria-label="Select landable HIP 88323 body"
@@ -1119,7 +1334,7 @@ export function PlanetaryMapView() {
                 setSelectedBodyId(landableBodies[nextIdx].bodyId);
                 setDraftCoord(null);
               }}
-              className="bg-[#090A0D] border border-[#242936] px-2.5 py-1 text-[#EDF2FA] text-xs cursor-pointer"
+              className="bg-surface-canvas border border-hairline px-2.5 py-1 text-ink text-xs cursor-pointer"
             >
               {landableBodies.map((b) => (
                 <option key={b.bodyId} value={b.bodyId}>
@@ -1129,14 +1344,14 @@ export function PlanetaryMapView() {
               ))}
             </select>
 
-            <div className="inline-flex border border-[#242936] bg-[#090A0D]">
+            <div className="inline-flex border border-hairline bg-surface-canvas">
               <button
                 type="button"
                 onClick={() => setProjection("globe3d")}
-                className={`px-2.5 py-1 inline-flex items-center gap-1.5 text-[10px] uppercase cursor-pointer ${
+                className={`px-2.5 py-1 inline-flex items-center gap-1.5 text-micro uppercase cursor-pointer ${
                   projection === "globe3d"
-                    ? "bg-[#3B9EFF]/20 text-[#EDF2FA]"
-                    : "text-[#8B93A7] hover:text-[#E6E8EE]"
+                    ? "bg-accent/20 text-ink"
+                    : "text-ink-secondary hover:text-ink"
                 }`}
               >
                 <Globe2 className="w-3 h-3" />
@@ -1145,10 +1360,10 @@ export function PlanetaryMapView() {
               <button
                 type="button"
                 onClick={() => setProjection("equirect2d")}
-                className={`px-2.5 py-1 inline-flex items-center gap-1.5 text-[10px] uppercase border-l border-[#242936] cursor-pointer ${
+                className={`px-2.5 py-1 inline-flex items-center gap-1.5 text-micro uppercase border-l border-hairline cursor-pointer ${
                   projection === "equirect2d"
-                    ? "bg-[#3B9EFF]/20 text-[#EDF2FA]"
-                    : "text-[#8B93A7] hover:text-[#E6E8EE]"
+                    ? "bg-accent/20 text-ink"
+                    : "text-ink-secondary hover:text-ink"
                 }`}
               >
                 <MapIcon className="w-3 h-3" />
@@ -1167,8 +1382,8 @@ export function PlanetaryMapView() {
               aria-label="Toggle day/night terminator"
               className={`p-1.5 border cursor-pointer transition-colors ${
                 showTerminator
-                  ? "border-[#D99B38]/60 bg-[#D99B38]/15 text-[#F5C97B]"
-                  : "border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#EDF2FA]"
+                  ? "border-status-active/60 bg-status-active/15 text-status-active"
+                  : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
               }`}
             >
               <Eclipse className="w-3.5 h-3.5" />
@@ -1176,20 +1391,20 @@ export function PlanetaryMapView() {
           </div>
 
           {/* Live Host Star & Terminator Summary */}
-          <div className="flex flex-wrap items-center gap-3 text-[10px] text-[#8B93A7]">
+          <div className="flex flex-wrap items-center gap-3 text-micro text-ink-secondary">
             <span className="inline-flex items-center gap-1.5">
               <Sun
                 className="w-3.5 h-3.5"
                 style={{ color: subSolar.starColorHex }}
               />
-              <span className="text-[#EDF2FA]">{subSolar.starName}</span>
+              <span className="text-ink">{subSolar.starName}</span>
               <span>
                 ({Math.round(subSolar.starDistanceLs).toLocaleString()} LS)
               </span>
             </span>
             <span>
               SUB-SOLAR:{" "}
-              <span className="text-[#F5C97B]">
+              <span className="text-status-active">
                 {formatCoord(subSolar.subSolarLatDeg, "N", "S")},{" "}
                 {formatCoord(subSolar.subSolarLonDeg, "E", "W")}
               </span>
@@ -1201,15 +1416,15 @@ export function PlanetaryMapView() {
         </div>
 
         {/* Planetary Physical & Colony Context Strip */}
-        <div className="px-4 py-1.5 border-b border-[#242936] bg-[#0D0F14] flex flex-wrap items-center gap-x-4 gap-y-1 font-mono-tabular text-[10px] text-[#8B93A7] shrink-0">
+        <div className="px-4 py-1.5 border-b border-hairline bg-surface-inset flex flex-wrap items-center gap-x-4 gap-y-1 font-mono-tabular text-micro text-ink-secondary shrink-0">
           {activeBody.gravityG != null && (
             <span>
-              GRAV <strong className="text-[#EDF2FA]">{activeBody.gravityG.toFixed(2)}G</strong>
+              GRAV <strong className="text-ink">{activeBody.gravityG.toFixed(2)}G</strong>
             </span>
           )}
           {activeBody.surfaceTempK != null && (
             <span>
-              TEMP <strong className="text-[#EDF2FA]">{Math.round(activeBody.surfaceTempK)} K</strong>
+              TEMP <strong className="text-ink">{Math.round(activeBody.surfaceTempK)} K</strong>
             </span>
           )}
           {activeBody.rotationPeriodS != null && (() => {
@@ -1231,13 +1446,13 @@ export function PlanetaryMapView() {
               <span className="inline-flex items-center gap-1.5">
                 <span>
                   DAY{" "}
-                  <strong className="text-[#EDF2FA]">
+                  <strong className="text-ink">
                     {dayStr}
                     {activeBody.rotationPeriodS < 0 ? " (RETRO)" : ""}
                   </strong>
                 </span>
                 {tidallyLocked && (
-                  <span className="px-1 text-[8.5px] border border-[#3B9EFF]/45 bg-[#3B9EFF]/10 text-[#6CC6FF]">
+                  <span className="px-1 text-micro border border-accent/45 bg-accent/10 text-accent-hi">
                     TIDALLY LOCKED
                   </span>
                 )}
@@ -1247,26 +1462,26 @@ export function PlanetaryMapView() {
           {activeBody.axialTiltRad != null && (
             <span>
               TILT{" "}
-              <strong className="text-[#EDF2FA]">
+              <strong className="text-ink">
                 {((activeBody.axialTiltRad * 180) / Math.PI).toFixed(1)}°
               </strong>
             </span>
           )}
           {activeBody.atmosphereType && (
             <span>
-              ATMO <strong className="text-[#EDF2FA]">{activeBody.atmosphereType}</strong>
+              ATMO <strong className="text-ink">{activeBody.atmosphereType}</strong>
             </span>
           )}
           {activeBody.volcanismType &&
             !activeBody.volcanismType.toLowerCase().includes("no volcanism") && (
-              <span className="text-[#F04E5E]">
+              <span className="text-status-warning">
                 VOLC: {activeBody.volcanismType}
               </span>
             )}
           {slotInfo && (
             <span>
               SURF SLOTS{" "}
-              <strong className="text-[#4FB39A]">
+              <strong className="text-status-complete">
                 {slotInfo.usedSurface}/{slotInfo.surfaceCap ?? "?"}
               </strong>
             </span>
@@ -1275,9 +1490,9 @@ export function PlanetaryMapView() {
 
         {/* Live Ship Telemetry Strip (when near/on this body) */}
         {shipOnThisBody && (
-          <div className="px-4 py-1.5 border-b border-[#38D9F5]/35 bg-[#38D9F5]/10 flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-[10px] shrink-0">
-            <div className="flex flex-wrap items-center gap-3 text-[#EDF2FA]">
-              <span className="inline-flex items-center gap-1.5 text-[#38D9F5] font-semibold">
+          <div className="px-4 py-1.5 border-b border-accent-hi/35 bg-accent-hi/10 flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-micro shrink-0">
+            <div className="flex flex-wrap items-center gap-3 text-ink">
+              <span className="inline-flex items-center gap-1.5 text-accent-hi font-semibold">
                 <Navigation className="w-3 h-3" />
                 <span>LIVE SHIP ON {activeBody.name.replace("HIP 88323 ", "")}</span>
               </span>
@@ -1309,7 +1524,7 @@ export function PlanetaryMapView() {
               )}
               {shipSunElev != null && (
                 <span
-                  className={`px-1.5 py-0.5 text-[9px] border ${
+                  className={`px-1.5 py-0.5 text-micro border ${
                     sunLightingBadge(shipSunElev).cls
                   }`}
                 >
@@ -1325,7 +1540,7 @@ export function PlanetaryMapView() {
                   lonDeg: shipOnThisBody.longitudeDeg,
                 })
               }
-              className="px-2 py-0.5 border border-[#38D9F5]/60 bg-[#090A0D]/70 text-[#38D9F5] hover:bg-[#38D9F5]/20 cursor-pointer"
+              className="px-2 py-0.5 border border-accent-hi/60 bg-surface-canvas/70 text-accent-hi hover:bg-accent-hi/20 cursor-pointer"
             >
               Pin Ship Position
             </button>
@@ -1343,9 +1558,12 @@ export function PlanetaryMapView() {
               stations={bodyStations}
               pois={bodyPois}
               pins={bodyPins}
+              galleryPins={showGalleryPins ? galleryPins : []}
+              selectedGalleryPinId={selectedGalleryPinId}
               shipPos={shipOnThisBody}
               draftCoord={draftCoord}
               onPickCoord={(latDeg, lonDeg) => setDraftCoord({ latDeg, lonDeg })}
+              onSelectGalleryPin={setSelectedGalleryPinId}
             />
           ) : (
             <PlanetaryEquirect2D
@@ -1356,25 +1574,32 @@ export function PlanetaryMapView() {
               stations={bodyStations}
               pois={bodyPois}
               pins={bodyPins}
+              galleryPins={showGalleryPins ? galleryPins : []}
+              selectedGalleryPinId={selectedGalleryPinId}
               shipPos={shipOnThisBody}
               draftCoord={draftCoord}
               onPickCoord={(latDeg, lonDeg) => setDraftCoord({ latDeg, lonDeg })}
+              onSelectGalleryPin={setSelectedGalleryPinId}
             />
           )}
 
           {/* Bottom-left legend overlay */}
-          <div className="absolute bottom-3 left-3 px-2.5 py-1.5 bg-[#101218]/90 border border-[#242936] text-[9px] font-mono-tabular text-[#8B93A7] flex flex-wrap items-center gap-3 pointer-events-none">
+          <div className="absolute bottom-3 left-3 px-2.5 py-1.5 bg-surface-panel/90 border border-hairline text-micro font-mono-tabular text-ink-secondary flex flex-wrap items-center gap-3 pointer-events-none">
             <span className="inline-flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-[#38D9F5]" />
+              <span className="w-2 h-2 rounded-full bg-accent-hi" />
               <span>SHIP</span>
             </span>
             <span className="inline-flex items-center gap-1">
-              <span className="w-2 h-2 bg-[#4FB39A]" />
+              <span className="w-2 h-2 bg-status-complete" />
               <span>OBSERVED POI</span>
             </span>
             <span className="inline-flex items-center gap-1">
-              <span className="w-2 h-2 bg-[#3B9EFF]" />
+              <span className="w-2 h-2 bg-accent" />
               <span>PLANNED PIN</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-accent-hi" />
+              <span>GALLERY PHOTO</span>
             </span>
             <span className="inline-flex items-center gap-1">
               <span
@@ -1389,54 +1614,54 @@ export function PlanetaryMapView() {
       </div>
 
       {/* Right Sidebar: Survey Guide (Dev/Architect), Coordinate Pinning, Sites & Navigation */}
-      <aside className="w-full lg:w-80 border-t lg:border-t-0 lg:border-l border-[#242936] bg-[#101218] flex flex-col min-h-0 max-h-[42vh] lg:max-h-none overflow-y-auto p-3.5 space-y-3 font-mono-tabular">
+      <aside className="w-full lg:w-80 border-t lg:border-t-0 lg:border-l border-hairline bg-surface-panel flex flex-col min-h-0 max-h-[42vh] lg:max-h-none overflow-y-auto p-3.5 space-y-3 font-mono-tabular">
         {/* Dynamic Per-Planet Survey Capture Guide & Terrain Authoring (Dev / Architect only) */}
         {(import.meta.env.DEV ||
           snapshot?.activeProfile?.role === "architect") && (
-        <section className="bg-[#090A0D] border border-[#242936] p-3 space-y-2">
+        <section className="bg-surface-canvas border border-hairline p-3 space-y-2">
           <button
             type="button"
             onClick={() => sideCollapse.toggle("survey_guide")}
-            className="w-full flex items-center justify-between text-[10px] uppercase tracking-[0.14em] text-[#EDF2FA] cursor-pointer"
+            className="w-full flex items-center justify-between text-micro uppercase tracking-[0.14em] text-ink cursor-pointer"
           >
             <span className="inline-flex items-center gap-1.5">
               {sideCollapse.isCollapsed("survey_guide") ? (
-                <ChevronRight className="w-3.5 h-3.5 text-[#8B93A7]" />
+                <ChevronRight className="w-3.5 h-3.5 text-ink-secondary" />
               ) : (
-                <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7]" />
+                <ChevronDown className="w-3.5 h-3.5 text-ink-secondary" />
               )}
-              <Camera className="w-3.5 h-3.5 text-[#38D9F5]" />
+              <Camera className="w-3.5 h-3.5 text-accent-hi" />
               <span>Survey Capture Guide</span>
             </span>
-            <span className="text-[9px] text-[#8B93A7]">
+            <span className="text-micro text-ink-secondary">
               FOV {edFovDeg.toFixed(1)}°
             </span>
           </button>
 
           {!sideCollapse.isCollapsed("survey_guide") && (
-            <div className="space-y-2 pt-1 border-t border-[#242936]/80 text-[10px]">
+            <div className="space-y-2 pt-1 border-t border-hairline/80 text-micro">
               <div className="grid grid-cols-2 gap-1.5">
-                <div className="bg-[#101218] border border-[#242936] p-2 space-y-0.5">
-                  <div className="text-[8.5px] uppercase text-[#6CC6FF]">
+                <div className="bg-surface-panel border border-hairline p-2 space-y-0.5">
+                  <div className="text-micro uppercase text-accent-hi">
                     Wide OC Survey
                   </div>
-                  <div className="text-xs font-semibold text-[#EDF2FA]">
+                  <div className="text-xs font-semibold text-ink">
                     {surveyGuide.wideOcMinKm.toLocaleString()}–
                     {surveyGuide.wideOcMaxKm.toLocaleString()} km
                   </div>
-                  <div className="text-[9px] text-[#8B93A7]">
+                  <div className="text-micro text-ink-secondary">
                     ~{surveyGuide.wideSwathLonDeg}°×{surveyGuide.wideSwathLatDeg}° · step{" "}
                     {surveyGuide.wideStepDeg}°
                   </div>
                 </div>
-                <div className="bg-[#101218] border border-[#242936] p-2 space-y-0.5">
-                  <div className="text-[8.5px] uppercase text-[#4FB39A]">
+                <div className="bg-surface-panel border border-hairline p-2 space-y-0.5">
+                  <div className="text-micro uppercase text-status-complete">
                     Site Recon Patch
                   </div>
-                  <div className="text-xs font-semibold text-[#EDF2FA]">
+                  <div className="text-xs font-semibold text-ink">
                     {surveyGuide.reconMinKm}–{surveyGuide.reconMaxKm} km
                   </div>
-                  <div className="text-[9px] text-[#8B93A7]">
+                  <div className="text-micro text-ink-secondary">
                     ~{surveyGuide.reconSwathKm} km swath
                   </div>
                 </div>
@@ -1453,15 +1678,15 @@ export function PlanetaryMapView() {
                     altKm <= surveyGuide.reconMaxKm;
                   const goodSun = (shipSunElev ?? -90) >= 8;
                   return (
-                    <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[9px]">
-                      <span className="px-1.5 py-0.5 border border-[#4FB39A]/50 bg-[#4FB39A]/15 text-[#4FB39A]">
+                    <div className="flex flex-wrap items-center gap-1 pt-0.5 text-micro">
+                      <span className="px-1.5 py-0.5 border border-status-complete/50 bg-status-complete/15 text-status-complete">
                         OC LIVE
                       </span>
                       <span
                         className={`px-1.5 py-0.5 border ${
                           inWide || inRecon
-                            ? "border-[#38D9F5]/50 bg-[#38D9F5]/15 text-[#38D9F5]"
-                            : "border-[#D99B38]/45 bg-[#D99B38]/12 text-[#F5C97B]"
+                            ? "border-accent-hi/50 bg-accent-hi/15 text-accent-hi"
+                            : "border-status-active/45 bg-status-active/12 text-status-active"
                         }`}
                       >
                         {inWide
@@ -1473,8 +1698,8 @@ export function PlanetaryMapView() {
                       <span
                         className={`px-1.5 py-0.5 border ${
                           goodSun
-                            ? "border-[#4FB39A]/45 bg-[#4FB39A]/10 text-[#4FB39A]"
-                            : "border-[#D93848]/45 bg-[#D93848]/12 text-[#F04E5E]"
+                            ? "border-status-complete/45 bg-status-complete/10 text-status-complete"
+                            : "border-status-critical/45 bg-status-critical/12 text-status-warning"
                         }`}
                       >
                         {goodSun ? "SUNLIT OK" : "LOW SUN / NIGHT"}
@@ -1483,35 +1708,35 @@ export function PlanetaryMapView() {
                   );
                 })()
               ) : (
-                <div className="text-[9.5px] text-[#8B93A7]">
+                <div className="text-micro text-ink-secondary">
                   Enter Orbital Cruise, drop to 0% throttle, aim nadir (HUD off{" "}
-                  <span className="text-[#E6E8EE]">Ctrl+Alt+G</span>), and press{" "}
-                  <span className="text-[#38D9F5]">F10</span>. Coordinates auto-tag.
+                  <span className="text-ink">Ctrl+Alt+G</span>), and press{" "}
+                  <span className="text-accent-hi">F10</span>. Coordinates auto-tag.
                 </div>
               )}
 
               {/* Terrain Capture & Alignment Controls (housed cleanly in sidebar) */}
-              <div className="pt-2 border-t border-[#242936]/70 space-y-2">
+              <div className="pt-2 border-t border-hairline/70 space-y-2">
                 <button
                   type="button"
                   onClick={() => setShowTerrainModal(true)}
-                  className={`w-full px-2.5 py-1.5 inline-flex items-center justify-center gap-1.5 text-[10px] uppercase border cursor-pointer ${
+                  className={`w-full px-2.5 py-1.5 inline-flex items-center justify-center gap-1.5 text-micro uppercase border cursor-pointer ${
                     terrainTexture
-                      ? "border-[#4FB39A]/55 bg-[#4FB39A]/15 text-[#4FB39A]"
-                      : "border-[#242936] bg-[#101218] text-[#6CC6FF] hover:border-[#3B9EFF]"
+                      ? "border-status-complete/55 bg-status-complete/15 text-status-complete"
+                      : "border-hairline bg-surface-panel text-accent-hi hover:border-accent"
                   }`}
                 >
                   <ImageIcon className="w-3 h-3" />
                   <span>{terrainTexture ? "Manage Terrain Map" : "Terrain Capture / Import"}</span>
                   {bodyCaptures.length > 0 && (
-                    <span className="px-1 text-[9px] bg-[#38D9F5]/20 border border-[#38D9F5]/50 text-[#38D9F5]">
+                    <span className="px-1 text-micro bg-accent-hi/20 border border-accent-hi/50 text-accent-hi">
                       {bodyCaptures.length} F10
                     </span>
                   )}
                 </button>
 
                 {terrainTexture && (
-                  <label className="flex items-center justify-between gap-2 text-[10px] text-[#8B93A7]">
+                  <label className="flex items-center justify-between gap-2 text-micro text-ink-secondary">
                     <span>Lon Offset</span>
                     <input
                       type="range"
@@ -1524,7 +1749,7 @@ export function PlanetaryMapView() {
                       }
                       className="flex-1"
                     />
-                    <span className="text-[#EDF2FA] w-9 text-right">
+                    <span className="text-ink w-9 text-right">
                       {terrainTexture.lonOffsetDeg > 0 ? "+" : ""}
                       {terrainTexture.lonOffsetDeg}°
                     </span>
@@ -1537,26 +1762,26 @@ export function PlanetaryMapView() {
         )}
 
         {/* Pin Creator */}
-        <section className="bg-[#090A0D] border border-[#242936] p-3 space-y-2">
-          <div className="flex items-center justify-between text-[10px] uppercase tracking-[0.14em] text-[#EDF2FA]">
+        <section className="bg-surface-canvas border border-hairline p-3 space-y-2">
+          <div className="flex items-center justify-between text-micro uppercase tracking-[0.14em] text-ink">
             <span className="inline-flex items-center gap-1.5">
-              <Crosshair className="w-3.5 h-3.5 text-[#F5B841]" />
+              <Crosshair className="w-3.5 h-3.5 text-status-active" />
               <span>Pin Construction Site</span>
             </span>
             {draftCoord && (
-              <span className="text-[#F5C97B]">
+              <span className="text-status-active">
                 {draftCoord.latDeg.toFixed(2)}°, {draftCoord.lonDeg.toFixed(2)}°
               </span>
             )}
           </div>
 
           {!draftCoord ? (
-            <div className="text-[10px] text-[#8B93A7]">
+            <div className="text-micro text-ink-secondary">
               Click anywhere on the {projection === "globe3d" ? "globe" : "chart"}{" "}
               (or use Pin Ship Position while orbiting) to stage coordinates.
             </div>
           ) : (
-            <div className="space-y-2 text-[11px]">
+            <div className="space-y-2 text-caption">
               {(() => {
                 const elev = solarElevationDeg(
                   draftCoord.latDeg,
@@ -1566,12 +1791,12 @@ export function PlanetaryMapView() {
                 );
                 const badge = sunLightingBadge(elev);
                 return (
-                  <div className="flex items-center justify-between text-[10px]">
-                    <span className="text-[#8B93A7]">
+                  <div className="flex items-center justify-between text-micro">
+                    <span className="text-ink-secondary">
                       {formatCoord(draftCoord.latDeg, "N", "S")} ·{" "}
                       {formatCoord(draftCoord.lonDeg, "E", "W")}
                     </span>
-                    <span className={`px-1.5 py-0.5 text-[9px] border ${badge.cls}`}>
+                    <span className={`px-1.5 py-0.5 text-micro border ${badge.cls}`}>
                       {badge.label}
                     </span>
                   </div>
@@ -1582,20 +1807,20 @@ export function PlanetaryMapView() {
                 value={pinLabel}
                 onChange={(e) => setPinLabel(e.target.value)}
                 placeholder="Site label (e.g. Refinery Hub #1)"
-                className="w-full bg-[#101218] border border-[#242936] px-2 py-1.5 text-[#EDF2FA] placeholder:text-[#5A6275]"
+                className="w-full bg-surface-panel border border-hairline px-2 py-1.5 text-ink placeholder:text-ink-tertiary"
               />
               <input
                 type="text"
                 value={pinNote}
                 onChange={(e) => setPinNote(e.target.value)}
                 placeholder="Terrain / crater note (optional)"
-                className="w-full bg-[#101218] border border-[#242936] px-2 py-1.5 text-[#EDF2FA] placeholder:text-[#5A6275]"
+                className="w-full bg-surface-panel border border-hairline px-2 py-1.5 text-ink placeholder:text-ink-tertiary"
               />
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={handleAddPin}
-                  className="flex-1 px-2.5 py-1.5 bg-[#3B9EFF]/20 border border-[#3B9EFF]/60 text-[#EDF2FA] hover:bg-[#3B9EFF]/30 inline-flex items-center justify-center gap-1 cursor-pointer"
+                  className="flex-1 px-2.5 py-1.5 bg-accent/20 border border-accent/60 text-ink hover:bg-accent/30 inline-flex items-center justify-center gap-1 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Save Pin</span>
@@ -1603,7 +1828,7 @@ export function PlanetaryMapView() {
                 <button
                   type="button"
                   onClick={() => setDraftCoord(null)}
-                  className="px-2.5 py-1.5 border border-[#242936] text-[#8B93A7] hover:text-[#EDF2FA] cursor-pointer"
+                  className="px-2.5 py-1.5 border border-hairline text-ink-secondary hover:text-ink cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -1614,14 +1839,14 @@ export function PlanetaryMapView() {
 
         {/* Planned Construction Pins List */}
         <section className="space-y-1.5">
-          <div className="text-[10px] uppercase tracking-[0.14em] text-[#6CC6FF] flex items-center justify-between">
+          <div className="text-micro uppercase tracking-[0.14em] text-accent-hi flex items-center justify-between">
             <span className="inline-flex items-center gap-1.5">
               <MapPin className="w-3 h-3" />
               <span>Planned Pins ({bodyPins.length})</span>
             </span>
           </div>
           {bodyPins.length === 0 ? (
-            <div className="text-[10px] text-[#5A6275] border border-[#242936]/70 bg-[#090A0D] p-2.5">
+            <div className="text-micro text-ink-tertiary border border-hairline/70 bg-surface-canvas p-2.5">
               No planned surface pins on {activeBody.name.replace("HIP 88323 ", "")} yet.
             </div>
           ) : (
@@ -1654,35 +1879,35 @@ export function PlanetaryMapView() {
                 return (
                   <div
                     key={pin.id}
-                    className="bg-[#090A0D] border border-[#242936] border-l-2 border-l-[#3B9EFF] p-2.5 space-y-1 text-[10px]"
+                    className="bg-surface-canvas border border-hairline border-l-2 border-l-accent p-2.5 space-y-1 text-micro"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[#EDF2FA] font-semibold truncate">
+                      <span className="text-ink font-semibold truncate">
                         {pin.label}
                       </span>
                       <button
                         type="button"
                         onClick={() => handleDeletePin(pin.id)}
                         title="Remove pin"
-                        className="text-[#5A6275] hover:text-[#F04E5E] cursor-pointer"
+                        className="text-ink-tertiary hover:text-status-warning cursor-pointer"
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>
                     </div>
-                    <div className="flex items-center justify-between text-[#8B93A7]">
+                    <div className="flex items-center justify-between text-ink-secondary">
                       <span>
                         {formatCoord(pin.latDeg, "N", "S")} ·{" "}
                         {formatCoord(pin.lonDeg, "E", "W")}
                       </span>
-                      <span className={`px-1 py-0.25 text-[8.5px] border ${badge.cls}`}>
+                      <span className={`px-1 py-0.25 text-micro border ${badge.cls}`}>
                         {badge.label}
                       </span>
                     </div>
                     {pin.note && (
-                      <div className="text-[#8B93A7] italic">{pin.note}</div>
+                      <div className="text-ink-secondary italic">{pin.note}</div>
                     )}
                     {distKm != null && bearing != null && (
-                      <div className="pt-1 border-t border-[#242936]/70 flex items-center justify-between text-[#38D9F5]">
+                      <div className="pt-1 border-t border-hairline/70 flex items-center justify-between text-accent-hi">
                         <span className="inline-flex items-center gap-1">
                           <Compass className="w-3 h-3" />
                           <span>
@@ -1702,7 +1927,7 @@ export function PlanetaryMapView() {
         {/* Surface Stations with Coordinates */}
         {bodyStations.length > 0 && (
           <section className="space-y-1.5">
-            <div className="text-[10px] uppercase tracking-[0.14em] text-[#5FD4B2]">
+            <div className="text-micro uppercase tracking-[0.14em] text-status-complete">
               Surface Stations ({bodyStations.length})
             </div>
             <div className="space-y-1.5">
@@ -1733,23 +1958,23 @@ export function PlanetaryMapView() {
                 return (
                   <div
                     key={st.marketId}
-                    className="bg-[#090A0D] border border-[#242936] border-l-2 border-l-[#5FD4B2] p-2.5 space-y-1 text-[10px]"
+                    className="bg-surface-canvas border border-hairline border-l-2 border-l-status-complete p-2.5 space-y-1 text-micro"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[#EDF2FA] font-semibold truncate">
+                      <span className="text-ink font-semibold truncate">
                         {st.name}
                       </span>
-                      <span className="text-[9px] text-[#8B93A7] shrink-0">
+                      <span className="text-micro text-ink-secondary shrink-0">
                         {st.stationType}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between text-[#8B93A7]">
+                    <div className="flex items-center justify-between text-ink-secondary">
                       <span>
                         {formatCoord(st.latitudeDeg!, "N", "S")} ·{" "}
                         {formatCoord(st.longitudeDeg!, "E", "W")}
                       </span>
                       <span
-                        className={`px-1 py-0.25 text-[8.5px] border ${
+                        className={`px-1 py-0.25 text-micro border ${
                           sunLightingBadge(elev).cls
                         }`}
                       >
@@ -1757,7 +1982,7 @@ export function PlanetaryMapView() {
                       </span>
                     </div>
                     {distKm != null && bearing != null && (
-                      <div className="pt-1 border-t border-[#242936]/70 flex items-center justify-between text-[#38D9F5]">
+                      <div className="pt-1 border-t border-hairline/70 flex items-center justify-between text-accent-hi">
                         <span className="inline-flex items-center gap-1">
                           <Compass className="w-3 h-3" />
                           <span>
@@ -1774,13 +1999,109 @@ export function PlanetaryMapView() {
           </section>
         )}
 
+        {/* Squadron Gallery Photo Pins (Plan 57) */}
+        <section className="space-y-1.5">
+          <div className="text-micro uppercase tracking-[0.14em] text-accent-hi flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5">
+              <Camera className="w-3 h-3 text-accent-hi" />
+              <span>Gallery Photos ({galleryPins.length})</span>
+            </span>
+            {galleryPins.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowGalleryPins((v) => !v)}
+                className={
+                  "px-1.5 py-0.5 text-micro border cursor-pointer " +
+                  (showGalleryPins
+                    ? "border-accent-hi/55 bg-accent-hi/15 text-accent-hi"
+                    : "border-hairline bg-surface-canvas text-ink-secondary")
+                }
+              >
+                {showGalleryPins ? "Pins On" : "Pins Off"}
+              </button>
+            )}
+          </div>
+          {galleryPins.length === 0 ? (
+            <div className="text-micro text-ink-tertiary border border-hairline/70 bg-surface-canvas p-2.5">
+              No geotagged Squadron Gallery photos on this body yet.
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {galleryPins.map((gpin) => {
+                const isSelected = gpin.messageId === selectedGalleryPinId;
+                return (
+                  <div
+                    key={gpin.messageId}
+                    className={
+                      "bg-surface-canvas border border-l-2 border-l-accent-hi p-2.5 space-y-1.5 text-micro " +
+                      (isSelected ? "border-accent-hi/75" : "border-hairline")
+                    }
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedGalleryPinId(isSelected ? null : gpin.messageId)
+                      }
+                      className="w-full text-left space-y-1 cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-ink font-medium truncate">
+                          {gpin.fileName}
+                        </span>
+                        <span className="text-micro text-accent-hi shrink-0">
+                          {gpin.authorCmdr}
+                        </span>
+                      </div>
+                      {gpin.caption.trim().length > 0 && (
+                        <div className="text-micro text-ink line-clamp-2">
+                          {gpin.caption}
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between text-ink-secondary">
+                        <span>
+                          {formatCoord(gpin.latitudeDeg, "N", "S")} ·{" "}
+                          {formatCoord(gpin.longitudeDeg, "E", "W")}
+                        </span>
+                        {gpin.altitudeM != null && (
+                          <span className="text-micro">
+                            ALT {formatAltitude(gpin.altitudeM)}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                    {isSelected && gpin.dataUrl && (
+                      <div className="pt-1.5 border-t border-hairline/80 space-y-1.5">
+                        <div className="relative">
+                          <img
+                            src={gpin.dataUrl}
+                            alt={gpin.caption || gpin.fileName}
+                            className="w-full h-auto max-h-44 object-cover border border-hairline bg-surface-canvas"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setSelectedGalleryPinId(null)}
+                            aria-label="Close photo preview"
+                            className="absolute top-1 right-1 p-0.5 bg-surface-canvas/85 border border-hairline text-ink hover:border-accent-hi cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
         {/* Observed Surface POIs / Settlements */}
         <section className="space-y-1.5">
-          <div className="text-[10px] uppercase tracking-[0.14em] text-[#4FB39A]">
+          <div className="text-micro uppercase tracking-[0.14em] text-status-complete">
             Observed Surface POIs ({bodyPois.length})
           </div>
           {bodyPois.length === 0 ? (
-            <div className="text-[10px] text-[#5A6275] border border-[#242936]/70 bg-[#090A0D] p-2.5">
+            <div className="text-micro text-ink-tertiary border border-hairline/70 bg-surface-canvas p-2.5">
               Approach settlements or touch down on this body in-game to record
               surface POI coordinates automatically.
             </div>
@@ -1819,24 +2140,24 @@ export function PlanetaryMapView() {
                 return (
                   <div
                     key={poi.poiKey}
-                    className="bg-[#090A0D] border border-[#242936] border-l-2 border-l-[#4FB39A] p-2.5 space-y-1 text-[10px]"
+                    className="bg-surface-canvas border border-hairline border-l-2 border-l-status-complete p-2.5 space-y-1 text-micro"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[#EDF2FA] font-medium truncate">
+                      <span className="text-ink font-medium truncate">
                         {poi.poiName}
                       </span>
-                      <span className="text-[9px] text-[#8B93A7] uppercase shrink-0">
+                      <span className="text-micro text-ink-secondary uppercase shrink-0">
                         {poi.category}
                       </span>
                     </div>
                     {hasCoords && elev != null ? (
-                      <div className="flex items-center justify-between text-[#8B93A7]">
+                      <div className="flex items-center justify-between text-ink-secondary">
                         <span>
                           {formatCoord(poi.latitudeDeg!, "N", "S")} ·{" "}
                           {formatCoord(poi.longitudeDeg!, "E", "W")}
                         </span>
                         <span
-                          className={`px-1 py-0.25 text-[8.5px] border ${
+                          className={`px-1 py-0.25 text-micro border ${
                             sunLightingBadge(elev).cls
                           }`}
                         >
@@ -1844,10 +2165,10 @@ export function PlanetaryMapView() {
                         </span>
                       </div>
                     ) : (
-                      <div className="text-[#5A6275]">Coordinates not logged</div>
+                      <div className="text-ink-tertiary">Coordinates not logged</div>
                     )}
                     {distKm != null && bearing != null && (
-                      <div className="pt-1 border-t border-[#242936]/70 flex items-center justify-between text-[#38D9F5]">
+                      <div className="pt-1 border-t border-hairline/70 flex items-center justify-between text-accent-hi">
                         <span className="inline-flex items-center gap-1">
                           <Compass className="w-3 h-3" />
                           <span>
@@ -1864,6 +2185,7 @@ export function PlanetaryMapView() {
           )}
         </section>
       </aside>
+      </div>
 
       {showTerrainModal && (
         <TerrainUnwrapModal

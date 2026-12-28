@@ -1,17 +1,26 @@
-import { useEffect, useMemo, useState } from "react";
-import { BookOpen, Compass, Hammer, Truck } from "lucide-react";
+import { useMemo, useState } from "react";
+import { BookOpen, Compass, Hammer, History, Truck } from "lucide-react";
 import { evaluateConstructionPlan } from "../../lib/trailblazers/planner";
-import { reportActiveSubTab } from "../../lib/telemetry/appContext";
+import { useBridgeSubTab } from "../../lib/bridge/useBridgeSubTab";
+import { summarizeConstructionCounts } from "../../lib/construction/constructionSummary";
+import { usePersistedSubTab } from "../../lib/shell/subTabMemory";
 import { useAppStore } from "../../store/appStore";
 import { ActiveShipCargoBar } from "./ActiveShipCargoBar";
 import { DockedMarketProvider } from "./DockedMarketContext";
 import { DockedStationBanner } from "./DockedStationBanner";
 import { FieldManualTab } from "./FieldManualTab";
+import { ConstructionTimelineTab } from "./ConstructionTimelineTab";
 import { HaulingTab } from "./HaulingTab";
 import { PlanningTab } from "./PlanningTab";
 import { SourcingDrawer } from "./SourcingDrawer";
 
-type ConstructionSubTab = "hauling" | "planning" | "manual";
+type ConstructionSubTab = "hauling" | "planning" | "timeline" | "manual";
+const CONSTRUCTION_TABS: readonly ConstructionSubTab[] = [
+  "hauling",
+  "planning",
+  "timeline",
+  "manual",
+];
 
 export function ConstructionPage() {
   const snapshot = useAppStore((s) => s.snapshot);
@@ -33,11 +42,12 @@ export function ConstructionPage() {
   const publicAssetsSyncedAt = snapshot?.publicAssetsSyncedAt ?? null;
   const localOnlyMode = snapshot?.localOnlyMode ?? false;
 
-  const [subTab, setSubTab] = useState<ConstructionSubTab>("hauling");
-
-  useEffect(() => {
-    reportActiveSubTab("construction", subTab);
-  }, [subTab]);
+  const [subTab, setSubTab] = usePersistedSubTab<ConstructionSubTab>(
+    "construction",
+    "hauling",
+    CONSTRUCTION_TABS
+  );
+  useBridgeSubTab("construction", CONSTRUCTION_TABS, subTab, setSubTab);
   const [sourcingTarget, setSourcingTarget] = useState<{
     name: string;
     deficit: number;
@@ -76,15 +86,42 @@ export function ConstructionPage() {
     return out;
   }, [depots, ledger]);
 
+  const availableDeficits = useMemo(() => {
+    const map = new Map<string, { name: string; deficit: number }>();
+    for (const d of depots) {
+      if (d.complete || d.failed) continue;
+      for (const r of d.resources) {
+        const rem = Math.max(0, r.required - r.provided);
+        if (rem <= 0) continue;
+        const key = r.name.toLowerCase();
+        const prev = map.get(key);
+        if (prev) prev.deficit += rem;
+        else map.set(key, { name: r.name, deficit: rem });
+      }
+    }
+    if (map.size === 0) {
+      for (const item of ledger?.shoppingList ?? []) {
+        if (item.plannedTons > 0) {
+          const key = item.name.toLowerCase();
+          const prev = map.get(key);
+          if (prev) prev.deficit += item.plannedTons;
+          else map.set(key, { name: item.name, deficit: item.plannedTons });
+        }
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.deficit - a.deficit);
+  }, [depots, ledger]);
+
   const handleFocusBody = (bodyId: number) => {
     requestCameraFocus("selected_body", bodyId);
     setActiveView("map3d");
   };
 
-  const activeDepotsCount = useMemo(
-    () => depots.filter((d) => !d.complete && !d.failed).length,
-    [depots]
+  const constructionCounts = useMemo(
+    () => summarizeConstructionCounts(depots, plans),
+    [depots, plans]
   );
+  const activeDepotsCount = constructionCounts.activeDepots;
 
   const tabs: Array<{
     id: ConstructionSubTab;
@@ -94,38 +131,39 @@ export function ConstructionPage() {
   }> = [
     { id: "hauling", label: "Hauling", count: activeDepotsCount, icon: Truck },
     { id: "planning", label: "Planning", count: plans.length, icon: Compass },
+    { id: "timeline", label: "Timeline", icon: History },
     { id: "manual", label: "Field Manual", icon: BookOpen },
   ];
 
   return (
     <DockedMarketProvider refreshKey={snapshot}>
-    <div className="flex-1 min-h-0 flex overflow-hidden bg-[#07080B]">
+    <div className="flex-1 min-h-0 flex overflow-hidden bg-surface-canvas">
       <div className="flex-1 min-w-0 flex flex-col min-h-0">
         {/* Unified Construction Command Header + Sub-Navigation */}
-        <header className="border-b border-[#262D3D] bg-[#11141C]/95 px-5 lg:px-7 pt-3.5 shrink-0">
+        <header className="border-b border-hairline bg-surface-panel/95 px-5 lg:px-7 pt-3.5 shrink-0">
           <div className="max-w-[1680px] mx-auto w-full space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
-                <h1 className="text-base font-display font-semibold text-[#EEF1F7] flex items-center gap-2.5">
-                  <Hammer className="w-4 h-4 text-[#3B9EFF] shrink-0" />
-                  <span>HIP 88323 Colony Construction</span>
-                  <span className="text-[10px] font-mono-tabular uppercase tracking-[0.14em] text-[#656E85]">
+                <h1 className="text-base font-display font-semibold text-ink flex items-center gap-2.5">
+                  <Hammer className="w-4 h-4 text-accent shrink-0" />
+                  <span>{snapshot?.systemName || "HIP 88323"} Colony Construction</span>
+                  <span className="text-micro font-mono-tabular uppercase tracking-[0.14em] text-ink-tertiary">
                     · {activeLayer === "global" ? "Global YTEC" : "Local Sandbox"}
                   </span>
                 </h1>
-                <p className="text-xs text-[#9AA3B8] mt-0.5 truncate">
+                <p className="text-xs text-ink-secondary mt-0.5 truncate">
                   Live Trailblazers depot manifests, architect blueprint ledger,
                   and colony field manual.
                 </p>
               </div>
 
               {ledger && (
-                <div className="flex flex-wrap items-center gap-1.5 font-mono-tabular text-[10px] whitespace-nowrap">
+                <div className="flex flex-wrap items-center gap-1.5 font-mono-tabular text-micro whitespace-nowrap">
                   <span
                     className={`px-2 py-1 border ${
                       ledger.t2Balance < 0
-                        ? "border-[#D93848]/50 bg-[#D93848]/12 text-[#F04E5E]"
-                        : "border-[#4FB39A]/40 bg-[#4FB39A]/10 text-[#4FB39A]"
+                        ? "border-status-critical/50 bg-status-critical/12 text-status-warning"
+                        : "border-status-complete/40 bg-status-complete/10 text-status-complete"
                     }`}
                   >
                     T2 NET{" "}
@@ -138,8 +176,8 @@ export function ConstructionPage() {
                   <span
                     className={`px-2 py-1 border ${
                       ledger.t3Balance < 0
-                        ? "border-[#D93848]/50 bg-[#D93848]/12 text-[#F04E5E]"
-                        : "border-[#3B9EFF]/40 bg-[#3B9EFF]/10 text-[#6CC6FF]"
+                        ? "border-status-critical/50 bg-status-critical/12 text-status-warning"
+                        : "border-accent/40 bg-accent/10 text-accent-hi"
                     }`}
                   >
                     T3 NET{" "}
@@ -149,34 +187,34 @@ export function ConstructionPage() {
                         : ledger.t3Balance}
                     </strong>
                   </span>
-                  <span className="hidden xl:inline-flex items-center gap-2 px-2 py-1 border border-[#242936] bg-[#090A0D] text-[#8B93A7]">
+                  <span className="hidden xl:inline-flex items-center gap-2 px-2 py-1 border border-hairline bg-surface-canvas text-ink-secondary">
                     <span>
                       POP{" "}
-                      <strong className="text-[#E6E8EE]">
+                      <strong className="text-ink">
                         {ledger.stats.population >= 0 ? "+" : ""}
                         {ledger.stats.population}
                       </strong>
                     </span>
-                    <span className="text-[#32394B]">·</span>
+                    <span className="text-ink-disabled">·</span>
                     <span>
                       SEC{" "}
-                      <strong className="text-[#E6E8EE]">
+                      <strong className="text-ink">
                         {ledger.stats.security >= 0 ? "+" : ""}
                         {ledger.stats.security}
                       </strong>
                     </span>
-                    <span className="text-[#32394B]">·</span>
+                    <span className="text-ink-disabled">·</span>
                     <span>
                       TEC{" "}
-                      <strong className="text-[#E6E8EE]">
+                      <strong className="text-ink">
                         {ledger.stats.techLevel >= 0 ? "+" : ""}
                         {ledger.stats.techLevel}
                       </strong>
                     </span>
-                    <span className="text-[#32394B]">·</span>
+                    <span className="text-ink-disabled">·</span>
                     <span>
                       DEV{" "}
-                      <strong className="text-[#E6E8EE]">
+                      <strong className="text-ink">
                         {ledger.stats.developmentLevel >= 0 ? "+" : ""}
                         {ledger.stats.developmentLevel}
                       </strong>
@@ -187,7 +225,7 @@ export function ConstructionPage() {
             </div>
 
             <div className="flex items-center justify-between gap-3">
-              <nav className="flex items-center gap-1 font-mono-tabular text-[11px] overflow-x-auto">
+              <nav className="flex items-center gap-1 font-mono-tabular text-caption overflow-x-auto">
                 {tabs.map((tab) => {
                   const Icon = tab.icon;
                   const active = subTab === tab.id;
@@ -198,22 +236,22 @@ export function ConstructionPage() {
                       onClick={() => setSubTab(tab.id)}
                       className={`px-3 py-1.5 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors border-b-2 ${
                         active
-                          ? "border-[#3B9EFF] bg-[#3B9EFF]/12 text-[#EDF2FA]"
-                          : "border-transparent text-[#8B93A7] hover:text-[#E6E8EE] hover:bg-[#161922]/60"
+                          ? "border-accent bg-accent/12 text-ink"
+                          : "border-transparent text-ink-secondary hover:text-ink hover:bg-surface-elevated/60"
                       }`}
                     >
                       <Icon
                         className={`w-3.5 h-3.5 ${
-                          active ? "text-[#6CC6FF]" : "text-[#8B93A7]"
+                          active ? "text-accent-hi" : "text-ink-secondary"
                         }`}
                       />
                       <span>{tab.label}</span>
                       {tab.count != null && (
                         <span
-                          className={`px-1.5 py-0.25 text-[9px] border ${
+                          className={`px-1.5 py-0.25 text-micro border ${
                             active
-                              ? "border-[#3B9EFF]/45 bg-[#3B9EFF]/15 text-[#6CC6FF]"
-                              : "border-[#242936] bg-[#090A0D] text-[#8B93A7]"
+                              ? "border-accent/45 bg-accent/15 text-accent-hi"
+                              : "border-hairline bg-surface-canvas text-ink-secondary"
                           }`}
                         >
                           {tab.count}
@@ -224,11 +262,24 @@ export function ConstructionPage() {
                 })}
               </nav>
 
-              <span className="hidden md:inline font-mono-tabular text-[10px] text-[#8B93A7] whitespace-nowrap">
-                {activeDepotsCount} Active Depot
-                {activeDepotsCount === 1 ? "" : "s"} · {carriers.length} Carrier
-                {carriers.length === 1 ? "" : "s"}
-              </span>
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSourcingTarget({
+                      name: "__MULTI__",
+                      deficit: profile?.shipCargoCapacity ?? 720,
+                    })
+                  }
+                  className="px-2.5 py-1 border border-accent/60 bg-accent/15 hover:bg-accent/25 text-accent-hi font-mono-tabular text-micro uppercase tracking-wider cursor-pointer whitespace-nowrap"
+                >
+                  Multi-Commodity Search
+                </button>
+                <span className="hidden md:inline font-mono-tabular text-micro text-ink-secondary whitespace-nowrap">
+                  {constructionCounts.summaryLine} · {carriers.length} Carrier
+                  {carriers.length === 1 ? "" : "s"}
+                </span>
+              </div>
             </div>
           </div>
         </header>
@@ -257,6 +308,7 @@ export function ConstructionPage() {
           {subTab === "hauling" && (
             <HaulingTab
               depots={depots}
+              plannedSlotsCount={constructionCounts.plannedSlots}
               carriers={carriers}
               claims={claims}
               catalog={catalog}
@@ -290,6 +342,8 @@ export function ConstructionPage() {
             />
           )}
 
+          {subTab === "timeline" && <ConstructionTimelineTab />}
+
           {subTab === "manual" && (
             <FieldManualTab catalog={catalog} ledger={ledger} />
           )}
@@ -297,11 +351,12 @@ export function ConstructionPage() {
         </div>
       </div>
 
-      {/* Read-only Spansh sourcing side drawer */}
+      {/* Read-only Spansh multi-commodity one-stop sourcing side drawer */}
       {sourcingTarget && (
         <SourcingDrawer
           commodityName={sourcingTarget.name}
           defaultMinSupply={sourcingTarget.deficit}
+          availableDeficits={availableDeficits}
           onClose={() => setSourcingTarget(null)}
         />
       )}

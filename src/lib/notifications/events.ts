@@ -97,15 +97,18 @@ function conflictKey(f1: string, f2: string): string {
 }
 
 function shortBodyName(snap: SystemSnapshot, bodyId: number | null): string {
-  if (bodyId == null) return "HIP 88323";
+  const sysName = snap.systemName || "HIP 88323";
+  if (bodyId == null) return sysName;
   const b = snap.bodies.find((x) => x.bodyId === bodyId);
-  return b ? b.name.replace(/^HIP 88323\s*/i, "") : `Body #${bodyId}`;
+  if (!b) return `Body #${bodyId}`;
+  const escaped = sysName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return b.name.replace(new RegExp(`^${escaped}\\s*`, "i"), "").trim() || b.name;
 }
 
 /**
  * Pure snapshot diff detector.
- * Returns zero events on initial boot (`prev === null`) so launching the app
- * never floods the screen with historical state.
+ * Returns zero events on initial boot (`prev === null`) or when switching between
+ * different managed star systems so cross-system transitions never fire false alerts.
  */
 export function diffSnapshotsForEvents(
   prev: SystemSnapshot | null,
@@ -113,6 +116,9 @@ export function diffSnapshotsForEvents(
   nowMs: number = Date.now()
 ): AppNotificationEvent[] {
   if (!prev) return [];
+  if (prev.systemAddress !== next.systemAddress) return [];
+  const activeSysName = next.systemName || "HIP 88323";
+  const activeSysUpper = activeSysName.toUpperCase();
   const events: AppNotificationEvent[] = [];
 
   // 1. Construction Depots: new, completed, and 50%/90% milestones
@@ -240,7 +246,7 @@ export function diffSnapshotsForEvents(
                   ? "warning"
                   : "info",
               title: `BGS State: ${st}`,
-              detail: `${nextCtrlName} entered ${st} in HIP 88323.`,
+              detail: `${nextCtrlName} entered ${st} in ${activeSysName}.`,
               actionView: "factions",
               dedupeKey: `bgs:state:${nextCtrlName}:${st.toLowerCase()}`,
               durationMs: 7500,
@@ -261,13 +267,13 @@ export function diffSnapshotsForEvents(
     const newSys = (c.currentSystem ?? "").trim();
     const label = c.name ? `${c.name} [${c.callsign}]` : c.callsign;
     if (oldSys && newSys && oldSys.toUpperCase() !== newSys.toUpperCase()) {
-      const arrivedHip = newSys.toUpperCase() === "HIP 88323";
+      const arrivedActive = newSys.toUpperCase() === activeSysUpper;
       events.push(
         createNotificationEvent({
           type: "carrier_moved",
           category: "carrier",
-          severity: arrivedHip ? "success" : "info",
-          title: arrivedHip ? "Carrier Arrived in HIP 88323" : "Carrier Departed",
+          severity: arrivedActive ? "success" : "info",
+          title: arrivedActive ? `Carrier Arrived in ${activeSysName}` : "Carrier Departed",
           detail: `${label} jumped ${oldSys} -> ${newSys}.`,
           actionView: "carriers",
           actionBodyId: c.parkedBodyId,
@@ -279,7 +285,7 @@ export function diffSnapshotsForEvents(
     } else if (
       old.parkedBodyId !== c.parkedBodyId &&
       c.parkedBodyId != null &&
-      newSys.toUpperCase() === "HIP 88323"
+      newSys.toUpperCase() === activeSysUpper
     ) {
       events.push(
         createNotificationEvent({
@@ -319,7 +325,7 @@ export function diffSnapshotsForEvents(
           category: "trade",
           severity: "success",
           title: "Depot Cargo Ready",
-          detail: `Docked at ${next.pilot.dockedStation ?? "station"} with ${matchingTons.toLocaleString()} t needed by active HIP 88323 depots.`,
+          detail: `Docked at ${next.pilot.dockedStation ?? "station"} with ${matchingTons.toLocaleString()} t needed by active ${activeSysName} depots.`,
           actionView: "construction",
           dedupeKey: `trade:dock:${next.pilot.dockedMarketId ?? "s"}:${matchingTons}`,
           durationMs: 6500,

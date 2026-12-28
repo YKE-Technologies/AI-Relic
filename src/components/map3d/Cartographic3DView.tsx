@@ -34,6 +34,7 @@ import {
   sampleLocalOrbitMeters,
   type Vec3,
 } from "../../lib/orbital/kepler";
+import { stripSystemPrefix } from "../../lib/orbital/orreryLayout";
 import {
   evaluatePilotTrack,
   projectPilotToCompressedScene,
@@ -55,6 +56,7 @@ import {
   type CameraFocusPreset,
 } from "../../store/appStore";
 import { BodyInspector } from "./BodyInspector";
+import { MapScaleBreadcrumb } from "../galaxy/MapScaleBreadcrumb";
 import {
   createAdaptiveGridMesh,
   createStarGlowTexture,
@@ -64,6 +66,7 @@ import {
   type CameraAnglePreset,
 } from "./sceneHelpers";
 import { TimeController } from "./TimeController";
+import { SystemSwitchOverlay } from "./SystemSwitchOverlay";
 
 const TRUE_SCALE_METERS_PER_UNIT = 1e6; // 1 scene unit = 1,000 km (so C 4 a = 0.638 units, Star A = 1,589 units, 30k LS = 9,000,000 units)
 
@@ -94,6 +97,11 @@ export function Cartographic3DView({
 }: Cartographic3DViewProps = {}) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const labelsLayerRef = useRef<HTMLDivElement | null>(null);
+  // Plan 38: the WebGL renderer + canvas live for the whole component lifetime,
+  // not per system, so switching systems never rebuilds the WebGL context.
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const [rendererEpoch, setRendererEpoch] = useState(0);
+  const [emptySystemNotice, setEmptySystemNotice] = useState<string | null>(null);
   const onSelectBodyRef = useRef(onSelectBody);
   onSelectBodyRef.current = onSelectBody;
 
@@ -112,6 +120,7 @@ export function Cartographic3DView({
   const gridOpacity = useAppStore((s) => s.gridOpacity);
   const focusRequest = useAppStore((s) => s.focusRequest);
   const activeLayer = useAppStore((s) => s.activeLayer);
+  const transitionPhase = useAppStore((s) => s.systemTransition.phase);
 
   const setSelectedBodyId = useAppStore((s) => s.setSelectedBodyId);
   const setActiveView = useAppStore((s) => s.setActiveView);
@@ -135,20 +144,25 @@ export function Cartographic3DView({
     [snapshot?.systemBgs]
   );
 
+  const activeSystemAddress = snapshot?.systemAddress ?? 560182888811;
+  const activeSystemName = snapshot?.systemName ?? "HIP 88323";
+  const activeSystemUpper = activeSystemName.toUpperCase();
+  const isHip88323 = activeSystemAddress === 560182888811;
+
   const bodies = snapshot?.bodies ?? [];
   const bodiesTopologyKey = useMemo(
-    () => bodies.map((b) => b.bodyId).join(","),
-    [bodies]
+    () => `${activeSystemAddress}:${bodies.map((b) => b.bodyId).join(",")}`,
+    [activeSystemAddress, bodies]
   );
 
   const hipCarriers = useMemo(
     () =>
       (snapshot?.carriers ?? []).filter(
         (c) =>
-          c.currentSystem?.toUpperCase() === "HIP 88323" &&
+          c.currentSystem?.toUpperCase() === activeSystemUpper &&
           c.parkedBodyId !== null
       ),
-    [snapshot?.carriers]
+    [snapshot?.carriers, activeSystemUpper]
   );
   const carriersKey = useMemo(
     () =>
@@ -261,6 +275,8 @@ export function Cartographic3DView({
     }
     return norm;
   }, [bodies]);
+  const velocityNormMapRef = useRef(velocityNormMap);
+  velocityNormMapRef.current = velocityNormMap;
 
   // Ref holding live camera/scene handles for focus jumps, camera mode swap, & carrier beacon sync without rebuilding WebGL
   const runtimeRef = useRef<{
@@ -500,7 +516,7 @@ export function Cartographic3DView({
     if (preset === "whole_system") {
       const dist = isTrue
         ? 9_500_000
-        : Math.max(26, compressedLayout.rootExtentVis * 1.65);
+        : Math.max(12, compressedLayout.rootExtentVis * 1.65);
       focusOn(null, new THREE.Vector3(0.55, 0.58, 0.8), dist);
     } else if (preset === "star_a") {
       const node = compressedLayout.nodes.get(1);
@@ -533,12 +549,110 @@ export function Cartographic3DView({
     }
   }, [focusRequest, bodies.length, compressedLayout, projectionMode]);
 
+  // Plan 38: create the persistent renderer lazily; reused by every scene rebuild.
+  const ensureRenderer = (
+    container: HTMLDivElement,
+    width: number,
+    height: number
+  ): THREE.WebGLRenderer => {
+    const existing = rendererRef.current;
+    if (existing) {
+      if (existing.domElement.parentElement !== container) {
+        container.appendChild(existing.domElement);
+      }
+      existing.setSize(width, height);
+      return existing;
+    }
+    const created = new THREE.WebGLRenderer({
+      antialias: true,
+      logarithmicDepthBuffer: true,
+      powerPreference: "high-performance",
+    });
+    created.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    created.setSize(width, height);
+    created.domElement.addEventListener("webglcontextlost", (ev) => {
+      // Allow the browser to restore the context instead of leaving a dead canvas.
+      ev.preventDefault();
+    });
+    created.domElement.addEventListener("webglcontextrestored", () => {
+      setRendererEpoch((n) => n + 1);
+    });
+    container.appendChild(created.domElement);
+    rendererRef.current = created;
+    return created;
+  };
+
+  // Plan 38: full renderer disposal only on component unmount.
+  useEffect(() => {
+    return () => {
+      const renderer = rendererRef.current;
+      if (!renderer) return;
+      renderer.dispose();
+      renderer.forceContextLoss();
+      renderer.domElement.remove();
+      rendererRef.current = null;
+    };
+  }, []);
+
+  // Plan 38: systems adopted outside switchManagedSystem (adoption/import/journal)
+  // still get a transition. Declared before the scene effect so the scene build
+  // that follows sees the transition and can report settling.
+  const prevSystemAddressRef = useRef<number | null>(null);
+  const snapshotSystemAddress = snapshot?.systemAddress ?? null;
+  useEffect(() => {
+    const addr = snapshotSystemAddress;
+    const prev = prevSystemAddressRef.current;
+    if (addr != null) prevSystemAddressRef.current = addr;
+    if (addr == null || prev == null || prev === addr) return;
+    const store = useAppStore.getState();
+    const t = store.systemTransition;
+    if (t.phase === "idle") {
+      const seq = store.beginSystemTransition(
+        addr,
+        store.snapshot?.systemName ?? null,
+        prev
+      );
+      store.markSystemTransitionPhase(seq, "building-scene");
+    } else if (
+      t.phase === "switching" &&
+      (t.toAddress == null || t.toAddress === addr)
+    ) {
+      store.markSystemTransitionPhase(t.seq, "building-scene");
+    }
+  }, [snapshotSystemAddress]);
+
   // Main Three.js Scene lifecycle (rebuilt ONLY when body topology or projectionMode changes — never on journal updates!)
   useEffect(() => {
     const container = containerRef.current;
     const labelsLayer = labelsLayerRef.current;
     const activeBodies = bodiesRef.current;
-    if (!container || !labelsLayer || activeBodies.length === 0) return;
+    if (!container || !labelsLayer) return;
+    if (activeBodies.length === 0) {
+      // Plan 38: keep the canvas mounted; clear only labels and show a notice.
+      ensureRenderer(
+        container,
+        container.clientWidth || 800,
+        container.clientHeight || 600
+      );
+      labelsLayer.innerHTML = "";
+      runtimeRef.current = null;
+      const snap = useAppStore.getState().snapshot;
+      const name = snap?.systemName || activeSystemName;
+      const notice = "No orbital bodies recorded for " + name;
+      setEmptySystemNotice(notice);
+      const t = useAppStore.getState().systemTransition;
+      if (
+        snap &&
+        t.phase !== "idle" &&
+        t.phase !== "error" &&
+        (t.toAddress == null || t.toAddress === snap.systemAddress)
+      ) {
+        useAppStore.getState().markSystemTransitionPhase(t.seq, "error", notice);
+      }
+      return () => {
+        setEmptySystemNotice(null);
+      };
+    }
 
     const width = container.clientWidth || 800;
     const height = container.clientHeight || 600;
@@ -577,15 +691,7 @@ export function Cartographic3DView({
     let activeCam: THREE.PerspectiveCamera | THREE.OrthographicCamera =
       activeCameraMode === "isometric" ? orthoCam : perspCam;
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      logarithmicDepthBuffer: true,
-      powerPreference: "high-performance",
-    });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(width, height);
-    container.innerHTML = "";
-    container.appendChild(renderer.domElement);
+    const renderer = ensureRenderer(container, width, height);
 
     const controls = new OrbitControls(activeCam, renderer.domElement);
     controls.enableDamping = true;
@@ -835,14 +941,16 @@ export function Cartographic3DView({
       lagrangeMarkerPool.push(m);
     }
     const bodyMassMap = new Map<number, number>();
-    for (const b of bodies) {
+    for (const b of activeBodies) {
       bodyMassMap.set(b.bodyId, bodyMassKg(b));
     }
-    // Barycentre #2 (B–C) combined mass for BC–BC 1 / BC–BC 2 Lagrange calculations
-    bodyMassMap.set(
-      2,
-      (bodyMassMap.get(3) ?? 0) + (bodyMassMap.get(4) ?? 0)
-    );
+    // Barycentre #2 (B–C) combined mass for HIP 88323 BC–BC 1 / BC–BC 2 Lagrange calculations
+    if (isHip88323) {
+      bodyMassMap.set(
+        2,
+        (bodyMassMap.get(3) ?? 0) + (bodyMassMap.get(4) ?? 0)
+      );
+    }
 
     const getOrCreatePilotHandle = (
       userId: string,
@@ -889,7 +997,7 @@ export function Cartographic3DView({
       const labelEl = document.createElement("button");
       labelEl.type = "button";
       labelEl.className =
-        "absolute top-0 left-0 px-1.5 py-0.5 text-[9px] font-mono-tabular tracking-wider pointer-events-auto cursor-pointer border whitespace-nowrap";
+        "absolute top-0 left-0 px-1.5 py-0.5 text-micro font-mono-tabular tracking-wider pointer-events-auto cursor-pointer border whitespace-nowrap";
       labelEl.style.transform = "translate3d(-9999px, -9999px, 0)";
       labelEl.style.zIndex = "26";
       labelsLayer.appendChild(labelEl);
@@ -1101,9 +1209,9 @@ export function Cartographic3DView({
       if (body.bodyType !== "Barycentre") {
         const el = document.createElement("button");
         el.type = "button";
-        el.textContent = body.name.replace("HIP 88323 ", "");
+        el.textContent = stripSystemPrefix(body.name, activeSystemName);
         el.className =
-          "absolute top-0 left-0 px-1.5 py-0.5 text-[9px] font-mono-tabular tracking-wider pointer-events-auto cursor-pointer border transition-colors whitespace-nowrap";
+          "absolute top-0 left-0 px-1.5 py-0.5 text-micro font-mono-tabular tracking-wider pointer-events-auto cursor-pointer border transition-colors whitespace-nowrap";
         el.style.transform = "translate3d(-9999px, -9999px, 0)";
         el.onclick = (ev) => {
           ev.stopPropagation();
@@ -1112,6 +1220,13 @@ export function Cartographic3DView({
         };
         el.ondblclick = (ev) => {
           ev.stopPropagation();
+          // Plan 39 F4: same D8 rule as the canvas double-click — a landable
+          // planet opens Planetary unless embedded; everything else focuses.
+          if (!embedded && body.bodyType === "Planet" && body.landable) {
+            useAppStore.getState().setSelectedBodyId(body.bodyId);
+            useAppStore.getState().enterBodyFromSystem(body.bodyId);
+            return;
+          }
           useAppStore
             .getState()
             .requestCameraFocus("selected_body", body.bodyId);
@@ -1176,11 +1291,23 @@ export function Cartographic3DView({
       return out;
     };
 
+    const anchorInThisSystem = (a: {
+      systemAddress?: number | null;
+      inHip88323: boolean;
+    }): boolean => {
+      if (a.systemAddress != null) return a.systemAddress === activeSystemAddress;
+      return isHip88323 && a.inHip88323;
+    };
+
     const resolveOwnShipFrame = (
       posMap: Map<number, Vec3>
     ): { target: THREE.Vector3; distance: number; hostBodyId: number | null } | null => {
       const selfAnchor = useAppStore.getState().liveTelemetry?.selfAnchor;
-      if (!selfAnchor || !selfAnchor.inHip88323 || selfAnchor.mode === "offline") {
+      if (
+        !selfAnchor ||
+        !anchorInThisSystem(selfAnchor) ||
+        selfAnchor.mode === "offline"
+      ) {
         return null;
       }
       const realNowS = Date.now() / 1000;
@@ -1489,13 +1616,48 @@ export function Cartographic3DView({
       }
       const hitId = pickBodyAtEvent(ev);
       if (hitId !== null) {
+        if (!embedded) {
+          const hitBody = bodiesRef.current.find((b) => b.bodyId === hitId);
+          if (hitBody && hitBody.bodyType === "Planet" && hitBody.landable) {
+            useAppStore.getState().enterBodyFromSystem(hitId);
+            return;
+          }
+        }
         useAppStore.getState().requestCameraFocus("selected_body", hitId);
+      }
+    };
+
+    let zoomOutStreak = 0;
+    let lastZoomOutMs = 0;
+    const onWheelStepUp = (ev: WheelEvent) => {
+      if (embedded) return;
+      const st = useAppStore.getState();
+      if (!st.mapNav.zoomOutStepUpEnabled || ev.deltaY <= 0) {
+        zoomOutStreak = 0;
+        return;
+      }
+      const atMaxOut =
+        activeCam === perspCam
+          ? perspCam.position.distanceTo(controls.target) >=
+            controls.maxDistance * 0.94
+          : orthoCam.zoom <= controls.minZoom * 1.06;
+      if (atMaxOut) {
+        const now = performance.now();
+        zoomOutStreak = now - lastZoomOutMs < 900 ? zoomOutStreak + 1 : 1;
+        lastZoomOutMs = now;
+        if (zoomOutStreak >= 3) {
+          zoomOutStreak = 0;
+          st.stepUpMapScale();
+        }
+      } else {
+        zoomOutStreak = 0;
       }
     };
 
     renderer.domElement.addEventListener("pointerdown", onPointerDown);
     renderer.domElement.addEventListener("click", onClick);
     renderer.domElement.addEventListener("dblclick", onDblClick);
+    renderer.domElement.addEventListener("wheel", onWheelStepUp, { passive: true });
 
     // Keyboard camera flight controls (WASD horizontal, Q/E vertical, Shift boost)
     const keysDown = new Set<string>();
@@ -1580,10 +1742,11 @@ export function Cartographic3DView({
       const accentHex = state.activeLayer === "global" ? 0x3b9eff : 0xd93848;
       reticleMat.color.setHex(accentHex);
 
-      // Update star light sources
-      const pStarA = posMap.get(1);
+      // Update star light sources (supports both HIP 88323 and dynamically adopted single/multi-star systems)
+      const starsInScene = bodies.filter((b) => b.bodyType === "Star");
+      const pStarA = posMap.get(1) ?? (starsInScene[0] ? posMap.get(starsInScene[0].bodyId) : undefined);
       if (pStarA) starALight.position.set(pStarA.x, pStarA.y, pStarA.z);
-      const pStarB = posMap.get(3);
+      const pStarB = posMap.get(3) ?? (starsInScene[1] ? posMap.get(starsInScene[1].bodyId) : undefined);
       if (pStarB) starBLight.position.set(pStarB.x, pStarB.y, pStarB.z);
 
       // Update all body positions, parent-attached orbit paths, and depth drop-stems
@@ -1598,7 +1761,7 @@ export function Cartographic3DView({
         if (handle.orbitLine && handle.orbitMaterial) {
           handle.orbitLine.position.set(parentPos.x, parentPos.y, parentPos.z);
           if (state.showThermalVelocity) {
-            const vNorm = velocityNormMap.get(b.bodyId) ?? 0.3;
+            const vNorm = velocityNormMapRef.current.get(b.bodyId) ?? 0.3;
             const c = thermalRampRgb(vNorm);
             handle.orbitMaterial.color.setRGB(c.r, c.g, c.b);
             handle.orbitMaterial.opacity = 0.78;
@@ -1606,15 +1769,15 @@ export function Cartographic3DView({
             handle.orbitMaterial.color.setHex(accentHex);
             handle.orbitMaterial.opacity = 0.92;
           } else {
+            const isHipBcBary = isHip88323 && b.bodyId === 2;
             handle.orbitMaterial.color.setHex(
-              b.bodyType === "Star" || b.bodyId === 2 ? 0x52607d : 0x30384c
+              b.bodyType === "Star" || isHipBcBary ? 0x52607d : 0x30384c
             );
-            handle.orbitMaterial.opacity =
-              b.bodyId === 2
-                ? 0.56
-                : b.bodyType === "Barycentre"
-                  ? 0.3
-                  : 0.55;
+            handle.orbitMaterial.opacity = isHipBcBary
+              ? 0.56
+              : b.bodyType === "Barycentre"
+                ? 0.3
+                : 0.55;
           }
         }
 
@@ -1848,7 +2011,9 @@ export function Cartographic3DView({
         const lMarkerScale = isTrue
           ? Math.max(0.25, camDist * 0.008)
           : Math.min(0.22, Math.max(0.02, camDist * 0.0065));
-        for (const pair of HIP_88323_LAGRANGE_PAIRS) {
+        const isHip88323Scene =
+          (state.snapshot?.systemAddress ?? 560182888811) === 560182888811;
+        for (const pair of isHip88323Scene ? HIP_88323_LAGRANGE_PAIRS : []) {
           const p1 = posMap.get(pair.primaryId);
           const p2 = posMap.get(pair.secondaryId);
           const m1 = bodyMassMap.get(pair.primaryId) ?? 0;
@@ -1881,7 +2046,7 @@ export function Cartographic3DView({
         reticleMesh.visible = true;
         reticleMesh.position.set(selPos.x, selPos.y, selPos.z);
         const layoutNode = compressedLayout.nodes.get(selId);
-        const selBody = bodies.find((b) => b.bodyId === selId);
+        const selBody = bodiesRef.current.find((b) => b.bodyId === selId);
         const trueR = (selBody?.radiusM ?? 2_000_000) / TRUE_SCALE_METERS_PER_UNIT;
         const rBase = isTrue
           ? Math.max(trueR * 1.35, camDist * 0.012)
@@ -1901,7 +2066,7 @@ export function Cartographic3DView({
           ? [
               ...(liveTel.selfAnchor ? [liveTel.selfAnchor] : []),
               ...liveTel.remoteAnchors,
-            ].filter((a) => a.inHip88323 && a.mode !== "offline")
+            ].filter((a) => anchorInThisSystem(a) && a.mode !== "offline")
           : [];
 
       const seenPilotIds = new Set<string>();
@@ -2127,20 +2292,35 @@ export function Cartographic3DView({
             (c) => c.parkedBodyId === id
           );
           const hasActivity = bodySites.length > 0 || bodyCarriers.length > 0;
-          const parentHandle = handles.get(handle.body.parentId);
-          const isStarBarycentreChild =
-            handle.body.bodyType === "Planet" &&
-            parentHandle?.body.bodyType === "Barycentre" &&
-            (parentHandle.body.parentType === "Star" ||
-              parentHandle.body.parentId === 2);
+          let isStarBarycentreChild = false;
+          if (handle.body.bodyType === "Planet") {
+            let curParent = handles.get(handle.body.parentId);
+            let hops = 0;
+            while (curParent && curParent.body.bodyType === "Barycentre" && hops < 6) {
+              if (
+                curParent.body.parentType === "Star" ||
+                curParent.body.parentId === 0 ||
+                !handles.has(curParent.body.parentId)
+              ) {
+                isStarBarycentreChild = true;
+                break;
+              }
+              const nextP = handles.get(curParent.body.parentId);
+              if (nextP?.body.bodyType === "Star") {
+                isStarBarycentreChild = true;
+                break;
+              }
+              curParent = nextP;
+              hops += 1;
+            }
+          }
           const isMajor =
             isStar ||
             isSel ||
             hasActivity ||
             handle.body.parentType === "Star" ||
             isStarBarycentreChild ||
-            handle.body.bodyId === 46 ||
-            handle.body.bodyId === 54;
+            (isHip88323 && (handle.body.bodyId === 46 || handle.body.bodyId === 54));
 
           const showThis = isMajor || camDist < (isTrue ? 200_000 : 18);
           if (!showThis) {
@@ -2160,7 +2340,7 @@ export function Cartographic3DView({
             continue;
           }
 
-          const shortName = handle.body.name.replace("HIP 88323 ", "");
+          const shortName = stripSystemPrefix(handle.body.name, activeSystemName);
           const activeSuffix =
             activeSitesCount > 0 ? ` · ⚒${activeSitesCount}` : "";
           const builtSuffix =
@@ -2262,12 +2442,45 @@ export function Cartographic3DView({
 
     rafId = requestAnimationFrame(animate);
 
+    // Plan 38: once initial framing is applied and two frames have rendered,
+    // the new system counts as settled and the overlay may fade out.
+    const transitionAtBuild = useAppStore.getState().systemTransition;
+    const builtAddress = useAppStore.getState().snapshot?.systemAddress ?? null;
+    let settleRaf1 = 0;
+    let settleRaf2 = 0;
+    if (
+      transitionAtBuild.phase !== "idle" &&
+      transitionAtBuild.phase !== "error" &&
+      (transitionAtBuild.toAddress == null ||
+        transitionAtBuild.toAddress === builtAddress)
+    ) {
+      settleRaf1 = requestAnimationFrame(() => {
+        settleRaf2 = requestAnimationFrame(() => {
+          const t = useAppStore.getState().systemTransition;
+          if (
+            t.seq === transitionAtBuild.seq &&
+            (t.phase === "switching" || t.phase === "building-scene")
+          ) {
+            useAppStore.getState().markSystemTransitionPhase(t.seq, "settling");
+          }
+        });
+      });
+    }
+
+    // Plan 53 F3: bridge capture can request an immediate redraw.
+    const onBridgeRedraw = () => renderer.render(scene, activeCam);
+    window.addEventListener("ai-relic:redraw-webgl", onBridgeRedraw);
+
     return () => {
+      window.removeEventListener("ai-relic:redraw-webgl", onBridgeRedraw);
+      cancelAnimationFrame(settleRaf1);
+      cancelAnimationFrame(settleRaf2);
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("click", onClick);
       renderer.domElement.removeEventListener("dblclick", onDblClick);
+      renderer.domElement.removeEventListener("wheel", onWheelStepUp);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onWindowBlur);
@@ -2285,55 +2498,134 @@ export function Cartographic3DView({
       pilotHaloGeo.dispose();
       reticleGeo.dispose();
       controls.dispose();
-      renderer.dispose();
+      // Plan 38: keep the renderer and its canvas alive across rebuilds.
+      labelsLayer.innerHTML = "";
       runtimeRef.current = null;
     };
     // Key strictly on structural body topology & projectionMode so live journal updates never reset the camera
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bodiesTopologyKey, compressedLayout, projectionMode, velocityNormMap]);
+  }, [bodiesTopologyKey, compressedLayout, projectionMode, rendererEpoch]);
 
-  const focusPresets: Array<{ id: CameraFocusPreset; label: string }> = [
-    { id: "whole_system", label: "Whole System" },
-    { id: "star_a", label: "Star A" },
-    { id: "cluster_bc", label: "Cluster BC" },
-    { id: "gas_giants", label: "BC 1 / BC 2" },
-  ];
+  const focusPresets = useMemo<
+    Array<{ key: string; preset: CameraFocusPreset; bodyId?: number; label: string }>
+  >(() => {
+    if (isHip88323) {
+      return [
+        { key: "whole", preset: "whole_system", label: "Whole System" },
+        { key: "star_a", preset: "star_a", label: "Star A" },
+        { key: "cluster_bc", preset: "cluster_bc", label: "Cluster BC" },
+        { key: "gas_giants", preset: "gas_giants", label: "BC 1 / BC 2" },
+      ];
+    }
+    const items: Array<{
+      key: string;
+      preset: CameraFocusPreset;
+      bodyId?: number;
+      label: string;
+    }> = [{ key: "whole", preset: "whole_system", label: "Whole System" }];
+
+    const stars = bodies
+      .filter((b) => b.bodyType === "Star")
+      .sort((a, b) => (a.distanceToArrivalLs ?? 0) - (b.distanceToArrivalLs ?? 0))
+      .slice(0, 3);
+    for (const s of stars) {
+      const short = stripSystemPrefix(s.name, activeSystemName);
+      items.push({
+        key: `star_${s.bodyId}`,
+        preset: "selected_body",
+        bodyId: s.bodyId,
+        label: short === s.name ? "Primary Star" : `Star ${short}`,
+      });
+    }
+
+    const topBarycentres = bodies
+      .filter(
+        (b) =>
+          b.bodyType === "Barycentre" &&
+          (b.parentType === "Star" || b.parentId === 0)
+      )
+      .slice(0, 2);
+    for (const bary of topBarycentres) {
+      items.push({
+        key: `bary_${bary.bodyId}`,
+        preset: "selected_body",
+        bodyId: bary.bodyId,
+        label: `Bary #${bary.bodyId}`,
+      });
+    }
+    return items;
+  }, [isHip88323, bodies, activeSystemName]);
 
   const activePresetAccent =
     activeLayer === "global"
-      ? "border-[#3B9EFF]/60 text-[#6CC6FF] bg-[#3B9EFF]/15"
-      : "border-[#D93848]/60 text-[#F04E5E] bg-[#D93848]/15";
+      ? "border-accent/60 text-accent-hi bg-accent/15"
+      : "border-status-critical/60 text-status-warning bg-status-critical/15";
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+      {!embedded && <MapScaleBreadcrumb />}
       <div className="flex-1 min-h-0 flex overflow-hidden">
         {/* 3D WebGL2 Viewport + Overlay HUD */}
-        <div className="relative flex-1 min-w-0 min-h-0 bg-[#090A0D] overflow-hidden">
+        <div className="relative flex-1 min-w-0 min-h-0 bg-surface-canvas overflow-hidden">
           <div ref={containerRef} className="w-full h-full" />
           <div
             ref={labelsLayerRef}
             className="pointer-events-none absolute inset-0 overflow-hidden"
           />
 
+          {/* Plan 38: star-system switch transition overlay (below the z-30 HUD bars) */}
+          <SystemSwitchOverlay currentSystemName={activeSystemName} />
+          {emptySystemNotice && transitionPhase !== "error" && (
+            <div
+              role="status"
+              className="pointer-events-none absolute inset-x-0 bottom-16 z-20 flex justify-center"
+            >
+              <div
+                className="border px-3 py-1.5 text-caption font-mono-tabular uppercase tracking-wider"
+                style={{
+                  background: "var(--relic-panel relic-hud-frame)",
+                  borderColor: "var(--relic-border)",
+                  color: "var(--relic-text-dim)",
+                }}
+              >
+                {emptySystemNotice}
+              </div>
+            </div>
+          )}
+
           {/* Unified Collision-Free Top Overlay Bar */}
           <div className="pointer-events-none absolute top-3 inset-x-3 flex flex-wrap items-center justify-between gap-2 z-30">
             {/* Left: Camera Focus & Quick Body Jump */}
             <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 min-w-0">
-              <div className="flex items-center border border-[#242936] bg-[#101218]/90 backdrop-blur-xs">
-                {focusPresets.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => requestCameraFocus(p.id)}
-                    className={`px-2 py-1.5 text-[10px] font-mono-tabular uppercase tracking-wider whitespace-nowrap transition-colors cursor-pointer ${
-                      focusRequest.preset === p.id
-                        ? activePresetAccent
-                        : "text-[#8B93A7] hover:text-[#E6E8EE]"
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
+              <div className="flex items-center border border-hairline bg-surface-panel/90 backdrop-blur-xs">
+                {focusPresets.map((p) => {
+                  const isActive =
+                    p.bodyId != null
+                      ? focusRequest.preset === "selected_body" &&
+                        focusRequest.bodyId === p.bodyId
+                      : focusRequest.preset === p.preset;
+                  return (
+                    <button
+                      key={p.key}
+                      type="button"
+                      onClick={() => {
+                        if (p.bodyId != null) {
+                          setSelectedBodyId(p.bodyId);
+                          requestCameraFocus("selected_body", p.bodyId);
+                        } else {
+                          requestCameraFocus(p.preset);
+                        }
+                      }}
+                      className={`px-2 py-1.5 text-micro font-mono-tabular uppercase tracking-wider whitespace-nowrap transition-colors cursor-pointer ${
+                        isActive
+                          ? activePresetAccent
+                          : "text-ink-secondary hover:text-ink"
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  );
+                })}
               </div>
 
               <select
@@ -2345,11 +2637,11 @@ export function Cartographic3DView({
                   onSelectBodyRef.current?.(id);
                   requestCameraFocus("selected_body", id);
                 }}
-                className="max-w-[148px] truncate bg-[#101218]/90 border border-[#242936] text-[10px] font-mono-tabular text-[#E6E8EE] px-2 py-1.5 focus:outline-none focus:border-[#3B9EFF]"
+                className="max-w-[148px] truncate bg-surface-panel/90 border border-hairline text-micro font-mono-tabular text-ink px-2 py-1.5 focus:outline-none focus:border-accent"
               >
                 {bodies.map((b) => (
                   <option key={b.bodyId} value={b.bodyId}>
-                    {b.name.replace("HIP 88323 ", "")} ({b.bodyType})
+                    {stripSystemPrefix(b.name, activeSystemName)} ({b.bodyType})
                   </option>
                 ))}
               </select>
@@ -2358,15 +2650,15 @@ export function Cartographic3DView({
             {/* Right: Compact Icon Toolbar (Scale, Camera Mode, & Visual Layers) */}
             <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
             {/* Scale Mode: Compressed 4D vs 1:1 Floating Origin */}
-            <div className="flex items-center border border-[#242936] bg-[#101218]/90 backdrop-blur-xs">
+            <div className="flex items-center border border-hairline bg-surface-panel/90 backdrop-blur-xs">
               <button
                 type="button"
                 onClick={() => setProjectionMode("compressed")}
                 title="Compressed 4D Orrery (zero-clipping hierarchical scale)"
-                className={`px-2 py-1.5 text-[10px] font-mono-tabular uppercase cursor-pointer flex items-center gap-1 ${
+                className={`px-2 py-1.5 text-micro font-mono-tabular uppercase cursor-pointer flex items-center gap-1 ${
                   projectionMode === "compressed"
-                    ? "bg-[#3B9EFF]/20 text-[#6CC6FF]"
-                    : "text-[#8B93A7] hover:text-[#E6E8EE]"
+                    ? "bg-accent/20 text-accent-hi"
+                    : "text-ink-secondary hover:text-ink"
                 }`}
               >
                 <Minimize2 className="w-3.5 h-3.5" />
@@ -2376,10 +2668,10 @@ export function Cartographic3DView({
                 type="button"
                 onClick={() => setProjectionMode("true_scale")}
                 title="True 1:1 Physical Distance Scale (f64 Floating Origin)"
-                className={`px-2 py-1.5 border-l border-[#242936] text-[10px] font-mono-tabular uppercase cursor-pointer flex items-center gap-1 ${
+                className={`px-2 py-1.5 border-l border-hairline text-micro font-mono-tabular uppercase cursor-pointer flex items-center gap-1 ${
                   projectionMode === "true_scale"
-                    ? "bg-[#D93848]/20 text-[#F04E5E]"
-                    : "text-[#8B93A7] hover:text-[#E6E8EE]"
+                    ? "bg-status-critical/20 text-status-warning"
+                    : "text-ink-secondary hover:text-ink"
                 }`}
               >
                 <Maximize2 className="w-3.5 h-3.5" />
@@ -2388,7 +2680,7 @@ export function Cartographic3DView({
             </div>
 
             {/* Camera Projection: Isometric (Orthographic) vs Perspective */}
-            <div className="flex items-center border border-[#242936] bg-[#101218]/90 backdrop-blur-xs">
+            <div className="flex items-center border border-hairline bg-surface-panel/90 backdrop-blur-xs">
               <button
                 type="button"
                 aria-label="Isometric camera"
@@ -2396,8 +2688,8 @@ export function Cartographic3DView({
                 title="Isometric (Orthographic) Orrery Camera — parallel grid lines"
                 className={`p-1.5 cursor-pointer ${
                   cameraMode === "isometric"
-                    ? "bg-[#3B9EFF]/20 text-[#6CC6FF]"
-                    : "text-[#8B93A7] hover:text-[#E6E8EE]"
+                    ? "bg-accent/20 text-accent-hi"
+                    : "text-ink-secondary hover:text-ink"
                 }`}
               >
                 <Layers className="w-3.5 h-3.5" />
@@ -2407,10 +2699,10 @@ export function Cartographic3DView({
                 aria-label="Perspective camera"
                 onClick={() => setCameraMode("perspective")}
                 title="Perspective 3D Camera — depth foreshortening"
-                className={`p-1.5 border-l border-[#242936] cursor-pointer ${
+                className={`p-1.5 border-l border-hairline cursor-pointer ${
                   cameraMode === "perspective"
-                    ? "bg-[#3B9EFF]/20 text-[#6CC6FF]"
-                    : "text-[#8B93A7] hover:text-[#E6E8EE]"
+                    ? "bg-accent/20 text-accent-hi"
+                    : "text-ink-secondary hover:text-ink"
                 }`}
               >
                 <Box className="w-3.5 h-3.5" />
@@ -2418,7 +2710,7 @@ export function Cartographic3DView({
             </div>
 
             {/* Camera Orientation Presets: Top, Bottom, Front (+Z), Side (+X), 3/4 Angle */}
-            <div className="flex items-center border border-[#242936] bg-[#101218]/90 backdrop-blur-xs">
+            <div className="flex items-center border border-hairline bg-surface-panel/90 backdrop-blur-xs">
               {(
                 [
                   { id: "top", label: "Top-Down View (+Y above ecliptic)" },
@@ -2434,8 +2726,8 @@ export function Cartographic3DView({
                   aria-label={preset.label}
                   title={preset.label}
                   onClick={() => runtimeRef.current?.orientCamera(preset.id)}
-                  className={`p-1.5 cursor-pointer text-[#8B93A7] hover:text-[#6CC6FF] hover:bg-[#3B9EFF]/15 transition-colors ${
-                    idx > 0 ? "border-l border-[#242936]" : ""
+                  className={`p-1.5 cursor-pointer text-ink-secondary hover:text-accent-hi hover:bg-accent/15 transition-colors ${
+                    idx > 0 ? "border-l border-hairline" : ""
                   }`}
                 >
                   <OrientationCubeIcon face={preset.id} />
@@ -2444,7 +2736,7 @@ export function Cartographic3DView({
             </div>
 
             {/* Visual Layer Icon Strip */}
-            <div className="flex items-center border border-[#242936] bg-[#101218]/90 backdrop-blur-xs">
+            <div className="flex items-center border border-hairline bg-surface-panel/90 backdrop-blur-xs">
               <button
                 type="button"
                 aria-label="Toggle depth stems"
@@ -2452,8 +2744,8 @@ export function Cartographic3DView({
                 title="Inclination Depth Stems"
                 className={`p-1.5 cursor-pointer ${
                   showDropStems
-                    ? "bg-[#D93848]/15 text-[#F04E5E]"
-                    : "text-[#5A6275] hover:text-[#E6E8EE]"
+                    ? "bg-status-critical/15 text-status-warning"
+                    : "text-ink-tertiary hover:text-ink"
                 }`}
               >
                 <GitCommitVertical className="w-3.5 h-3.5" />
@@ -2463,10 +2755,10 @@ export function Cartographic3DView({
                 aria-label="Toggle thermal velocity overlay"
                 onClick={() => setShowThermalVelocity(!showThermalVelocity)}
                 title="Orbital Velocity Thermal Spectrum"
-                className={`p-1.5 border-l border-[#242936] cursor-pointer ${
+                className={`p-1.5 border-l border-hairline cursor-pointer ${
                   showThermalVelocity
-                    ? "bg-[#3B9EFF]/15 text-[#6CC6FF]"
-                    : "text-[#5A6275] hover:text-[#E6E8EE]"
+                    ? "bg-accent/15 text-accent-hi"
+                    : "text-ink-tertiary hover:text-ink"
                 }`}
               >
                 <Flame className="w-3.5 h-3.5" />
@@ -2476,10 +2768,10 @@ export function Cartographic3DView({
                 aria-label="Toggle gravitational influence and Lagrange points"
                 onClick={() => setShowGravityWells((v) => !v)}
                 title="Warped Spacetime Gravity Wells & f64 Lagrange Points (L1–L5)"
-                className={`p-1.5 border-l border-[#242936] cursor-pointer ${
+                className={`p-1.5 border-l border-hairline cursor-pointer ${
                   showGravityWells
-                    ? "bg-[#8B5CF6]/20 text-[#A78BFA]"
-                    : "text-[#5A6275] hover:text-[#E6E8EE]"
+                    ? "bg-accent/20 text-accent-hi"
+                    : "text-ink-tertiary hover:text-ink"
                 }`}
               >
                 <Magnet className="w-3.5 h-3.5" />
@@ -2489,10 +2781,10 @@ export function Cartographic3DView({
                 aria-label="Toggle body labels"
                 onClick={() => setShowLabels(!showLabels)}
                 title="Body HUD Labels"
-                className={`p-1.5 border-l border-[#242936] cursor-pointer ${
+                className={`p-1.5 border-l border-hairline cursor-pointer ${
                   showLabels
-                    ? "bg-[#161922] text-[#E6E8EE]"
-                    : "text-[#5A6275] hover:text-[#E6E8EE]"
+                    ? "bg-surface-elevated text-ink"
+                    : "text-ink-tertiary hover:text-ink"
                 }`}
               >
                 <Tag className="w-3.5 h-3.5" />
@@ -2502,10 +2794,10 @@ export function Cartographic3DView({
                 aria-label="Toggle live ships"
                 onClick={() => setShowPilots(!showPilots)}
                 title="Live Commander Ship Tracking"
-                className={`p-1.5 border-l border-[#242936] cursor-pointer ${
+                className={`p-1.5 border-l border-hairline cursor-pointer ${
                   showPilots
-                    ? "bg-[#38D9F5]/15 text-[#38D9F5]"
-                    : "text-[#5A6275] hover:text-[#E6E8EE]"
+                    ? "bg-accent-hi/15 text-accent-hi"
+                    : "text-ink-tertiary hover:text-ink"
                 }`}
               >
                 <Navigation className="w-3.5 h-3.5" />
@@ -2515,17 +2807,17 @@ export function Cartographic3DView({
                 aria-label="Toggle coordinate grid"
                 onClick={() => setShowGrid(!showGrid)}
                 title="Coordinate Grid"
-                className={`p-1.5 border-l border-[#242936] cursor-pointer ${
+                className={`p-1.5 border-l border-hairline cursor-pointer ${
                   showGrid
-                    ? "bg-[#161922] text-[#E6E8EE]"
-                    : "text-[#5A6275] hover:text-[#E6E8EE]"
+                    ? "bg-surface-elevated text-ink"
+                    : "text-ink-tertiary hover:text-ink"
                 }`}
               >
                 <Grid3x3 className="w-3.5 h-3.5" />
               </button>
               {showGrid && (
                 <div
-                  className="flex items-center gap-1 px-2 border-l border-[#242936]"
+                  className="flex items-center gap-1 px-2 border-l border-hairline"
                   title="Grid opacity"
                 >
                   <input
@@ -2536,9 +2828,9 @@ export function Cartographic3DView({
                     step={0.05}
                     value={gridOpacity}
                     onChange={(e) => setGridOpacity(Number(e.target.value))}
-                    className="w-12 h-1 accent-[#3B9EFF] cursor-pointer"
+                    className="w-12 h-1 accent-accent cursor-pointer"
                   />
-                  <span className="text-[9px] font-mono-tabular text-[#8B93A7] w-6 text-right">
+                  <span className="text-micro font-mono-tabular text-ink-secondary w-6 text-right">
                     {Math.round(gridOpacity * 100)}%
                   </span>
                 </div>
@@ -2554,26 +2846,26 @@ export function Cartographic3DView({
               <button
                 type="button"
                 onClick={() => setActiveView("factions")}
-                title="Open HIP 88323 Factions & Conflict Zone Coordinator"
-                className="shrink-0 flex items-center gap-2 px-2.5 py-1.5 bg-[#101218]/92 border border-[#242936] hover:border-[#3B9EFF] backdrop-blur-xs text-[10px] font-mono-tabular cursor-pointer transition-colors"
+                title={`Open ${activeSystemName} Factions & Conflict Zone Coordinator`}
+                className="shrink-0 flex items-center gap-2 px-2.5 py-1.5 bg-surface-panel/92 border border-hairline hover:border-accent backdrop-blur-xs text-micro font-mono-tabular cursor-pointer transition-colors"
               >
-                <Flag className="w-3 h-3 text-[#6CC6FF] shrink-0" />
-                <span className="text-[#8B93A7] uppercase">BGS:</span>
+                <Flag className="w-3 h-3 text-accent-hi shrink-0" />
+                <span className="text-ink-secondary uppercase">BGS:</span>
                 <span
-                  className={`px-1.5 py-0.25 text-[9px] uppercase border ${
+                  className={`px-1.5 py-0.25 text-micro uppercase border ${
                     bgsSummary.controllingTone === "teal"
-                      ? "border-[#4FB39A]/50 bg-[#4FB39A]/15 text-[#4FB39A]"
+                      ? "border-status-complete/50 bg-status-complete/15 text-status-complete"
                       : bgsSummary.controllingTone === "amber"
-                        ? "border-[#D99B38]/50 bg-[#D99B38]/15 text-[#F5C97B]"
+                        ? "border-status-active/50 bg-status-active/15 text-status-active"
                         : bgsSummary.controllingTone === "crimson"
-                          ? "border-[#D93848]/50 bg-[#D93848]/15 text-[#F04E5E]"
-                          : "border-[#3B9EFF]/45 bg-[#3B9EFF]/12 text-[#6CC6FF]"
+                          ? "border-status-critical/50 bg-status-critical/15 text-status-warning"
+                          : "border-accent/45 bg-accent/12 text-accent-hi"
                   }`}
                 >
                   {bgsSummary.controllingState}
                 </span>
                 {bgsSummary.activeConflictCount > 0 && (
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.25 text-[9px] uppercase border border-[#D93848]/60 bg-[#D93848]/20 text-[#FF8A95]">
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.25 text-micro uppercase border border-status-critical/60 bg-status-critical/20 text-status-critical">
                     <Swords className="w-2.5 h-2.5" />
                     <span>
                       {bgsSummary.activeConflictCount} CONFLICT
@@ -2584,23 +2876,23 @@ export function Cartographic3DView({
               </button>
             )}
             {showGravityWells && (
-              <div className="shrink-0 flex items-center gap-2 px-2.5 py-1.5 bg-[#101218]/92 border border-[#A78BFA]/45 text-[10px] font-mono-tabular">
-                <span className="text-[#C4B5FD] uppercase">Spacetime</span>
-                <span className="inline-flex items-center gap-1 text-[#6CC6FF]">
-                  <span className="w-2 h-2 bg-[#3B9EFF]" />
+              <div className="shrink-0 flex items-center gap-2 px-2.5 py-1.5 bg-surface-panel/92 border border-accent-hi/45 text-micro font-mono-tabular">
+                <span className="text-accent-hi uppercase">Spacetime</span>
+                <span className="inline-flex items-center gap-1 text-accent-hi">
+                  <span className="w-2 h-2 bg-accent" />
                   Fast
                 </span>
-                <span className="inline-flex items-center gap-1 text-[#F5C97B]">
-                  <span className="w-2 h-2 bg-[#D99B38]" />
+                <span className="inline-flex items-center gap-1 text-status-active">
+                  <span className="w-2 h-2 bg-status-active" />
                   Drag
                 </span>
-                <span className="inline-flex items-center gap-1 text-[#F04E5E]">
-                  <span className="w-2 h-2 bg-[#F04E5E]" />
+                <span className="inline-flex items-center gap-1 text-status-warning">
+                  <span className="w-2 h-2 bg-status-warning" />
                   Well
                 </span>
               </div>
             )}
-            <div className="pointer-events-none hidden xl:block px-2.5 py-1.5 bg-[#101218]/85 border border-[#242936] text-[10px] font-mono-tabular text-[#8B93A7] truncate">
+            <div className="pointer-events-none hidden xl:block px-2.5 py-1.5 bg-surface-panel/85 border border-hairline text-micro font-mono-tabular text-ink-secondary truncate">
               {projectionMode === "compressed"
                 ? `COMPRESSED 4D · ${cameraMode.toUpperCase()} · WASD / Q-E FLY · DRAG ORBIT · SCROLL ZOOM · DBL-CLICK FOCUS`
                 : `1:1 FLOATING ORIGIN · ${cameraMode.toUpperCase()} · WASD / Q-E FLY · CLICK BODY TO RE-ANCHOR`}
@@ -2609,16 +2901,21 @@ export function Cartographic3DView({
           )}
 
           {/* Bottom-Right Live Commander Flight Telemetry Pill */}
-          {!embedded && liveTelemetry?.selfAnchor?.inHip88323 && (
-            <div className="absolute bottom-3 right-3 px-2.5 py-1.5 bg-[#101218]/92 border border-[#38D9F5]/45 text-[10px] font-mono-tabular flex items-center gap-2 z-20">
-              <Navigation className="w-3.5 h-3.5 text-[#38D9F5] shrink-0" />
+          {!embedded &&
+            liveTelemetry?.selfAnchor &&
+            liveTelemetry.selfAnchor.mode !== "offline" &&
+            (liveTelemetry.selfAnchor.systemAddress != null
+              ? liveTelemetry.selfAnchor.systemAddress === activeSystemAddress
+              : isHip88323 && liveTelemetry.selfAnchor.inHip88323) && (
+            <div className="absolute bottom-3 right-3 px-2.5 py-1.5 bg-surface-panel/92 border border-accent-hi/45 text-micro font-mono-tabular flex items-center gap-2 z-20">
+              <Navigation className="w-3.5 h-3.5 text-accent-hi shrink-0" />
               <span
-                className={`px-1 text-[9px] uppercase border ${
+                className={`px-1 text-micro uppercase border ${
                   liveTelemetry.selfAnchor.confidence === "exact"
-                    ? "border-[#4FB39A]/50 bg-[#4FB39A]/15 text-[#4FB39A]"
+                    ? "border-status-complete/50 bg-status-complete/15 text-status-complete"
                     : liveTelemetry.selfAnchor.confidence === "estimated"
-                      ? "border-[#38D9F5]/50 bg-[#38D9F5]/15 text-[#38D9F5]"
-                      : "border-[#8B93A7]/40 text-[#8B93A7]"
+                      ? "border-accent-hi/50 bg-accent-hi/15 text-accent-hi"
+                      : "border-ink-secondary/40 text-ink-secondary"
                 }`}
               >
                 {liveTelemetry.selfAnchor.confidence === "exact"
@@ -2628,22 +2925,22 @@ export function Cartographic3DView({
                     : "SECTOR"}
               </span>
               {liveTelemetry.selfAnchor.scoActive && (
-                <span className="px-1 text-[9px] uppercase border border-[#F04E5E]/60 bg-[#D93848]/20 text-[#FF8A95]">
+                <span className="px-1 text-micro uppercase border border-status-warning/60 bg-status-critical/20 text-status-critical">
                   SCO
                 </span>
               )}
-              <span className="text-[#EDF2FA] max-w-[220px] truncate">
+              <span className="text-ink max-w-[220px] truncate">
                 {liveTelemetry.selfAnchor.mode === "supercruise_transit" &&
                 liveTelemetry.selfAnchor.destName
-                  ? `SC → ${liveTelemetry.selfAnchor.destName.replace(/^HIP 88323\s*/i, "")}`
+                  ? `SC → ${stripSystemPrefix(liveTelemetry.selfAnchor.destName, activeSystemName)}`
                   : liveTelemetry.selfAnchor.latLonAlt
-                    ? `${liveTelemetry.selfAnchor.mode === "glide" ? "GLIDE" : "ORBITAL"} · ${liveTelemetry.selfAnchor.latLonAlt.bodyName.replace(/^HIP 88323\s*/i, "")}`
+                    ? `${liveTelemetry.selfAnchor.mode === "glide" ? "GLIDE" : "ORBITAL"} · ${stripSystemPrefix(liveTelemetry.selfAnchor.latLonAlt.bodyName, activeSystemName)}`
                     : liveTelemetry.selfAnchor.mode === "docked"
                       ? `DOCKED · ${liveTelemetry.selfAnchor.originStationName ?? "Station"}`
                       : liveTelemetry.selfAnchor.mode.toUpperCase()}
               </span>
               {liveTelemetry.remoteAnchors.length > 0 && (
-                <span className="text-[#6CC6FF]">
+                <span className="text-accent-hi">
                   +{liveTelemetry.remoteAnchors.length} YTEC
                 </span>
               )}
@@ -2661,10 +2958,10 @@ export function Cartographic3DView({
                     ? "Camera locked to your ship (click to unlock, or fly away with WASD)"
                     : "Focus and smoothly follow your ship as it moves"
                 }
-                className={`px-1.5 py-0.5 border text-[9px] uppercase cursor-pointer transition-colors ${
+                className={`px-1.5 py-0.5 border text-micro uppercase cursor-pointer transition-colors ${
                   followingOwnShip
-                    ? "border-[#4FB39A] bg-[#4FB39A]/20 text-[#4FB39A]"
-                    : "border-[#38D9F5]/50 bg-[#38D9F5]/10 text-[#38D9F5] hover:bg-[#38D9F5]/20"
+                    ? "border-status-complete bg-status-complete/20 text-status-complete"
+                    : "border-accent-hi/50 bg-accent-hi/10 text-accent-hi hover:bg-accent-hi/20"
                 }`}
               >
                 {followingOwnShip ? "Following" : "Follow"}

@@ -2,10 +2,11 @@
 
 Single release tracker for **AI-Relic** (`HIP 88323`, `SystemAddress: 560182888811`).
 
+- **Active Plans Vault (Single Source of Truth):** [../PLANS.md](../PLANS.md) · [../plans/README.md](../plans/README.md) · [../plans/ROADMAP.md](../plans/ROADMAP.md)
 - Frozen v1 architecture & math spec: [PLAN.md](PLAN.md)
 - Wiki Map of Content (Obsidian home): [HOME.md](HOME.md)
 - Decoupled Nadir AI Core R&D track: [nadir/README.md](nadir/README.md)
-- Raw brainstorm inbox: `docs/issues/` (ideas only enter a release once promoted here)
+- Raw brainstorm inbox: `docs/issues/` (ideas only enter a release once promoted into `plans/backlog/`)
 
 ---
 
@@ -59,6 +60,8 @@ All core phases are built, tested (`36` Rust + `50` Vitest), and tagged locally:
 
 ## Future Cuts — `v1.2+` / `v2.0.0` (Design Docs First)
 
+- [ ] **Unified YTEC Squadron Lore (Timeline, Field Logs & Cross-Reference)** — let approved YTEC members draft and publish in-universe squadron dispatches and roleplay logs directly into the shared Lore Archive streams, distinguished by a dual-tone YTEC tag pill (e.g. Fusion Blue `#3B9EFF` + Thermal Crimson `#D93848` / Amber `#D99B38`) and an `All | Frontier | YTEC` filter toggle.
+
 - [ ] **In-App `Archive` Workspace** — unified read/search hub for GalNet (`905+` full-text dispatches), Codex & Tourist Beacons, Community Goals, and the Temporal Entity-Relationship Graph (strictly independent of Nadir opt-in).
 - [ ] **Mission Tracker & Dynamic POI Telemetry** — track mission history over time and Persistent vs Dynamic `FSSSignalDiscovered` POIs.
 - [ ] **Nadir v2 Thinking Core, Voice, Vision, MCP & Rack Hosting** — tracked separately in [nadir/README.md](nadir/README.md) ([NADIR_V2_PLAN.md](nadir/NADIR_V2_PLAN.md), [VOICE_AND_VISION_PIPELINE.md](nadir/VOICE_AND_VISION_PIPELINE.md), [persona/README.md](nadir/persona/README.md), [MCP_SERVER_BLUEPRINT.md](nadir/MCP_SERVER_BLUEPRINT.md), [HARDWARE_TIERS.md](nadir/HARDWARE_TIERS.md)).
@@ -73,6 +76,6 @@ All core phases are built, tested (`36` Rust + `50` Vitest), and tagged locally:
 
 ## How to Plan Any New Major Feature
 
-1. Promote the idea from `docs/issues/` into a release section above so scope stays visible.
-2. Copy [plans/TEMPLATE.md](plans/TEMPLATE.md) to `docs/plans/<num>-<slug>.md` and lock Goal, Guardrails, Schema/IPC Delta, UI Surfaces, and Verification Gate before editing code.
-3. Keep each milestone small enough to verify end-to-end (`npm.cmd run test`, `npm.cmd run build`, `cargo test`) and tag cleanly.
+1. Promote the idea from `docs/issues/` or `plans/_scratch/scratch.md` into `plans/backlog/<num>-<slug>.md` using [../plans/_templates/plan-template.md](../plans/_templates/plan-template.md) with standardized YAML frontmatter.
+2. Register the plan in [../plans/README.md](../plans/README.md) and slot it onto [../plans/ROADMAP.md](../plans/ROADMAP.md) before editing code.
+3. Pass the standing Inter-Stage Audit Routine (`cargo test`, `npm.cmd run test`, `npm.cmd run build`), then move the spec from `plans/backlog/` to `plans/completed/` and set `status: done`.

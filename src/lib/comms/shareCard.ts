@@ -23,7 +23,7 @@ const JUMP_LABELS: Partial<Record<NavSection, string>> = {
   territory: "Territory",
   archive: "Lore Archive",
   commodities: "Commodities",
-  comms: "Comms",
+  comms: "Forums",
   gallery: "Gallery",
 };
 

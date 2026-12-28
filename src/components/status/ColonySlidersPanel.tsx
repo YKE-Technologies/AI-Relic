@@ -62,22 +62,22 @@ export function ColonySlidersPanel({
   onToggleCollapse,
 }: Props) {
   return (
-    <section className="relic-panel">
+    <section className="relic-panel relic-hud-frame">
       <button
         type="button"
         onClick={onToggleCollapse}
-        className="w-full px-4 py-3 flex items-center justify-between border-b border-[#262D3D] hover:bg-[#181D28]/60 transition-colors cursor-pointer"
+        className="w-full px-4 py-3 flex items-center justify-between border-b border-hairline hover:bg-surface-elevated/60 transition-colors cursor-pointer"
       >
-        <div className="flex items-center gap-2 text-xs font-display font-semibold tracking-wide text-[#EEF1F7]">
+        <div className="flex items-center gap-2 text-xs font-display font-semibold tracking-wide text-ink">
           {collapsed ? (
-            <ChevronRight className="w-3.5 h-3.5 text-[#9AA3B8]" />
+            <ChevronRight className="w-3.5 h-3.5 text-ink-secondary" />
           ) : (
-            <ChevronDown className="w-3.5 h-3.5 text-[#9AA3B8]" />
+            <ChevronDown className="w-3.5 h-3.5 text-ink-secondary" />
           )}
-          <Sliders className="w-3.5 h-3.5 text-[#3B9EFF]" />
+          <Sliders className="w-3.5 h-3.5 text-accent" />
           <span>Trailblazers 6-Stat Colony Sliders</span>
         </div>
-        <span className="text-[10px] font-mono-tabular text-[#8B93A7]">
+        <span className="text-micro font-mono-tabular text-ink-secondary">
           Built: {statSplit.builtCount}
           {statSplit.retroactiveBuiltCount > 0
             ? ` (${statSplit.retroactiveBuiltCount} observed/retroactive)`
@@ -89,11 +89,11 @@ export function ColonySlidersPanel({
       {!collapsed && (
         <div className="p-3.5 space-y-2.5">
           {statSplit.builtCount === 0 && statSplit.plannedCount === 0 && (
-            <div className="bg-[#090A0D] border border-[#242936] px-3 py-2 text-[11px] font-mono-tabular text-[#8B93A7]">
+            <div className="bg-surface-canvas border border-hairline px-3 py-2 text-caption font-mono-tabular text-ink-secondary">
               No facilities assigned in your active layer plan yet. Mark existing
-              HIP 88323 ports/installations as <span className="text-[#4FB39A]">Built</span>{" "}
-              or stage <span className="text-[#6CC6FF]">Planned</span> slots in{" "}
-              <span className="text-[#EDF2FA]">Construction -&gt; Planning</span> to drive
+              HIP 88323 ports/installations as <span className="text-status-complete">Built</span>{" "}
+              or stage <span className="text-accent-hi">Planned</span> slots in{" "}
+              <span className="text-ink">Construction -&gt; Planning</span> to drive
               these 6 sliders live.
             </div>
           )}
@@ -112,10 +112,10 @@ export function ColonySlidersPanel({
 
               const totalTone =
                 total > 0
-                  ? "text-[#4FB39A]"
+                  ? "text-status-complete"
                   : total < 0
-                    ? "text-[#F04E5E]"
-                    : "text-[#8B93A7]";
+                    ? "text-status-warning"
+                    : "text-ink-secondary";
 
               return (
                 <div
@@ -123,7 +123,7 @@ export function ColonySlidersPanel({
                   className="relic-inset p-3.5 space-y-2"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-display font-semibold text-[#EEF1F7]">
+                    <span className="text-xs font-display font-semibold text-ink">
                       {row.label}
                     </span>
                     <span className={`text-base font-mono-tabular font-semibold ${totalTone}`}>
@@ -132,7 +132,7 @@ export function ColonySlidersPanel({
                   </div>
 
                   {/* Centered Bipolar Progress Gauge (Solid = Built, Translucent = Projected) */}
-                  <div className="relative h-2 bg-[#161922] border border-[#242936]/80 overflow-hidden">
+                  <div className="relative h-2 bg-surface-elevated border border-hairline/80 overflow-hidden">
                     {/* Projected total translucent extension */}
                     {total !== 0 && (
                       <div
@@ -161,15 +161,15 @@ export function ColonySlidersPanel({
                     )}
                     {/* Center Zero Axis */}
                     <div
-                      className="absolute top-0 bottom-0 w-px bg-[#8B93A7]/70"
+                      className="absolute top-0 bottom-0 w-px bg-ink-secondary/70"
                       style={{ left: "50%" }}
                     />
                   </div>
 
-                  <div className="flex items-center justify-between text-[10px] text-[#8B93A7]">
+                  <div className="flex items-center justify-between text-micro text-ink-secondary">
                     <span>
                       Built{" "}
-                      <span className={builtVal >= 0 ? "text-[#4FB39A]" : "text-[#F04E5E]"}>
+                      <span className={builtVal >= 0 ? "text-status-complete" : "text-status-warning"}>
                         {formatSigned(builtVal)}
                       </span>
                     </span>
@@ -178,10 +178,10 @@ export function ColonySlidersPanel({
                       <span
                         className={
                           planDelta > 0
-                            ? "text-[#6CC6FF]"
+                            ? "text-accent-hi"
                             : planDelta < 0
-                              ? "text-[#D99B38]"
-                              : "text-[#5A6275]"
+                              ? "text-status-active"
+                              : "text-ink-tertiary"
                         }
                       >
                         {formatSigned(planDelta)}
@@ -189,7 +189,7 @@ export function ColonySlidersPanel({
                     </span>
                   </div>
 
-                  <div className="text-[10px] text-[#5A6275] leading-snug font-sans">
+                  <div className="text-micro text-ink-tertiary leading-snug font-sans">
                     {row.hint}
                   </div>
                 </div>

@@ -294,15 +294,25 @@ export function predictBodyEconomy(
     }
   }
 
-  const totals = new Map<string, { base: number; strong: number; weak: number }>();
+  const totals = new Map<
+    string,
+    { base: number; strong: number; strongFac: number; weak: number }
+  >();
   const addWeight = (
     econ: string,
-    kind: "base" | "strong" | "weak",
+    kind: "base" | "strongFac" | "strongTrait" | "weak",
     amount: number
   ) => {
     if (!econ || econ === "Colony" || amount === 0) return;
-    const cur = totals.get(econ) ?? { base: 0, strong: 0, weak: 0 };
-    cur[kind] = Math.max(0, cur[kind] + amount);
+    const cur = totals.get(econ) ?? { base: 0, strong: 0, strongFac: 0, weak: 0 };
+    if (kind === "strongFac") {
+      cur.strong = Math.max(0, cur.strong + amount);
+      cur.strongFac = Math.max(0, cur.strongFac + amount);
+    } else if (kind === "strongTrait") {
+      cur.strong = Math.max(0, cur.strong + amount);
+    } else {
+      cur[kind] = Math.max(0, cur[kind] + amount);
+    }
     totals.set(econ, cur);
   };
 
@@ -332,7 +342,7 @@ export function predictBodyEconomy(
     if (!fac.isPort || (!isAnchor && mainOrbitalPort && mainSurfacePort)) {
       const w = fac.strongLinkWeight ?? 0.4;
       const econ = fac.economy === "Colony" ? Object.keys(natural.baseEconomies)[0] ?? "Colony" : fac.economy;
-      addWeight(econ, "strong", w);
+      addWeight(econ, "strongFac", w);
       strongLinkCount += 1;
     }
   }
@@ -340,7 +350,7 @@ export function predictBodyEconomy(
   // Apply planetary trait strong-link modifiers (±0.4) to active economies or planetary traits
   for (const trait of natural.traits) {
     if (totals.has(trait.economy) || strongLinkCount > 0 || anchorPort) {
-      addWeight(trait.economy, "strong", trait.delta);
+      addWeight(trait.economy, "strongTrait", trait.delta);
     }
   }
 
@@ -375,26 +385,41 @@ export function predictBodyEconomy(
     protectedTopTwo: idx < 2,
   }));
 
-  // Detect economy cannibalization hazards (Mega Guide rules)
+  // Detect economy cannibalization hazards (Mega Guide rules).
+  // Evaluate only against economies that actually belong to this body (planetary base or local facility),
+  // so 0.05 passive cross-body weak links from unrelated worlds do not trigger false alarms.
   const cannibalizationWarnings: string[] = [];
   const rankOf = (name: string) => shares.findIndex((s) => s.economy === name);
+  const localIntent = (name: string) => {
+    const v = totals.get(name);
+    return !!v && v.base + v.strongFac > 0;
+  };
+  const significantThreat = (name: string) => {
+    const v = totals.get(name);
+    return !!v && (v.base + v.strongFac > 0 || v.weak >= 0.25);
+  };
+
   const refIdx = rankOf("Refinery");
   const indIdx = rankOf("Industrial");
   const milIdx = rankOf("Military");
   const htIdx = rankOf("High Tech");
 
-  if (refIdx >= 0 && (indIdx >= 0 || milIdx >= 0)) {
+  const refIsLocal = refIdx >= 0 && localIntent("Refinery");
+  const indThreat = indIdx >= 0 && significantThreat("Industrial");
+  const milThreat = milIdx >= 0 && significantThreat("Military");
+
+  if (refIsLocal && (indThreat || milThreat)) {
     if (refIdx >= 2) {
       cannibalizationWarnings.push(
         "Refinery dropped outside Top-2 protection: Industrial/Military links will cannibalize CMM Composites and metals."
       );
-    } else if ((indIdx >= 2 || milIdx >= 2) && (indIdx >= 0 || milIdx >= 0)) {
+    } else if ((indThreat && indIdx >= 2) || (milThreat && milIdx >= 2)) {
       cannibalizationWarnings.push(
         "Tertiary Industrial/Military bleed detected alongside Refinery: monitor CMM Composite and Steel market stock."
       );
     }
   }
-  if (indIdx >= 0 && htIdx >= 0 && indIdx >= 2) {
+  if (indIdx >= 0 && localIntent("Industrial") && htIdx >= 0 && indIdx >= 2) {
     cannibalizationWarnings.push(
       "Industrial dropped outside Top-2 protection: High Tech consumption may drain machinery exports."
     );

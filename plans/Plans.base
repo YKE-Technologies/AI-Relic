@@ -1,0 +1,89 @@
+filters:
+  and:
+    - file.ext == "md"
+    - '!file.name.startsWith("_")'
+    - file.name != "README.md"
+    - file.name != "ROADMAP.md"
+    - '!file.folder.endsWith("research")'
+properties:
+  id:
+    displayName: "#"
+  title:
+    displayName: "Plan"
+  status:
+    displayName: "Status"
+  priority:
+    displayName: "Priority"
+  ai_connectivity:
+    displayName: "AI Impact"
+  target_version:
+    displayName: "Target"
+  depends_on:
+    displayName: "Depends On"
+  shipped_modules:
+    displayName: "Shipped Modules"
+  updated:
+    displayName: "Updated"
+views:
+  - type: table
+    name: "Backlog (Not Completed)"
+    filters:
+      and:
+        - status != "done"
+    order:
+      - id
+      - file.name
+      - status
+      - priority
+      - ai_connectivity
+      - target_version
+      - depends_on
+    sort:
+      - property: id
+        direction: ASC
+  - type: table
+    name: "Completed"
+    filters:
+      and:
+        - status == "done"
+    order:
+      - id
+      - file.name
+      - target_version
+      - ai_connectivity
+      - shipped_modules
+      - updated
+    sort:
+      - property: id
+        direction: ASC
+  - type: table
+    name: "All Plans"
+    order:
+      - id
+      - file.folder
+      - file.name
+      - status
+      - priority
+      - ai_connectivity
+      - target_version
+    sort:
+      - property: id
+        direction: ASC
+  - type: table
+    name: "AI Connectivity Priority"
+    filters:
+      or:
+        - ai_connectivity == "core"
+        - ai_connectivity == "high"
+    order:
+      - id
+      - title
+      - status
+      - ai_connectivity
+      - target_version
+      - shipped_modules
+    sort:
+      - property: ai_connectivity
+        direction: ASC
+      - property: id
+        direction: ASC

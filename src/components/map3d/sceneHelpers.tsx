@@ -163,6 +163,21 @@ export function getPlanetColorHex(body: SystemBody): number {
   return 0x7b8494;
 }
 
+const MATERIAL_TEXTURE_KEYS = [
+  "map",
+  "alphaMap",
+  "aoMap",
+  "bumpMap",
+  "displacementMap",
+  "emissiveMap",
+  "envMap",
+  "lightMap",
+  "metalnessMap",
+  "normalMap",
+  "roughnessMap",
+  "specularMap",
+] as const;
+
 export function disposeObjectTree(root: THREE.Object3D): void {
   root.traverse((obj) => {
     if ("geometry" in obj && obj.geometry instanceof THREE.BufferGeometry) {
@@ -171,8 +186,12 @@ export function disposeObjectTree(root: THREE.Object3D): void {
     if ("material" in obj && obj.material) {
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const m of mats) {
-        if ("map" in m && m.map instanceof THREE.Texture) {
-          m.map.dispose();
+        const rec = m as unknown as Record<string, unknown>;
+        for (const key of MATERIAL_TEXTURE_KEYS) {
+          const tex = rec[key];
+          if (tex instanceof THREE.Texture) {
+            tex.dispose();
+          }
         }
         m.dispose();
       }

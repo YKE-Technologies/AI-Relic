@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Ship,
   KeyRound,
@@ -14,11 +14,15 @@ import {
   Boxes,
 } from "lucide-react";
 import {
+  getCarrierJumpSchedule,
   linkFrontierCapi,
   refreshFrontierCarrier,
   setFrontierClientId,
+  subscribeCarrierJumpUpdates,
   unlinkFrontierCapi,
 } from "../../lib/ipc";
+import type { CarrierJumpScheduleEntry } from "../../lib/types";
+import { CarrierJumpCountdown } from "./CarrierJumpCountdown";
 import { groupByCommodityCategory } from "../../lib/commodities/catalog";
 import {
   buildCarrierLoadoutPlan,
@@ -50,6 +54,10 @@ export function CarrierStagingPage() {
   const frontier = authStatus?.frontier;
   const profile = snapshot?.activeProfile;
 
+  const activeSystemAddress = snapshot?.systemAddress ?? 560182888811;
+  const activeSystemName = snapshot?.systemName ?? "HIP 88323";
+  const activeSystemUpper = activeSystemName.toUpperCase();
+
   const physicalBodies = useMemo(
     () => bodies.filter((b) => b.bodyType !== "Barycentre"),
     [bodies]
@@ -58,21 +66,79 @@ export function CarrierStagingPage() {
   const defaultFromBodyId =
     carriers.find(
       (c) =>
-        c.currentSystem?.toUpperCase() === "HIP 88323" && c.parkedBodyId != null
-    )?.parkedBodyId ?? 1;
+        c.currentSystem?.toUpperCase() === activeSystemUpper &&
+        c.parkedBodyId != null &&
+        physicalBodies.some((b) => b.bodyId === c.parkedBodyId)
+    )?.parkedBodyId ??
+    physicalBodies[0]?.bodyId ??
+    1;
   const defaultToBodyId =
-    depots.find((d) => !d.complete && !d.failed && d.bodyId != null)?.bodyId ??
-    46;
+    depots.find(
+      (d) =>
+        !d.complete &&
+        !d.failed &&
+        d.bodyId != null &&
+        physicalBodies.some((b) => b.bodyId === d.bodyId)
+    )?.bodyId ??
+    physicalBodies.find((b) => b.bodyId !== defaultFromBodyId)?.bodyId ??
+    defaultFromBodyId;
 
   const [fromBodyId, setFromBodyId] = useState<number>(defaultFromBodyId);
-  const [toBodyId, setToBodyId] = useState<number>(
-    defaultToBodyId === defaultFromBodyId ? 46 : defaultToBodyId
-  );
+  const [toBodyId, setToBodyId] = useState<number>(defaultToBodyId);
+
+  useEffect(() => {
+    setFromBodyId(defaultFromBodyId);
+    setToBodyId(defaultToBodyId);
+  }, [activeSystemAddress, defaultFromBodyId, defaultToBodyId]);
   const [windowDays, setWindowDays] = useState<number>(14);
   const [carrierCapTons, setCarrierCapTons] = useState<number>(25_000);
   const [carrierTab, setCarrierTab] = useState<"fleet" | "loadout" | "transit">(
     "fleet"
   );
+  const [jumpSchedule, setJumpSchedule] = useState<CarrierJumpScheduleEntry[]>([]);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadSchedule = () => {
+      void getCarrierJumpSchedule()
+        .then((rows) => {
+          if (!cancelled) setJumpSchedule(rows);
+        })
+        .catch(() => {});
+    };
+    loadSchedule();
+    let unlisten: (() => void) | null = null;
+    void subscribeCarrierJumpUpdates(loadSchedule).then((fn) => {
+      if (cancelled) {
+        fn();
+      } else {
+        unlisten = fn;
+      }
+    });
+    return () => {
+      cancelled = true;
+      if (unlisten) unlisten();
+    };
+  }, []);
+
+  const hasScheduledJump = useMemo(
+    () => jumpSchedule.some((j) => j.status === "scheduled"),
+    [jumpSchedule]
+  );
+
+  useEffect(() => {
+    if (!hasScheduledJump) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [hasScheduledJump]);
+
+  const jumpByCarrier = useMemo(() => {
+    const map = new Map<number, CarrierJumpScheduleEntry>();
+    for (const row of jumpSchedule) map.set(row.carrierId, row);
+    return map;
+  }, [jumpSchedule]);
 
   const transitAnalysis = useMemo(
     () =>
@@ -174,32 +240,32 @@ export function CarrierStagingPage() {
   };
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto bg-[#07080B] relic-page-pad">
+    <div className="flex-1 min-h-0 overflow-y-auto bg-surface-canvas relic-page-pad">
       <div className="w-full space-y-4">
       {/* Page Header + Focused Sub-Tab Bar */}
-      <div className="border-b border-[#262D3D] space-y-2.5">
+      <div className="border-b border-hairline space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-base font-display font-semibold text-[#EEF1F7] flex items-center gap-2.5">
-              <Ship className="w-4 h-4 text-[#3B9EFF]" />
+            <h1 className="text-base font-display font-semibold text-ink flex items-center gap-2.5">
+              <Ship className="w-4 h-4 text-accent" />
               <span>YTEC Fleet &amp; Squadron Carriers</span>
             </h1>
-            <p className="text-xs text-[#9AA3B8] mt-0.5">
+            <p className="text-xs text-ink-secondary mt-0.5">
               Live carrier manifests, standing Trailblazers backfill reserves, shopping loadouts, and 4D supercruise transit windows.
             </p>
           </div>
           <span
-            className={`px-2 py-0.5 text-[10px] font-mono-tabular uppercase border ${
+            className={`px-2 py-0.5 text-micro font-mono-tabular uppercase border ${
               frontier?.linked
-                ? "border-[#4FB39A]/50 bg-[#4FB39A]/15 text-[#4FB39A]"
-                : "border-[#8B93A7]/40 bg-[#161922] text-[#8B93A7]"
+                ? "border-status-complete/50 bg-status-complete/15 text-status-complete"
+                : "border-ink-secondary/40 bg-surface-elevated text-ink-secondary"
             }`}
           >
             {frontier?.linked ? "cAPI LINKED" : "JOURNAL / MARKET.JSON"}
           </span>
         </div>
 
-        <div className="flex items-center gap-1 font-mono-tabular text-[11px] uppercase tracking-wider">
+        <div className="flex items-center gap-1 font-mono-tabular text-caption uppercase tracking-wider">
           {(
             [
               { id: "fleet", label: `Fleet & Manifests (${carriers.length})`, icon: Ship },
@@ -216,8 +282,8 @@ export function CarrierStagingPage() {
                 onClick={() => setCarrierTab(t.id)}
                 className={`px-3.5 py-2 border-b-2 inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                   active
-                    ? "border-b-[#3B9EFF] text-[#EDF2FA]"
-                    : "border-b-transparent text-[#8B93A7] hover:text-[#E6E8EE]"
+                    ? "border-b-accent text-ink"
+                    : "border-b-transparent text-ink-secondary hover:text-ink"
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -231,27 +297,27 @@ export function CarrierStagingPage() {
       {carrierTab === "fleet" && (
       <>
       {/* Frontier cAPI PKCE Link Bar */}
-      <section className="relic-panel p-3.5 space-y-3">
+      <section className="relic-panel relic-hud-frame p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => sections.toggle("capi_auth")}
-            className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-[#EDF2FA] cursor-pointer"
+            className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-ink cursor-pointer"
           >
             {capiCollapsed ? (
-              <ChevronRight className="w-3.5 h-3.5 text-[#8B93A7]" />
+              <ChevronRight className="w-3.5 h-3.5 text-ink-secondary" />
             ) : (
-              <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7]" />
+              <ChevronDown className="w-3.5 h-3.5 text-ink-secondary" />
             )}
-            <KeyRound className="w-3.5 h-3.5 text-[#3B9EFF]" />
+            <KeyRound className="w-3.5 h-3.5 text-accent" />
             <span>Frontier cAPI OAuth2 PKCE (/fleetcarrier)</span>
           </button>
           <div className="flex items-center gap-2">
             <span
-              className={`px-2 py-0.5 text-[10px] font-mono-tabular uppercase border ${
+              className={`px-2 py-0.5 text-micro font-mono-tabular uppercase border ${
                 frontier?.linked
-                  ? "border-[#4FB39A]/50 bg-[#4FB39A]/15 text-[#4FB39A]"
-                  : "border-[#8B93A7]/40 bg-[#161922] text-[#8B93A7]"
+                  ? "border-status-complete/50 bg-status-complete/15 text-status-complete"
+                  : "border-ink-secondary/40 bg-surface-elevated text-ink-secondary"
               }`}
             >
               {frontier?.linked ? "LINKED (KEYRING)" : "FALLBACK: JOURNAL / MARKET.JSON"}
@@ -262,7 +328,7 @@ export function CarrierStagingPage() {
                   type="button"
                   disabled={busy}
                   onClick={() => void handleRefreshCapi()}
-                  className="px-2.5 py-1 border border-[#3B9EFF]/60 bg-[#3B9EFF]/15 text-[#6CC6FF] hover:bg-[#3B9EFF]/25 text-[10px] font-mono-tabular uppercase flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                  className="px-2.5 py-1 border border-accent/60 bg-accent/15 text-accent-hi hover:bg-accent/25 text-micro font-mono-tabular uppercase flex items-center gap-1 cursor-pointer disabled:opacity-40"
                 >
                   <RefreshCw className={`w-3 h-3 ${busy ? "animate-spin" : ""}`} />
                   <span>
@@ -275,7 +341,7 @@ export function CarrierStagingPage() {
                   type="button"
                   disabled={busy}
                   onClick={() => void handleUnlink()}
-                  className="px-2 py-1 border border-[#D93848]/40 text-[#F04E5E] hover:bg-[#D93848]/15 text-[10px] font-mono-tabular uppercase flex items-center gap-1 cursor-pointer"
+                  className="px-2 py-1 border border-status-critical/40 text-status-warning hover:bg-status-critical/15 text-micro font-mono-tabular uppercase flex items-center gap-1 cursor-pointer"
                 >
                   <Unlink className="w-3 h-3" />
                   <span>Unlink</span>
@@ -288,7 +354,7 @@ export function CarrierStagingPage() {
         {!capiCollapsed && (
         <>
         {!frontier?.linked && (
-          <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-[11px]">
+          <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-caption">
             <input
               type="text"
               value={clientIdInput}
@@ -298,13 +364,13 @@ export function CarrierStagingPage() {
                   ? "Frontier Client ID saved (enter new to replace)..."
                   : "Enter Frontier Developer Portal Client ID (PKCE, no secret)..."
               }
-              className="flex-1 min-w-[260px] bg-[#090A0D] border border-[#242936] px-2.5 py-1.5 text-[#E6E8EE] placeholder:text-[#5A6275] focus:outline-none focus:border-[#3B9EFF]"
+              className="flex-1 min-w-[260px] bg-surface-canvas border border-hairline px-2.5 py-1.5 text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-accent"
             />
             <button
               type="button"
               disabled={busy || !clientIdInput.trim()}
               onClick={() => void handleSaveClientId()}
-              className="px-3 py-1.5 border border-[#32394B] bg-[#161922] text-[10px] uppercase text-[#E6E8EE] hover:border-[#3B9EFF] cursor-pointer disabled:opacity-40"
+              className="px-3 py-1.5 border border-line-strong bg-surface-elevated text-micro uppercase text-ink hover:border-accent cursor-pointer disabled:opacity-40"
             >
               Save ID
             </button>
@@ -312,28 +378,28 @@ export function CarrierStagingPage() {
               type="button"
               disabled={busy || !frontier?.clientIdConfigured}
               onClick={() => void handleLinkFrontier()}
-              className="px-3 py-1.5 border border-[#3B9EFF]/60 bg-[#3B9EFF]/15 text-[#6CC6FF] hover:bg-[#3B9EFF]/25 text-[10px] uppercase tracking-wider cursor-pointer disabled:opacity-40"
+              className="px-3 py-1.5 border border-accent/60 bg-accent/15 text-accent-hi hover:bg-accent/25 text-micro uppercase tracking-wider cursor-pointer disabled:opacity-40"
             >
               Link Frontier Auth
             </button>
           </div>
         )}
 
-        <div className="text-[10px] font-mono-tabular text-[#8B93A7]">
+        <div className="text-micro font-mono-tabular text-ink-secondary">
           Rate-limit guard: minimum 15-minute background cooldown and 60-second
           manual debounce. Unlinked carriers automatically fall back to local{" "}
-          <code className="text-[#E6E8EE]">CarrierLocation</code>,{" "}
-          <code className="text-[#E6E8EE]">CarrierStats</code>, and{" "}
-          <code className="text-[#E6E8EE]">Market.json</code>.
+          <code className="text-ink">CarrierLocation</code>,{" "}
+          <code className="text-ink">CarrierStats</code>, and{" "}
+          <code className="text-ink">Market.json</code>.
         </div>
 
         {statusMsg && (
-          <div className="p-2 border border-[#4FB39A]/40 bg-[#4FB39A]/10 text-[11px] font-mono-tabular text-[#4FB39A]">
+          <div className="p-2 border border-status-complete/40 bg-status-complete/10 text-caption font-mono-tabular text-status-complete">
             {statusMsg}
           </div>
         )}
         {errMsg && (
-          <div className="p-2 border border-[#D93848]/50 bg-[#D93848]/10 text-[11px] font-mono-tabular text-[#FFD4D8]">
+          <div className="p-2 border border-status-critical/50 bg-status-critical/10 text-caption font-mono-tabular text-status-critical">
             {errMsg}
           </div>
         )}
@@ -344,7 +410,7 @@ export function CarrierStagingPage() {
       {/* Staged Carriers Grid */}
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <div className="text-xs font-mono-tabular uppercase tracking-[0.16em] text-[#8B93A7]">
+          <div className="text-xs font-mono-tabular uppercase tracking-[0.16em] text-ink-secondary">
             Tracked Fleet &amp; Squadron Carriers ({carriers.length})
           </div>
           {carriers.length > 0 && (
@@ -355,7 +421,7 @@ export function CarrierStagingPage() {
                   ? carrierCards.expandAll()
                   : carrierCards.collapseAll(carrierIds)
               }
-              className="px-2 py-0.5 text-[10px] font-mono-tabular uppercase border border-[#242936] bg-[#101218] text-[#6CC6FF] hover:border-[#3B9EFF] cursor-pointer"
+              className="px-2 py-0.5 text-micro font-mono-tabular uppercase border border-hairline bg-surface-panel text-accent-hi hover:border-accent cursor-pointer"
             >
               {allCarriersMin ? "Expand All" : "Minimize All"}
             </button>
@@ -363,14 +429,15 @@ export function CarrierStagingPage() {
         </div>
 
         {carriers.length === 0 ? (
-          <div className="bg-[#101218] border border-[#242936] p-6 text-xs font-mono-tabular text-[#8B93A7]">
+          <div className="bg-surface-panel border border-hairline p-6 text-xs font-mono-tabular text-ink-secondary">
             No carriers ingested yet. Launch Elite Dangerous, open Carrier
             Management or dock at your carrier, or link Frontier cAPI above.
           </div>
         ) : (
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
             {carriers.map((c) => {
-              const inHip = c.currentSystem?.toUpperCase() === "HIP 88323";
+              const inActiveSystem =
+                c.currentSystem?.toUpperCase() === activeSystemUpper;
               const pctUsed =
                 c.cargoUsed != null && c.totalCapacity
                   ? Math.min(100, Math.round((c.cargoUsed / c.totalCapacity) * 100))
@@ -381,7 +448,7 @@ export function CarrierStagingPage() {
               return (
                 <div
                   key={c.marketId}
-                  className="bg-[#101218] border border-[#242936] p-4 space-y-3 font-mono-tabular"
+                  className="bg-surface-panel border border-hairline p-4 space-y-3 font-mono-tabular"
                 >
                   <div
                     role="button"
@@ -396,7 +463,7 @@ export function CarrierStagingPage() {
                     className="flex items-start justify-between gap-2 cursor-pointer select-none"
                   >
                     <div className="flex items-start gap-2 min-w-0">
-                      <span className="mt-0.5 text-[#8B93A7]">
+                      <span className="mt-0.5 text-ink-secondary">
                         {cardMin ? (
                           <ChevronRight className="w-4 h-4" />
                         ) : (
@@ -408,30 +475,30 @@ export function CarrierStagingPage() {
                           {c.carrierType === "SquadronCarrier" ? (
                             <EdIcon name="squadrons" size={16} />
                           ) : (
-                            <Ship className="w-4 h-4 text-[#3B9EFF]" />
+                            <Ship className="w-4 h-4 text-accent" />
                           )}
-                          <span className="text-sm font-semibold text-[#EDF2FA]">
+                          <span className="text-sm font-semibold text-ink">
                             {c.callsign} {c.name ? `// ${c.name}` : ""}
                           </span>
-                          <span className="px-1.5 py-0.5 text-[9px] uppercase border border-[#3B9EFF]/40 bg-[#3B9EFF]/10 text-[#6CC6FF]">
+                          <span className="px-1.5 py-0.5 text-micro uppercase border border-accent/40 bg-accent/10 text-accent-hi">
                             {c.carrierType === "SquadronCarrier"
                               ? "Squadron Carrier"
                               : "Fleet Carrier"}
                           </span>
                           {profile?.homeCarrierMarketId === c.marketId && (
-                            <span className="px-1.5 py-0.5 text-[9px] uppercase border border-[#4FB39A]/50 bg-[#4FB39A]/15 text-[#4FB39A]">
+                            <span className="px-1.5 py-0.5 text-micro uppercase border border-status-complete/50 bg-status-complete/15 text-status-complete">
                               Home Carrier
                             </span>
                           )}
                         </div>
-                        <div className="text-[11px] text-[#8B93A7] mt-1">
+                        <div className="text-caption text-ink-secondary mt-1">
                           System:{" "}
                           <span
-                            className={inHip ? "text-[#4FB39A]" : "text-[#E6E8EE]"}
+                            className={inActiveSystem ? "text-status-complete" : "text-ink"}
                           >
                             {c.currentSystem ?? "Unknown"}
                           </span>{" "}
-                          · {bodyNameFor(c.parkedBodyId)}
+                          · {inActiveSystem ? bodyNameFor(c.parkedBodyId) : "Remote Orbit"}
                           {cardMin && c.cargoUsed != null && (
                             <span>
                               {" "}
@@ -443,10 +510,10 @@ export function CarrierStagingPage() {
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="px-1.5 py-0.5 text-[9px] uppercase border border-[#242936] text-[#8B93A7]">
+                      <span className="px-1.5 py-0.5 text-micro uppercase border border-hairline text-ink-secondary">
                         {c.source}
                       </span>
-                      {inHip && c.parkedBodyId !== null && (
+                      {inActiveSystem && c.parkedBodyId !== null && (
                         <button
                           type="button"
                           onClick={(e) => {
@@ -454,7 +521,7 @@ export function CarrierStagingPage() {
                             setActiveView("map3d");
                             requestCameraFocus("selected_body", c.parkedBodyId!);
                           }}
-                          className="px-2 py-1 border border-[#3B9EFF]/50 bg-[#3B9EFF]/10 text-[#6CC6FF] hover:bg-[#3B9EFF]/20 text-[10px] uppercase flex items-center gap-1 cursor-pointer"
+                          className="px-2 py-1 border border-accent/50 bg-accent/10 text-accent-hi hover:bg-accent/20 text-micro uppercase flex items-center gap-1 cursor-pointer"
                         >
                           <Crosshair className="w-3 h-3" />
                           <span>3D</span>
@@ -463,27 +530,32 @@ export function CarrierStagingPage() {
                     </div>
                   </div>
 
+                  <CarrierJumpCountdown
+                    entry={jumpByCarrier.get(c.marketId)}
+                    nowMs={nowMs}
+                  />
+
                   {!cardMin && (
                   <>
 
                   {/* Capacity & Fuel Bar */}
-                  <div className="grid grid-cols-3 gap-2 bg-[#090A0D] border border-[#242936] p-2.5 text-[11px]">
+                  <div className="grid grid-cols-3 gap-2 bg-surface-canvas border border-hairline p-2.5 text-caption">
                     <div>
-                      <div className="text-[9px] text-[#8B93A7] uppercase flex items-center gap-1">
+                      <div className="text-micro text-ink-secondary uppercase flex items-center gap-1">
                         <Package className="w-3 h-3" />
                         <span>Cargo Hold</span>
                       </div>
-                      <div className="text-[#EDF2FA] font-semibold mt-0.5">
+                      <div className="text-ink font-semibold mt-0.5">
                         {c.cargoUsed != null
                           ? `${c.cargoUsed.toLocaleString()} t`
                           : "--"}
                       </div>
                     </div>
                     <div>
-                      <div className="text-[9px] text-[#8B93A7] uppercase">
+                      <div className="text-micro text-ink-secondary uppercase">
                         Capacity / Free
                       </div>
-                      <div className="text-[#E6E8EE] mt-0.5">
+                      <div className="text-ink mt-0.5">
                         {c.totalCapacity != null
                           ? `${c.totalCapacity.toLocaleString()} t`
                           : "--"}
@@ -493,20 +565,20 @@ export function CarrierStagingPage() {
                       </div>
                     </div>
                     <div>
-                      <div className="text-[9px] text-[#8B93A7] uppercase flex items-center gap-1">
-                        <Fuel className="w-3 h-3 text-[#D99B38]" />
+                      <div className="text-micro text-ink-secondary uppercase flex items-center gap-1">
+                        <Fuel className="w-3 h-3 text-status-active" />
                         <span>Tritium</span>
                       </div>
-                      <div className="text-[#D99B38] font-semibold mt-0.5">
+                      <div className="text-status-active font-semibold mt-0.5">
                         {c.tritium != null ? `${c.tritium.toLocaleString()} t` : "--"}
                       </div>
                     </div>
                   </div>
 
                   {pctUsed !== null && (
-                    <div className="h-1.5 w-full bg-[#090A0D] border border-[#242936]">
+                    <div className="h-1.5 w-full bg-surface-canvas border border-hairline">
                       <div
-                        className="h-full bg-[#3B9EFF]"
+                        className="h-full bg-accent"
                         style={{ width: `${pctUsed}%` }}
                       />
                     </div>
@@ -517,7 +589,7 @@ export function CarrierStagingPage() {
                     <button
                       type="button"
                       onClick={() => manifestLists.toggle(cKey)}
-                      className="w-full flex items-center justify-between text-[10px] uppercase tracking-wider text-[#8B93A7] hover:text-[#EDF2FA] mb-1.5 cursor-pointer"
+                      className="w-full flex items-center justify-between text-micro uppercase tracking-wider text-ink-secondary hover:text-ink mb-1.5 cursor-pointer"
                     >
                       <span className="inline-flex items-center gap-1">
                         {manifestMin ? (
@@ -531,13 +603,13 @@ export function CarrierStagingPage() {
                     </button>
                     {!manifestMin &&
                       (c.cargo.length === 0 ? (
-                        <div className="text-[10px] text-[#5A6275]">
+                        <div className="text-micro text-ink-tertiary">
                           No itemized commodities recorded yet. Link Frontier cAPI
                           or open this carrier&apos;s market in-game to populate
                           exact stock.
                         </div>
                       ) : (
-                        <div className="max-h-56 overflow-y-auto border border-[#242936] bg-[#090A0D] divide-y divide-[#242936]/50 text-[11px]">
+                        <div className="max-h-56 overflow-y-auto border border-hairline bg-surface-canvas divide-y divide-hairline/50 text-caption">
                           {groupByCommodityCategory(
                             c.cargo,
                             (item) => item.symbol,
@@ -554,43 +626,43 @@ export function CarrierStagingPage() {
                                 <button
                                   type="button"
                                   onClick={() => manifestCats.toggle(catKey)}
-                                  className="w-full px-2.5 py-1 bg-[#101218] hover:bg-[#161922] flex items-center justify-between text-[10px] uppercase cursor-pointer"
+                                  className="w-full px-2.5 py-1 bg-surface-panel hover:bg-surface-hover flex items-center justify-between text-micro uppercase cursor-pointer"
                                 >
                                   <span className="inline-flex items-center gap-1.5">
                                     {catMin ? (
-                                      <ChevronRight className="w-3 h-3 text-[#8B93A7]" />
+                                      <ChevronRight className="w-3 h-3 text-ink-secondary" />
                                     ) : (
-                                      <ChevronDown className="w-3 h-3 text-[#8B93A7]" />
+                                      <ChevronDown className="w-3 h-3 text-ink-secondary" />
                                     )}
                                     <span
                                       className="w-1.5 h-1.5 rounded-full"
                                       style={{ backgroundColor: grp.accent }}
                                     />
-                                    <span className="text-[#EDF2FA]">
+                                    <span className="text-ink">
                                       {grp.category} ({grp.items.length})
                                     </span>
                                   </span>
-                                  <span className="text-[#8B93A7]">
+                                  <span className="text-ink-secondary">
                                     {catTons.toLocaleString()} t
                                   </span>
                                 </button>
                                 {!catMin && (
-                                  <div className="divide-y divide-[#242936]/40">
+                                  <div className="divide-y divide-hairline/40">
                                     {grp.items.map(({ item, meta }) => (
                                       <div
                                         key={item.symbol}
                                         className="px-3 py-1 flex items-center justify-between"
                                       >
-                                        <span className="text-[#E6E8EE]">
+                                        <span className="text-ink">
                                           {item.name}{" "}
-                                          <span className="text-[9px] text-[#5A6275]">
+                                          <span className="text-micro text-ink-tertiary">
                                             [{meta.producedBy[0] ?? "Market"}]
                                           </span>
                                         </span>
-                                        <span className="text-[#6CC6FF]">
+                                        <span className="text-accent-hi">
                                           {item.qty.toLocaleString()} t
                                           {item.buyOrder > 0 && (
-                                            <span className="text-[#D99B38] ml-2">
+                                            <span className="text-status-active ml-2">
                                               BUY {item.buyOrder.toLocaleString()} t
                                             </span>
                                           )}
@@ -618,23 +690,23 @@ export function CarrierStagingPage() {
 
       {carrierTab === "transit" && (
       /* Phase 9: 4D Supercruise Transit Window Predictor */
-      <section className="bg-[#101218] border border-[#242936] p-4 space-y-3 font-mono-tabular">
+      <section className="bg-surface-panel border border-hairline p-4 space-y-3 font-mono-tabular">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => sections.toggle("transit_4d")}
-            className="flex items-center gap-2 text-xs uppercase tracking-[0.14em] text-[#EDF2FA] cursor-pointer"
+            className="flex items-center gap-2 text-xs uppercase tracking-[0.14em] text-ink cursor-pointer"
           >
             {sections.isCollapsed("transit_4d") ? (
-              <ChevronRight className="w-3.5 h-3.5 text-[#8B93A7]" />
+              <ChevronRight className="w-3.5 h-3.5 text-ink-secondary" />
             ) : (
-              <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7]" />
+              <ChevronDown className="w-3.5 h-3.5 text-ink-secondary" />
             )}
-            <TrendingDown className="w-3.5 h-3.5 text-[#3B9EFF]" />
+            <TrendingDown className="w-3.5 h-3.5 text-accent" />
             <span>4D Supercruise Transit Window Predictor (f64)</span>
           </button>
 
-          <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+          <div className="flex flex-wrap items-center gap-1.5 text-micro">
             {[7, 14, 30].map((d) => (
               <button
                 key={d}
@@ -642,8 +714,8 @@ export function CarrierStagingPage() {
                 onClick={() => setWindowDays(d)}
                 className={`px-2 py-0.5 border cursor-pointer ${
                   windowDays === d
-                    ? "border-[#3B9EFF] bg-[#3B9EFF]/15 text-[#6CC6FF]"
-                    : "border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#E6E8EE]"
+                    ? "border-accent bg-accent/15 text-accent-hi"
+                    : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
                 }`}
               >
                 {d}D
@@ -652,19 +724,19 @@ export function CarrierStagingPage() {
           </div>
         </div>
 
-        <div className="border-t border-[#242936] pt-3 space-y-3">
-            <p className="text-[11px] font-sans text-[#9AA3B8]">
+        <div className="border-t border-hairline pt-3 space-y-3">
+            <p className="text-caption font-sans text-ink-secondary">
               Predicts when two orbiting HIP 88323 bodies pass closest together
               over the next {windowDays} days so carrier staging jumps and
               supercruise hauls take the shortest distance.
             </p>
-            <div className="flex flex-wrap items-center gap-2 text-[11px]">
-              <label className="flex items-center gap-1.5 text-[#8B93A7]">
+            <div className="flex flex-wrap items-center gap-2 text-caption">
+              <label className="flex items-center gap-1.5 text-ink-secondary">
                 <span>Origin:</span>
                 <select
                   value={fromBodyId}
                   onChange={(e) => setFromBodyId(Number(e.target.value))}
-                  className="bg-[#090A0D] border border-[#242936] px-2 py-1 text-[#E6E8EE]"
+                  className="bg-surface-canvas border border-hairline px-2 py-1 text-ink"
                 >
                   {physicalBodies.map((b) => (
                     <option key={b.bodyId} value={b.bodyId}>
@@ -674,14 +746,14 @@ export function CarrierStagingPage() {
                 </select>
               </label>
 
-              <span className="text-[#5A6275]">→</span>
+              <span className="text-ink-tertiary">→</span>
 
-              <label className="flex items-center gap-1.5 text-[#8B93A7]">
+              <label className="flex items-center gap-1.5 text-ink-secondary">
                 <span>Target:</span>
                 <select
                   value={toBodyId}
                   onChange={(e) => setToBodyId(Number(e.target.value))}
-                  className="bg-[#090A0D] border border-[#242936] px-2 py-1 text-[#E6E8EE]"
+                  className="bg-surface-canvas border border-hairline px-2 py-1 text-ink"
                 >
                   {physicalBodies.map((b) => (
                     <option key={b.bodyId} value={b.bodyId}>
@@ -700,7 +772,7 @@ export function CarrierStagingPage() {
                     setActiveView("map3d");
                     requestCameraFocus("selected_body", toBodyId);
                   }}
-                  className="ml-auto px-2.5 py-1 border border-[#3B9EFF]/60 bg-[#3B9EFF]/15 text-[#6CC6FF] hover:bg-[#3B9EFF]/25 text-[10px] uppercase inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  className="ml-auto px-2.5 py-1 border border-accent/60 bg-accent/15 text-accent-hi hover:bg-accent/25 text-micro uppercase inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                 >
                   <Clock className="w-3 h-3" />
                   <span>
@@ -712,37 +784,37 @@ export function CarrierStagingPage() {
 
             {transitAnalysis ? (
               <>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-[11px]">
-                  <div className="bg-[#090A0D] border border-[#242936] p-2.5">
-                    <div className="text-[9px] text-[#8B93A7] uppercase">Current Separation</div>
-                    <div className="text-sm font-semibold text-[#EDF2FA] mt-0.5">
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-caption">
+                  <div className="bg-surface-canvas border border-hairline p-2.5">
+                    <div className="text-micro text-ink-secondary uppercase">Current Separation</div>
+                    <div className="text-sm font-semibold text-ink mt-0.5">
                       {transitAnalysis.currentLs.toLocaleString(undefined, { maximumFractionDigits: 1 })} LS
                     </div>
                   </div>
-                  <div className="bg-[#090A0D] border border-[#4FB39A]/40 p-2.5">
-                    <div className="text-[9px] text-[#4FB39A] uppercase">Optimal Min Window</div>
-                    <div className="text-sm font-semibold text-[#4FB39A] mt-0.5">
+                  <div className="bg-surface-canvas border border-status-complete/40 p-2.5">
+                    <div className="text-micro text-status-complete uppercase">Optimal Min Window</div>
+                    <div className="text-sm font-semibold text-status-complete mt-0.5">
                       {transitAnalysis.minLs.toLocaleString(undefined, { maximumFractionDigits: 1 })} LS
                     </div>
-                    <div className="text-[9px] text-[#8B93A7]">
+                    <div className="text-micro text-ink-secondary">
                       in +{transitAnalysis.minOffsetDays.toFixed(1)} days
                     </div>
                   </div>
-                  <div className="bg-[#090A0D] border border-[#242936] p-2.5">
-                    <div className="text-[9px] text-[#8B93A7] uppercase">Max Separation</div>
-                    <div className="text-sm font-semibold text-[#D99B38] mt-0.5">
+                  <div className="bg-surface-canvas border border-hairline p-2.5">
+                    <div className="text-micro text-ink-secondary uppercase">Max Separation</div>
+                    <div className="text-sm font-semibold text-status-active mt-0.5">
                       {transitAnalysis.maxLs.toLocaleString(undefined, { maximumFractionDigits: 1 })} LS
                     </div>
-                    <div className="text-[9px] text-[#8B93A7]">
+                    <div className="text-micro text-ink-secondary">
                       at +{transitAnalysis.maxOffsetDays.toFixed(1)} days
                     </div>
                   </div>
-                  <div className="bg-[#090A0D] border border-[#242936] p-2.5">
-                    <div className="text-[9px] text-[#8B93A7] uppercase">Potential Savings</div>
-                    <div className="text-sm font-semibold text-[#6CC6FF] mt-0.5">
+                  <div className="bg-surface-canvas border border-hairline p-2.5">
+                    <div className="text-micro text-ink-secondary uppercase">Potential Savings</div>
+                    <div className="text-sm font-semibold text-accent-hi mt-0.5">
                       {transitAnalysis.savingsLs.toLocaleString(undefined, { maximumFractionDigits: 1 })} LS
                     </div>
-                    <div className="text-[9px] text-[#8B93A7]">
+                    <div className="text-micro text-ink-secondary">
                       Avg {transitAnalysis.meanLs.toLocaleString(undefined, { maximumFractionDigits: 0 })} LS
                     </div>
                   </div>
@@ -779,7 +851,7 @@ export function CarrierStagingPage() {
                     (minIdx / Math.max(1, transitAnalysis.points.length - 1)) *
                       (w - padX * 2);
                   return (
-                    <div className="bg-[#090A0D] border border-[#242936] p-2">
+                    <div className="bg-surface-canvas border border-hairline p-2">
                       <svg
                         viewBox={`0 0 ${w} ${h}`}
                         className="w-full h-28 block"
@@ -811,7 +883,7 @@ export function CarrierStagingPage() {
                 })()}
               </>
             ) : (
-              <div className="text-[11px] text-[#8B93A7]">
+              <div className="text-caption text-ink-secondary">
                 Select two distinct HIP 88323 bodies to plot their 4D supercruise transit curve.
               </div>
             )}
@@ -825,27 +897,27 @@ export function CarrierStagingPage() {
       <CarrierBackfillPanel carriers={carriers} depots={depots} />
 
       {/* Phase 9: Economy-Grouped Carrier Loadout Manifest */}
-      <section className="relic-panel p-4 space-y-3">
+      <section className="relic-panel relic-hud-frame p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => sections.toggle("loadout_plan")}
-            className="flex items-center gap-2 text-xs font-display font-semibold text-[#EEF1F7] cursor-pointer"
+            className="flex items-center gap-2 text-xs font-display font-semibold text-ink cursor-pointer"
           >
             {sections.isCollapsed("loadout_plan") ? (
-              <ChevronRight className="w-3.5 h-3.5 text-[#8B93A7]" />
+              <ChevronRight className="w-3.5 h-3.5 text-ink-secondary" />
             ) : (
-              <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7]" />
+              <ChevronDown className="w-3.5 h-3.5 text-ink-secondary" />
             )}
-            <Boxes className="w-3.5 h-3.5 text-[#D99B38]" />
+            <Boxes className="w-3.5 h-3.5 text-status-active" />
             <span>Carrier Shopping Loadout Manifest</span>
-            <span className="text-[11px] font-mono-tabular font-normal text-[#9AA3B8]">
+            <span className="text-caption font-mono-tabular font-normal text-ink-secondary">
               ({loadoutPlan.totalPackedTons.toLocaleString()} /{" "}
               {loadoutPlan.maxCapacityTons.toLocaleString()} t)
             </span>
           </button>
 
-          <div className="flex items-center gap-1.5 text-[10px]">
+          <div className="flex items-center gap-1.5 text-micro">
             {[
               [25_000, "25k FC"],
               [60_000, "60k SQDN"],
@@ -856,8 +928,8 @@ export function CarrierStagingPage() {
                 onClick={() => setCarrierCapTons(Number(cap))}
                 className={`px-2 py-0.5 border cursor-pointer ${
                   carrierCapTons === cap
-                    ? "border-[#D99B38] bg-[#D99B38]/15 text-[#F5C97B]"
-                    : "border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#E6E8EE]"
+                    ? "border-status-active bg-status-active/15 text-status-active"
+                    : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
                 }`}
               >
                 {label}
@@ -866,23 +938,24 @@ export function CarrierStagingPage() {
           </div>
         </div>
 
-        <div className="border-t border-[#242936] pt-3 space-y-3">
+        {!sections.isCollapsed("loadout_plan") && (
+        <div className="border-t border-hairline pt-3 space-y-3">
             {loadoutPlan.groups.length === 0 ? (
-              <div className="text-[11px] text-[#8B93A7]">
-                All active HIP 88323 depot deficits are covered by staged carrier holds (or no active depots are open).
+              <div className="text-caption text-ink-secondary">
+                All active {activeSystemName} depot deficits are covered by staged carrier holds (or no active depots are open).
               </div>
             ) : (
               <>
-                <div className="text-[11px] text-[#8B93A7] flex flex-wrap gap-x-4 gap-y-1">
+                <div className="text-caption text-ink-secondary flex flex-wrap gap-x-4 gap-y-1">
                   <span>
                     PACKED:{" "}
-                    <strong className="text-[#EDF2FA]">
+                    <strong className="text-ink">
                       {loadoutPlan.totalPackedTons.toLocaleString()} t
                     </strong>{" "}
                     ({loadoutPlan.totalHaulerTrips} trips @ {loadoutPlan.shipCargoCapacity}t)
                   </span>
                   {loadoutPlan.overflowTons > 0 && (
-                    <span className="text-[#D99B38]">
+                    <span className="text-status-active">
                       NEXT JUMP OVERFLOW: {loadoutPlan.overflowTons.toLocaleString()} t
                     </span>
                   )}
@@ -892,27 +965,27 @@ export function CarrierStagingPage() {
                   {loadoutPlan.groups.map((grp) => (
                     <div
                       key={grp.economy}
-                      className="bg-[#090A0D] border border-[#242936] p-3 space-y-2"
+                      className="bg-surface-canvas border border-hairline p-3 space-y-2"
                     >
-                      <div className="flex items-center justify-between text-[11px] border-b border-[#242936]/70 pb-1.5">
-                        <span className="text-[#6CC6FF] font-semibold uppercase">
+                      <div className="flex items-center justify-between text-caption border-b border-hairline/70 pb-1.5">
+                        <span className="text-accent-hi font-semibold uppercase">
                           {grp.economy} Stations
                         </span>
-                        <span className="text-[#EDF2FA]">
+                        <span className="text-ink">
                           {grp.totalTons.toLocaleString()} t ({grp.haulerTrips} runs)
                         </span>
                       </div>
-                      <div className="space-y-1 text-[10px]">
+                      <div className="space-y-1 text-micro">
                         {grp.items.map((it) => (
                           <div
                             key={it.symbol}
                             className="flex items-center justify-between gap-2"
                           >
-                            <span className="text-[#E6E8EE] truncate">
+                            <span className="text-ink truncate">
                               {it.name}
                             </span>
-                            <span className="text-[#8B93A7] whitespace-nowrap">
-                              <strong className="text-[#EDF2FA]">
+                            <span className="text-ink-secondary whitespace-nowrap">
+                              <strong className="text-ink">
                                 {it.buyTons.toLocaleString()} t
                               </strong>{" "}
                               ({it.haulerTrips}r)
@@ -926,6 +999,7 @@ export function CarrierStagingPage() {
               </>
             )}
         </div>
+        )}
       </section>
       </div>
       )}

@@ -2,6 +2,8 @@
 
 Run these steps once in your private YTEC Supabase dashboard to activate Global HIP 88323 sync, Squadron Roster, and Encrypted Comms.
 
+> **Operations, CLI & RLS Hardening:** See [SUPABASE_OPS.md](./SUPABASE_OPS.md) for environment variables, key separation, RLS policy patterns, CLI linking, migration history repair, and the Supabase MCP workflow.
+
 ## 1. Apply SQL Migrations (In Order)
 Open **Supabase Dashboard -> SQL Editor** and run each file in `supabase/migrations/`:
 1. `0001_ytec_core.sql` — Core HIP 88323 tables (`ytec_members`, bodies, plans, depots, carriers, claims) + strict RLS.

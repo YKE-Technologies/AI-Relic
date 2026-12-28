@@ -1,10 +1,30 @@
 mod bgs;
 mod social;
 mod types;
+mod planned_names;
+mod npc_encounters;
+mod hangar;
+mod bgs_missions;
+mod colonization_timeline;
+mod career;
+mod engineering;
+mod incidents;
+mod on_foot_crew;
+mod cost_ledger;
 
 pub use bgs::*;
 pub use social::*;
 pub use types::*;
+pub use planned_names::*;
+pub use npc_encounters::*;
+pub use hangar::*;
+pub use bgs_missions::*;
+pub use colonization_timeline::*;
+pub use career::*;
+pub use engineering::*;
+pub use incidents::*;
+pub use on_foot_crew::*;
+pub use cost_ledger::*;
 
 use crate::journal::models::{
     ActiveDepot, CargoItem, CarrierCargoItem, DepotResource, FleetCarrier, PilotState, SystemSignal,
@@ -16,6 +36,22 @@ use std::path::PathBuf;
 
 const BASELINE_JSON: &str = include_str!("../../../data/hip_88323_baseline.json");
 const CATALOG_JSON: &str = include_str!("../../../data/trailblazers_catalog.json");
+
+/// Plan 52 F-05: canonical Local-Only Mode check shared by all outbound network commands.
+pub fn is_local_only_mode(conn: &Connection) -> bool {
+    get_setting_bool(conn, "local_only_mode").unwrap_or(false)
+}
+
+/// Plan 52 F-05: rejects outbound network actions when Hard Local-Only Mode is active.
+pub fn require_online_mode(conn: &Connection) -> Result<(), String> {
+    if is_local_only_mode(conn) {
+        return Err(
+            "Local-Only Mode is enabled. Disable Local-Only Mode in Settings to use online sync or squadron features."
+                .to_string(),
+        );
+    }
+    Ok(())
+}
 
 pub fn resolve_db_path(fallback_dir: Option<PathBuf>) -> PathBuf {
     if let Some(appdata) = std::env::var_os("APPDATA") {
@@ -34,9 +70,26 @@ pub fn open_and_initialize(fallback_dir: Option<PathBuf>) -> Result<Connection, 
     let conn = Connection::open(&db_path).map_err(|e| format!("open db: {e}"))?;
     conn.pragma_update(None, "journal_mode", "WAL")
         .map_err(|e| format!("wal pragma: {e}"))?;
+    // Plan 52 F-02: WAL + NORMAL synchronous is crash-safe and avoids per-statement NTFS fsync stalls.
+    let _ = conn.pragma_update(None, "synchronous", "NORMAL");
+    let _ = conn.pragma_update(None, "busy_timeout", 5000);
+    let _ = conn.pragma_update(None, "temp_store", "MEMORY");
+    let _ = conn.pragma_update(None, "cache_size", -16000);
     initialize_schema_and_seed(&conn)?;
     hydrate_lore_seed_if_empty(&conn);
     prune_bounded_tables(&conn);
+    Ok(conn)
+}
+
+/// Plan 54 (D7): opens a short-lived worker SQLite connection to the same WAL database
+/// so full-history journal replays never stall `AppState::db` for concurrent UI commands.
+pub fn open_worker_connection(db_path: &std::path::Path) -> Result<Connection, String> {
+    let conn = Connection::open(db_path).map_err(|e| format!("open worker db: {e}"))?;
+    let _ = conn.pragma_update(None, "journal_mode", "WAL");
+    let _ = conn.pragma_update(None, "synchronous", "NORMAL");
+    let _ = conn.pragma_update(None, "busy_timeout", 5000);
+    let _ = conn.pragma_update(None, "temp_store", "MEMORY");
+    let _ = conn.pragma_update(None, "cache_size", -16000);
     Ok(conn)
 }
 
@@ -156,9 +209,9 @@ fn prune_bounded_tables(conn: &Connection) {
     );
     let _ = conn.execute(
         "DELETE FROM system_bgs_snapshots
-         WHERE id NOT IN (
-           SELECT id FROM system_bgs_snapshots
-           ORDER BY captured_at DESC, id DESC
+         WHERE rowid NOT IN (
+           SELECT rowid FROM system_bgs_snapshots
+           ORDER BY recorded_at DESC, rowid DESC
            LIMIT 1000
          )",
         [],
@@ -377,15 +430,28 @@ pub fn initialize_schema_and_seed(conn: &Connection) -> Result<(), String> {
             nonce_b64 TEXT,
             sender_pubkey_b64 TEXT,
             recipient_pubkey_b64 TEXT,
+            key_epoch INTEGER,
             attachment_json TEXT,
             created_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_comms_room_created
             ON comms_messages (room_id, created_at ASC);
 
+        CREATE TABLE IF NOT EXISTS squadron_channel_keys (
+            epoch INTEGER NOT NULL,
+            recipient_user_id TEXT NOT NULL,
+            wrapped_key_b64 TEXT NOT NULL,
+            nonce_b64 TEXT NOT NULL,
+            sender_pubkey_b64 TEXT NOT NULL,
+            created_by TEXT,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (epoch, recipient_user_id)
+        );
+
         CREATE TABLE IF NOT EXISTS planet_captures (
             file_path TEXT PRIMARY KEY,
             file_name TEXT NOT NULL,
+            system_address INTEGER,
             body_id INTEGER,
             body_name TEXT,
             latitude_deg REAL,
@@ -551,7 +617,45 @@ pub fn initialize_schema_and_seed(conn: &Connection) -> Result<(), String> {
             ytec_influence REAL NOT NULL DEFAULT 0.0,
             active_state TEXT NOT NULL DEFAULT 'None',
             conflict_state TEXT NOT NULL DEFAULT '',
+            overseen_faction TEXT NOT NULL DEFAULT 'YKE Technologies',
+            overseen_role TEXT NOT NULL DEFAULT 'primary',
             updated_at TEXT NOT NULL DEFAULT ''
+        );
+
+        CREATE TABLE IF NOT EXISTS squadrons (
+            id TEXT PRIMARY KEY,
+            tag TEXT NOT NULL,
+            name TEXT NOT NULL,
+            home_system_address INTEGER NOT NULL DEFAULT 560182888811,
+            home_system_name TEXT NOT NULL DEFAULT 'HIP 88323',
+            allegiance TEXT NOT NULL DEFAULT 'Independent',
+            description TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL DEFAULT ''
+        );
+
+        CREATE TABLE IF NOT EXISTS squadron_factions (
+            id TEXT PRIMARY KEY,
+            squadron_id TEXT NOT NULL,
+            faction_name TEXT NOT NULL,
+            role TEXT NOT NULL DEFAULT 'secondary',
+            accent_hex TEXT NOT NULL DEFAULT '#4FB39A',
+            notes TEXT NOT NULL DEFAULT '',
+            is_active INTEGER NOT NULL DEFAULT 1,
+            sort_order INTEGER NOT NULL DEFAULT 10,
+            updated_at TEXT NOT NULL DEFAULT '',
+            UNIQUE(squadron_id, faction_name)
+        );
+
+        CREATE TABLE IF NOT EXISTS managed_systems (
+            system_address INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            x REAL NOT NULL DEFAULT 0.0,
+            y REAL NOT NULL DEFAULT 0.0,
+            z REAL NOT NULL DEFAULT 0.0,
+            overseen_faction TEXT NOT NULL DEFAULT '',
+            is_home INTEGER NOT NULL DEFAULT 0,
+            body_count INTEGER NOT NULL DEFAULT 0,
+            adopted_at TEXT NOT NULL DEFAULT ''
         );
 
         CREATE TABLE IF NOT EXISTS pilot_finance_events (
@@ -644,6 +748,33 @@ pub fn initialize_schema_and_seed(conn: &Connection) -> Result<(), String> {
     ensure_column(conn, "system_stations", "latitude_deg", "REAL")?;
     ensure_column(conn, "system_stations", "longitude_deg", "REAL")?;
     ensure_column(conn, "system_signals", "body_id", "INTEGER")?;
+    ensure_column(
+        conn,
+        "ytec_systems",
+        "overseen_faction",
+        "TEXT NOT NULL DEFAULT 'YKE Technologies'",
+    )?;
+    ensure_column(
+        conn,
+        "ytec_systems",
+        "overseen_role",
+        "TEXT NOT NULL DEFAULT 'primary'",
+    )?;
+
+    ensure_column(conn, "comms_messages", "key_epoch", "INTEGER")?;
+    ensure_multi_system_schema(conn)?;
+
+    planned_names::ensure_planned_names_schema(conn)?;
+    npc_encounters::ensure_npc_encounters_schema(conn)?;
+    hangar::ensure_hangar_schema(conn)?;
+    bgs_missions::ensure_bgs_missions_schema(conn)?;
+    colonization_timeline::ensure_colonization_timeline_schema(conn)?;
+    career::ensure_career_schema(conn)?;
+    engineering::ensure_engineering_schema(conn)?;
+    incidents::ensure_incidents_schema(conn)?;
+    crate::journal::carrier_jumps::ensure_carrier_jump_schedule_schema(conn)?;
+    on_foot_crew::ensure_on_foot_crew_schema(conn)?;
+    cost_ledger::ensure_cost_ledger_schema(conn)?;
 
     conn.execute(
         "INSERT OR IGNORE INTO pilot_state (id) VALUES (1)",
@@ -651,9 +782,11 @@ pub fn initialize_schema_and_seed(conn: &Connection) -> Result<(), String> {
     )
     .map_err(|e| format!("init pilot_state: {e}"))?;
 
+    seed_default_managed_system(conn)?;
     seed_baseline(conn)?;
     apply_trailblazer_slot_survey(conn)?;
     seed_default_settings(conn)?;
+    seed_default_squadron(conn)?;
     seed_public_distribution_config(conn);
 
     // One-time cursor reset when parser capabilities upgrade (v5 adds HIP 88323 BGS Factions/Population history & StationEconomies)
@@ -663,6 +796,735 @@ pub fn initialize_schema_and_seed(conn: &Connection) -> Result<(), String> {
         let _ = reset_journal_replay_state(conn);
         let _ = set_setting_str(conn, "journal_parser_version", CURRENT_PARSER_VERSION);
     }
+    Ok(())
+}
+
+fn has_column(conn: &Connection, table: &str, col: &str) -> Result<bool, String> {
+    let mut stmt = conn
+        .prepare(&format!("PRAGMA table_info({table})"))
+        .map_err(|e| format!("pragma table_info({table}): {e}"))?;
+    let existing: Vec<String> = stmt
+        .query_map([], |row| row.get::<_, String>(1))
+        .map_err(|e| format!("query table_info({table}): {e}"))?
+        .filter_map(|r| r.ok())
+        .collect();
+    Ok(existing.iter().any(|c| c == col))
+}
+
+/// Non-destructive, idempotent SQLite migration upgrading single-system HIP 88323 tables
+/// to multi-system composite-key tables (defaulting all existing rows to `560182888811`).
+fn ensure_multi_system_schema(conn: &Connection) -> Result<(), String> {
+    if !has_column(conn, "system_bodies", "system_address")? {
+        conn.execute_batch(
+            r#"
+            BEGIN IMMEDIATE;
+            ALTER TABLE system_bodies RENAME TO system_bodies_legacy;
+            CREATE TABLE system_bodies (
+                system_address INTEGER NOT NULL DEFAULT 560182888811,
+                body_id INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                body_type TEXT NOT NULL,
+                sub_type TEXT,
+                parent_id INTEGER NOT NULL,
+                parent_type TEXT NOT NULL,
+                distance_to_arrival_ls REAL,
+                radius_m REAL,
+                mass REAL,
+                mass_unit TEXT,
+                surface_temp_k REAL,
+                gravity_g REAL,
+                landable INTEGER NOT NULL DEFAULT 0,
+                atmosphere_type TEXT,
+                volcanism_type TEXT,
+                semi_major_axis_m REAL,
+                eccentricity REAL NOT NULL DEFAULT 0.0,
+                inclination_rad REAL NOT NULL DEFAULT 0.0,
+                periapsis_rad REAL NOT NULL DEFAULT 0.0,
+                ascending_node_rad REAL NOT NULL DEFAULT 0.0,
+                mean_anomaly_rad REAL NOT NULL DEFAULT 0.0,
+                orbital_period_s REAL,
+                rotation_period_s REAL,
+                axial_tilt_rad REAL,
+                epoch_utc INTEGER NOT NULL,
+                rings_json TEXT NOT NULL DEFAULT '[]',
+                composition_json TEXT NOT NULL DEFAULT '[]',
+                materials_json TEXT NOT NULL DEFAULT '[]',
+                surface_signals_json TEXT NOT NULL DEFAULT '[]',
+                surface_genuses_json TEXT NOT NULL DEFAULT '[]',
+                ring_hotspots_json TEXT NOT NULL DEFAULT '[]',
+                orbital_slots INTEGER,
+                surface_slots INTEGER,
+                source TEXT NOT NULL DEFAULT 'baseline',
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (system_address, body_id)
+            );
+            INSERT INTO system_bodies (
+                system_address, body_id, name, body_type, sub_type, parent_id, parent_type,
+                distance_to_arrival_ls, radius_m, mass, mass_unit, surface_temp_k,
+                gravity_g, landable, atmosphere_type, volcanism_type,
+                semi_major_axis_m, eccentricity, inclination_rad, periapsis_rad,
+                ascending_node_rad, mean_anomaly_rad, orbital_period_s,
+                rotation_period_s, axial_tilt_rad, epoch_utc, rings_json,
+                composition_json, materials_json, surface_signals_json,
+                surface_genuses_json, ring_hotspots_json,
+                orbital_slots, surface_slots, source, updated_at
+            )
+            SELECT
+                560182888811, body_id, name, body_type, sub_type, parent_id, parent_type,
+                distance_to_arrival_ls, radius_m, mass, mass_unit, surface_temp_k,
+                gravity_g, landable, atmosphere_type, volcanism_type,
+                semi_major_axis_m, eccentricity, inclination_rad, periapsis_rad,
+                ascending_node_rad, mean_anomaly_rad, orbital_period_s,
+                rotation_period_s, axial_tilt_rad, epoch_utc, rings_json,
+                composition_json, materials_json, surface_signals_json,
+                surface_genuses_json, ring_hotspots_json,
+                orbital_slots, surface_slots, source, updated_at
+            FROM system_bodies_legacy;
+            DROP TABLE system_bodies_legacy;
+            COMMIT;
+            "#,
+        )
+        .map_err(|e| format!("migrate system_bodies multi-system: {e}"))?;
+    }
+
+    if !has_column(conn, "system_signals", "system_address")? {
+        conn.execute_batch(
+            r#"
+            BEGIN IMMEDIATE;
+            ALTER TABLE system_signals RENAME TO system_signals_legacy;
+            CREATE TABLE system_signals (
+                system_address INTEGER NOT NULL DEFAULT 560182888811,
+                signal_key TEXT NOT NULL,
+                body_id INTEGER,
+                signal_name TEXT NOT NULL,
+                signal_type TEXT,
+                is_station INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (system_address, signal_key)
+            );
+            INSERT INTO system_signals (system_address, signal_key, body_id, signal_name, signal_type, is_station, updated_at)
+            SELECT 560182888811, signal_key, body_id, signal_name, signal_type, is_station, updated_at
+            FROM system_signals_legacy;
+            DROP TABLE system_signals_legacy;
+            COMMIT;
+            "#,
+        )
+        .map_err(|e| format!("migrate system_signals multi-system: {e}"))?;
+    }
+
+    if !has_column(conn, "surface_pois", "system_address")? {
+        conn.execute_batch(
+            r#"
+            BEGIN IMMEDIATE;
+            ALTER TABLE surface_pois RENAME TO surface_pois_legacy;
+            CREATE TABLE surface_pois (
+                system_address INTEGER NOT NULL DEFAULT 560182888811,
+                poi_key TEXT NOT NULL,
+                body_id INTEGER NOT NULL,
+                poi_name TEXT NOT NULL,
+                category TEXT NOT NULL,
+                latitude_deg REAL,
+                longitude_deg REAL,
+                first_seen_at TEXT NOT NULL,
+                last_seen_at TEXT NOT NULL,
+                last_seen_day TEXT NOT NULL,
+                sightings_count INTEGER NOT NULL DEFAULT 1,
+                distinct_days INTEGER NOT NULL DEFAULT 1,
+                PRIMARY KEY (system_address, poi_key)
+            );
+            INSERT INTO surface_pois (
+                system_address, poi_key, body_id, poi_name, category, latitude_deg, longitude_deg,
+                first_seen_at, last_seen_at, last_seen_day, sightings_count, distinct_days
+            )
+            SELECT
+                560182888811, poi_key, body_id, poi_name, category, latitude_deg, longitude_deg,
+                first_seen_at, last_seen_at, last_seen_day, sightings_count, distinct_days
+            FROM surface_pois_legacy;
+            DROP TABLE surface_pois_legacy;
+            COMMIT;
+            "#,
+        )
+        .map_err(|e| format!("migrate surface_pois multi-system: {e}"))?;
+    }
+
+    if !has_column(conn, "system_bgs_snapshots", "system_address")? {
+        conn.execute_batch(
+            r#"
+            BEGIN IMMEDIATE;
+            ALTER TABLE system_bgs_snapshots RENAME TO system_bgs_snapshots_legacy;
+            CREATE TABLE system_bgs_snapshots (
+                system_address INTEGER NOT NULL DEFAULT 560182888811,
+                day_key TEXT NOT NULL,
+                recorded_at TEXT NOT NULL,
+                population INTEGER NOT NULL DEFAULT 0,
+                allegiance TEXT NOT NULL DEFAULT 'Independent',
+                government TEXT NOT NULL DEFAULT 'Corporate',
+                security TEXT NOT NULL DEFAULT '',
+                economy TEXT NOT NULL DEFAULT '',
+                second_economy TEXT,
+                controlling_faction TEXT,
+                factions_json TEXT NOT NULL DEFAULT '[]',
+                conflicts_json TEXT NOT NULL DEFAULT '[]',
+                PRIMARY KEY (system_address, day_key)
+            );
+            INSERT INTO system_bgs_snapshots (
+                system_address, day_key, recorded_at, population, allegiance, government, security,
+                economy, second_economy, controlling_faction, factions_json, conflicts_json
+            )
+            SELECT
+                560182888811, day_key, recorded_at, population, allegiance, government, security,
+                economy, second_economy, controlling_faction, factions_json, conflicts_json
+            FROM system_bgs_snapshots_legacy;
+            DROP TABLE system_bgs_snapshots_legacy;
+            COMMIT;
+            "#,
+        )
+        .map_err(|e| format!("migrate system_bgs_snapshots multi-system: {e}"))?;
+    }
+
+    ensure_column(
+        conn,
+        "system_stations",
+        "system_address",
+        "INTEGER NOT NULL DEFAULT 560182888811",
+    )?;
+    ensure_column(
+        conn,
+        "active_depots",
+        "system_address",
+        "INTEGER NOT NULL DEFAULT 560182888811",
+    )?;
+    ensure_column(
+        conn,
+        "construction_plans",
+        "system_address",
+        "INTEGER NOT NULL DEFAULT 560182888811",
+    )?;
+    let _ = conn.execute_batch(
+        r#"
+        CREATE INDEX IF NOT EXISTS idx_stations_sys ON system_stations(system_address);
+        CREATE INDEX IF NOT EXISTS idx_depots_sys ON active_depots(system_address);
+        CREATE INDEX IF NOT EXISTS idx_plans_sys_layer ON construction_plans(system_address, layer);
+        "#,
+    );
+    ensure_column(conn, "managed_systems", "region_id", "TEXT")?;
+    ensure_column(conn, "managed_systems", "control_status", "TEXT NOT NULL DEFAULT 'controlled'")?;
+    ensure_column(conn, "managed_systems", "population", "INTEGER NOT NULL DEFAULT 0")?;
+    ensure_column(conn, "managed_systems", "primary_economy", "TEXT NOT NULL DEFAULT ''")?;
+    ensure_column(conn, "managed_systems", "hydrated", "INTEGER NOT NULL DEFAULT 0")?;
+    conn.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS colony_regions (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            color_hex TEXT NOT NULL DEFAULT '#3B9EFF',
+            anchor_system_name TEXT NOT NULL DEFAULT '',
+            description TEXT NOT NULL DEFAULT '',
+            is_custom INTEGER NOT NULL DEFAULT 0,
+            sort_order INTEGER NOT NULL DEFAULT 10,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_managed_systems_region ON managed_systems(region_id);
+        UPDATE managed_systems
+        SET hydrated = 1
+        WHERE hydrated = 0 AND EXISTS (
+            SELECT 1 FROM system_bodies sb
+            WHERE sb.system_address = managed_systems.system_address
+              AND sb.source IN ('baseline', 'spansh_dynamic')
+        );
+        "#,
+    )
+    .map_err(|e| format!("ensure colony_regions schema: {e}"))?;
+    ensure_column(conn, "planet_captures", "system_address", "INTEGER")?;
+    ensure_planet_captures_system_address_nullable(conn)?;
+    let _ = conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_planet_captures_sys_body ON planet_captures (system_address, body_id, captured_at DESC)",
+        [],
+    );
+    // Plan 52 F-08: targeted secondary indexes for hot time-ordered & system-scoped queries.
+    let _ = conn.execute_batch(
+        r#"
+        CREATE INDEX IF NOT EXISTS idx_system_bgs_snapshots_recorded ON system_bgs_snapshots (recorded_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_system_bodies_sys_body ON system_bodies (system_address, body_id);
+        CREATE INDEX IF NOT EXISTS idx_galnet_articles_date ON galnet_articles (galnet_date DESC, fetched_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_ytec_systems_name ON ytec_systems (name);
+        CREATE INDEX IF NOT EXISTS idx_ytec_systems_controlling ON ytec_systems (ytec_controlling, ytec_influence DESC);
+        "#,
+    );
+    Ok(())
+}
+
+fn seed_default_managed_system(conn: &Connection) -> Result<(), String> {
+    let now = Utc::now().to_rfc3339();
+    conn.execute(
+        "INSERT OR IGNORE INTO colony_regions
+         (id, name, color_hex, anchor_system_name, description, is_custom, sort_order, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, 0, 0, ?6)",
+        params![
+            "hip-88323-frontier",
+            "HIP 88323 Frontier",
+            "#3B9EFF",
+            "HIP 88323",
+            "Primary YKE Technologies Trailblazers colony theatre anchored on HIP 88323.",
+            &now,
+        ],
+    )
+    .map_err(|e| format!("seed default colony region: {e}"))?;
+    conn.execute(
+        "INSERT OR IGNORE INTO managed_systems
+         (system_address, name, x, y, z, overseen_faction, is_home, body_count, region_id, control_status, population, primary_economy, hydrated, adopted_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, 38, 'hip-88323-frontier', 'controlled', 105705662, 'Refinery', 1, ?7)",
+        params![
+            560182888811_i64,
+            "HIP 88323",
+            -253.4375_f64,
+            138.15625_f64,
+            47.375_f64,
+            "YKE Technologies",
+            &now,
+        ],
+    )
+    .map_err(|e| format!("seed default managed system: {e}"))?;
+    let _ = conn.execute(
+        "UPDATE managed_systems SET region_id = COALESCE(region_id, 'hip-88323-frontier'), hydrated = 1 WHERE system_address = 560182888811",
+        [],
+    );
+    Ok(())
+}
+
+pub fn get_active_system_address(conn: &Connection) -> i64 {
+    let stored = get_setting_str(conn, "active_system_address")
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(560182888811);
+    if is_managed_system(conn, stored) {
+        stored
+    } else {
+        560182888811
+    }
+}
+
+pub fn set_active_system_address(conn: &Connection, system_address: i64) -> Result<(), String> {
+    if !is_managed_system(conn, system_address) {
+        return Err(format!(
+            "SystemAddress {system_address} is not registered in managed_systems."
+        ));
+    }
+    set_setting_str(conn, "active_system_address", &system_address.to_string())
+}
+
+pub fn is_managed_system(conn: &Connection, system_address: i64) -> bool {
+    conn.query_row(
+        "SELECT 1 FROM managed_systems WHERE system_address = ?1 LIMIT 1",
+        params![system_address],
+        |r| r.get::<_, i64>(0),
+    )
+    .optional()
+    .ok()
+    .flatten()
+    .is_some()
+}
+
+pub fn has_hydrated_system_bodies(conn: &Connection, system_address: i64) -> bool {
+    conn.query_row(
+        "SELECT 1 FROM system_bodies
+         WHERE system_address = ?1
+           AND source IN ('baseline', 'spansh_dynamic')
+         LIMIT 1",
+        params![system_address],
+        |r| r.get::<_, i64>(0),
+    )
+    .optional()
+    .ok()
+    .flatten()
+    .is_some()
+}
+
+pub fn find_managed_system_by_name(conn: &Connection, name: &str) -> Option<i64> {
+    conn.query_row(
+        "SELECT system_address FROM managed_systems WHERE LOWER(name) = LOWER(?1) LIMIT 1",
+        params![name.trim()],
+        |r| r.get::<_, i64>(0),
+    )
+    .optional()
+    .ok()
+    .flatten()
+}
+
+pub fn list_managed_systems(conn: &Connection) -> Result<Vec<ManagedSystem>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT system_address, name, x, y, z, overseen_faction, is_home, body_count,
+                    region_id, control_status, population, primary_economy, hydrated, adopted_at
+             FROM managed_systems
+             ORDER BY is_home DESC, population DESC, name ASC",
+        )
+        .map_err(|e| format!("prepare managed_systems: {e}"))?;
+    let rows: SqlResult<Vec<ManagedSystem>> = stmt
+        .query_map([], |r| {
+            Ok(ManagedSystem {
+                system_address: r.get(0)?,
+                name: r.get(1)?,
+                star_pos_ly: [r.get(2)?, r.get(3)?, r.get(4)?],
+                overseen_faction: r.get(5)?,
+                is_home: r.get::<_, i64>(6)? != 0,
+                body_count: r.get(7)?,
+                region_id: r.get(8)?,
+                control_status: r.get(9)?,
+                population: r.get(10)?,
+                primary_economy: r.get(11)?,
+                hydrated: r.get::<_, i64>(12)? != 0,
+                adopted_at: r.get(13)?,
+            })
+        })
+        .map_err(|e| format!("query managed_systems: {e}"))?
+        .collect();
+    rows.map_err(|e| format!("collect managed_systems: {e}"))
+}
+
+pub fn upsert_managed_system(conn: &Connection, sys: &ManagedSystem) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO managed_systems
+         (system_address, name, x, y, z, overseen_faction, is_home, body_count,
+          region_id, control_status, population, primary_economy, hydrated, adopted_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+         ON CONFLICT(system_address) DO UPDATE SET
+            name = excluded.name,
+            x = excluded.x,
+            y = excluded.y,
+            z = excluded.z,
+            overseen_faction = CASE WHEN excluded.overseen_faction != '' THEN excluded.overseen_faction ELSE managed_systems.overseen_faction END,
+            body_count = CASE WHEN excluded.body_count > 0 THEN excluded.body_count ELSE managed_systems.body_count END,
+            region_id = COALESCE(excluded.region_id, managed_systems.region_id),
+            control_status = CASE WHEN excluded.control_status != '' THEN excluded.control_status ELSE managed_systems.control_status END,
+            population = CASE WHEN excluded.population > 0 THEN excluded.population ELSE managed_systems.population END,
+            primary_economy = CASE WHEN excluded.primary_economy != '' THEN excluded.primary_economy ELSE managed_systems.primary_economy END,
+            hydrated = CASE WHEN excluded.hydrated != 0 THEN 1 ELSE managed_systems.hydrated END",
+        params![
+            sys.system_address,
+            &sys.name,
+            sys.star_pos_ly[0],
+            sys.star_pos_ly[1],
+            sys.star_pos_ly[2],
+            &sys.overseen_faction,
+            if sys.is_home { 1i64 } else { 0i64 },
+            sys.body_count,
+            &sys.region_id,
+            &sys.control_status,
+            sys.population,
+            &sys.primary_economy,
+            if sys.hydrated { 1i64 } else { 0i64 },
+            &sys.adopted_at,
+        ],
+    )
+    .map_err(|e| format!("upsert managed system {}: {e}", sys.name))?;
+    Ok(())
+}
+
+pub fn get_managed_system(
+    conn: &Connection,
+    system_address: i64,
+) -> Result<Option<ManagedSystem>, String> {
+    conn.query_row(
+        "SELECT system_address, name, x, y, z, overseen_faction, is_home, body_count,
+                region_id, control_status, population, primary_economy, hydrated, adopted_at
+         FROM managed_systems WHERE system_address = ?1 LIMIT 1",
+        params![system_address],
+        |r| {
+            Ok(ManagedSystem {
+                system_address: r.get(0)?,
+                name: r.get(1)?,
+                star_pos_ly: [r.get(2)?, r.get(3)?, r.get(4)?],
+                overseen_faction: r.get(5)?,
+                is_home: r.get::<_, i64>(6)? != 0,
+                body_count: r.get(7)?,
+                region_id: r.get(8)?,
+                control_status: r.get(9)?,
+                population: r.get(10)?,
+                primary_economy: r.get(11)?,
+                hydrated: r.get::<_, i64>(12)? != 0,
+                adopted_at: r.get(13)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(|e| format!("get managed system {system_address}: {e}"))
+}
+
+pub fn assign_managed_system_region(
+    conn: &Connection,
+    system_address: i64,
+    region_id: &str,
+) -> Result<(), String> {
+    conn.execute(
+        "UPDATE managed_systems SET region_id = ?1 WHERE system_address = ?2",
+        params![region_id, system_address],
+    )
+    .map_err(|e| format!("assign region {region_id} to {system_address}: {e}"))?;
+    Ok(())
+}
+
+pub fn upsert_colony_region(conn: &Connection, reg: &ColonyRegion) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO colony_regions
+         (id, name, color_hex, anchor_system_name, description, is_custom, sort_order, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT(id) DO UPDATE SET
+            name = CASE WHEN colony_regions.is_custom = 1 AND excluded.is_custom = 0 THEN colony_regions.name ELSE excluded.name END,
+            color_hex = CASE WHEN colony_regions.is_custom = 1 AND excluded.is_custom = 0 THEN colony_regions.color_hex ELSE excluded.color_hex END,
+            anchor_system_name = CASE WHEN excluded.anchor_system_name != '' THEN excluded.anchor_system_name ELSE colony_regions.anchor_system_name END,
+            description = CASE WHEN colony_regions.is_custom = 1 AND excluded.is_custom = 0 THEN colony_regions.description ELSE excluded.description END,
+            is_custom = CASE WHEN excluded.is_custom = 1 THEN 1 ELSE colony_regions.is_custom END,
+            sort_order = excluded.sort_order,
+            updated_at = excluded.updated_at",
+        params![
+            &reg.id,
+            &reg.name,
+            &reg.color_hex,
+            &reg.anchor_system_name,
+            &reg.description,
+            if reg.is_custom { 1i64 } else { 0i64 },
+            reg.sort_order,
+            &reg.updated_at,
+        ],
+    )
+    .map_err(|e| format!("upsert colony region {}: {e}", reg.id))?;
+    Ok(())
+}
+
+pub fn update_colony_region_meta(
+    conn: &Connection,
+    id: &str,
+    name: &str,
+    color_hex: &str,
+    description: &str,
+) -> Result<(), String> {
+    let clean_name = name.trim();
+    if clean_name.is_empty() {
+        return Err("Region name cannot be empty.".to_string());
+    }
+    let clean_hex = if color_hex.trim().starts_with('#') {
+        color_hex.trim()
+    } else {
+        "#3B9EFF"
+    };
+    let now = Utc::now().to_rfc3339();
+    conn.execute(
+        "UPDATE colony_regions SET name = ?1, color_hex = ?2, description = ?3, is_custom = 1, updated_at = ?4 WHERE id = ?5",
+        params![clean_name, clean_hex, description.trim(), &now, id],
+    )
+    .map_err(|e| format!("update colony region {id}: {e}"))?;
+    Ok(())
+}
+
+pub fn delete_unused_colony_region(conn: &Connection, id: &str) -> Result<(), String> {
+    conn.execute(
+        "DELETE FROM colony_regions WHERE id = ?1 AND is_custom = 0",
+        params![id],
+    )
+    .map_err(|e| format!("delete colony region {id}: {e}"))?;
+    Ok(())
+}
+
+pub fn list_colony_regions(conn: &Connection) -> Result<Vec<ColonyRegion>, String> {
+    let systems = list_managed_systems(conn)?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, name, color_hex, anchor_system_name, description, is_custom, sort_order, updated_at
+             FROM colony_regions
+             ORDER BY sort_order ASC, name ASC",
+        )
+        .map_err(|e| format!("prepare colony_regions: {e}"))?;
+    type ColonyRegionRow = (String, String, String, String, String, bool, i64, String);
+    let base_rows: SqlResult<Vec<ColonyRegionRow>> =
+        stmt.query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get::<_, i64>(5)? != 0,
+                r.get(6)?,
+                r.get(7)?,
+            ))
+        })
+        .map_err(|e| format!("query colony_regions: {e}"))?
+        .collect();
+    let base_rows = base_rows.map_err(|e| format!("collect colony_regions: {e}"))?;
+
+    let home_pos = [-253.4375_f64, 138.15625_f64, 47.375_f64];
+    let mut out = Vec::with_capacity(base_rows.len());
+    for (id, name, color_hex, anchor_system_name, description, is_custom, sort_order, updated_at) in
+        base_rows
+    {
+        let members: Vec<&ManagedSystem> = systems
+            .iter()
+            .filter(|s| s.region_id.as_deref() == Some(id.as_str()))
+            .collect();
+        let cnt = members.len() as i64;
+        let hyd = members.iter().filter(|s| s.hydrated).count() as i64;
+        let pop: i64 = members.iter().map(|s| s.population).sum();
+        let center_ly = if cnt > 0 {
+            let f = cnt as f64;
+            [
+                members.iter().map(|s| s.star_pos_ly[0]).sum::<f64>() / f,
+                members.iter().map(|s| s.star_pos_ly[1]).sum::<f64>() / f,
+                members.iter().map(|s| s.star_pos_ly[2]).sum::<f64>() / f,
+            ]
+        } else {
+            home_pos
+        };
+        let dx = center_ly[0] - home_pos[0];
+        let dy = center_ly[1] - home_pos[1];
+        let dz = center_ly[2] - home_pos[2];
+        let dist_from_home_ly = (dx * dx + dy * dy + dz * dz).sqrt();
+        out.push(ColonyRegion {
+            id,
+            name,
+            color_hex,
+            anchor_system_name,
+            description,
+            is_custom,
+            sort_order,
+            system_count: cnt,
+            hydrated_count: hyd,
+            total_population: pop,
+            center_ly,
+            dist_from_home_ly,
+            updated_at,
+        });
+    }
+    Ok(out)
+}
+
+pub fn delete_managed_system(conn: &Connection, system_address: i64) -> Result<(), String> {
+    if system_address == 560182888811 {
+        return Err("HIP 88323 is YKE Technologies' Primary Home and cannot be removed.".to_string());
+    }
+    conn.execute(
+        "DELETE FROM managed_systems WHERE system_address = ?1 AND is_home = 0",
+        params![system_address],
+    )
+    .map_err(|e| format!("delete managed system {system_address}: {e}"))?;
+    if get_active_system_address(conn) == system_address {
+        let _ = set_setting_str(conn, "active_system_address", "560182888811");
+    }
+    Ok(())
+}
+
+pub fn upsert_system_body(
+    conn: &Connection,
+    system_address: i64,
+    b: &SystemBody,
+    source_tag: &str,
+) -> Result<(), String> {
+    let now = Utc::now().to_rfc3339();
+    let rings_json = serde_json::to_string(&b.rings).unwrap_or_else(|_| "[]".to_string());
+    let comp_json = serde_json::to_string(&b.composition).unwrap_or_else(|_| "[]".to_string());
+    let mats_json = serde_json::to_string(&b.materials).unwrap_or_else(|_| "[]".to_string());
+    let sigs_json = serde_json::to_string(&b.surface_signals).unwrap_or_else(|_| "[]".to_string());
+    let genuses_json =
+        serde_json::to_string(&b.surface_genuses).unwrap_or_else(|_| "[]".to_string());
+    let hotspots_json =
+        serde_json::to_string(&b.ring_hotspots).unwrap_or_else(|_| "[]".to_string());
+    conn.execute(
+        r#"
+        INSERT INTO system_bodies (
+            system_address, body_id, name, body_type, sub_type, parent_id, parent_type,
+            distance_to_arrival_ls, radius_m, mass, mass_unit, surface_temp_k,
+            gravity_g, landable, atmosphere_type, volcanism_type,
+            semi_major_axis_m, eccentricity, inclination_rad, periapsis_rad,
+            ascending_node_rad, mean_anomaly_rad, orbital_period_s,
+            rotation_period_s, axial_tilt_rad, epoch_utc, rings_json,
+            composition_json, materials_json, surface_signals_json,
+            surface_genuses_json, ring_hotspots_json,
+            orbital_slots, surface_slots, source, updated_at
+        ) VALUES (
+            ?1, ?2, ?3, ?4, ?5, ?6, ?7,
+            ?8, ?9, ?10, ?11, ?12,
+            ?13, ?14, ?15, ?16,
+            ?17, ?18, ?19, ?20,
+            ?21, ?22, ?23,
+            ?24, ?25, ?26, ?27,
+            ?28, ?29, ?30,
+            ?31, ?32,
+            ?33, ?34, ?35, ?36
+        )
+        ON CONFLICT(system_address, body_id) DO UPDATE SET
+            name = excluded.name,
+            body_type = excluded.body_type,
+            sub_type = COALESCE(excluded.sub_type, system_bodies.sub_type),
+            parent_id = excluded.parent_id,
+            parent_type = excluded.parent_type,
+            distance_to_arrival_ls = COALESCE(excluded.distance_to_arrival_ls, system_bodies.distance_to_arrival_ls),
+            radius_m = COALESCE(excluded.radius_m, system_bodies.radius_m),
+            mass = COALESCE(excluded.mass, system_bodies.mass),
+            mass_unit = COALESCE(excluded.mass_unit, system_bodies.mass_unit),
+            surface_temp_k = COALESCE(excluded.surface_temp_k, system_bodies.surface_temp_k),
+            gravity_g = COALESCE(excluded.gravity_g, system_bodies.gravity_g),
+            landable = excluded.landable,
+            atmosphere_type = COALESCE(excluded.atmosphere_type, system_bodies.atmosphere_type),
+            volcanism_type = COALESCE(excluded.volcanism_type, system_bodies.volcanism_type),
+            semi_major_axis_m = COALESCE(excluded.semi_major_axis_m, system_bodies.semi_major_axis_m),
+            eccentricity = excluded.eccentricity,
+            inclination_rad = excluded.inclination_rad,
+            periapsis_rad = excluded.periapsis_rad,
+            ascending_node_rad = excluded.ascending_node_rad,
+            mean_anomaly_rad = excluded.mean_anomaly_rad,
+            orbital_period_s = COALESCE(excluded.orbital_period_s, system_bodies.orbital_period_s),
+            rotation_period_s = COALESCE(excluded.rotation_period_s, system_bodies.rotation_period_s),
+            axial_tilt_rad = COALESCE(excluded.axial_tilt_rad, system_bodies.axial_tilt_rad),
+            epoch_utc = excluded.epoch_utc,
+            rings_json = CASE WHEN excluded.rings_json != '[]' THEN excluded.rings_json ELSE system_bodies.rings_json END,
+            composition_json = CASE WHEN system_bodies.composition_json = '[]' THEN excluded.composition_json ELSE system_bodies.composition_json END,
+            materials_json = CASE WHEN system_bodies.materials_json = '[]' THEN excluded.materials_json ELSE system_bodies.materials_json END,
+            surface_signals_json = CASE WHEN system_bodies.surface_signals_json = '[]' THEN excluded.surface_signals_json ELSE system_bodies.surface_signals_json END,
+            surface_genuses_json = CASE WHEN system_bodies.surface_genuses_json = '[]' THEN excluded.surface_genuses_json ELSE system_bodies.surface_genuses_json END,
+            ring_hotspots_json = CASE WHEN system_bodies.ring_hotspots_json = '[]' THEN excluded.ring_hotspots_json ELSE system_bodies.ring_hotspots_json END,
+            orbital_slots = CASE WHEN system_bodies.orbital_slots IS NULL THEN excluded.orbital_slots ELSE system_bodies.orbital_slots END,
+            surface_slots = CASE WHEN system_bodies.surface_slots IS NULL THEN excluded.surface_slots ELSE system_bodies.surface_slots END,
+            updated_at = excluded.updated_at
+        "#,
+        params![
+            system_address,
+            b.body_id,
+            b.name,
+            b.body_type,
+            b.sub_type,
+            b.parent_id,
+            b.parent_type,
+            b.distance_to_arrival_ls,
+            b.radius_m,
+            b.mass,
+            b.mass_unit,
+            b.surface_temp_k,
+            b.gravity_g,
+            if b.landable { 1i64 } else { 0i64 },
+            b.atmosphere_type,
+            b.volcanism_type,
+            b.semi_major_axis_m,
+            b.eccentricity,
+            b.inclination_rad,
+            b.periapsis_rad,
+            b.ascending_node_rad,
+            b.mean_anomaly_rad,
+            b.orbital_period_s,
+            b.rotation_period_s,
+            b.axial_tilt_rad,
+            b.epoch_utc,
+            rings_json,
+            comp_json,
+            mats_json,
+            sigs_json,
+            genuses_json,
+            hotspots_json,
+            b.orbital_slots,
+            b.surface_slots,
+            source_tag,
+            now
+        ],
+    )
+    .map_err(|e| format!("upsert body {} ({}): {e}", b.body_id, system_address))?;
     Ok(())
 }
 
@@ -812,7 +1674,7 @@ fn apply_trailblazer_slot_survey(conn: &Connection) -> Result<(), String> {
     for (body_id, orbital, surface) in SURVEY {
         if let Some(v) = orbital {
             tx.execute(
-                "UPDATE system_bodies SET orbital_slots = ?1 WHERE body_id = ?2 \
+                "UPDATE system_bodies SET orbital_slots = ?1 WHERE system_address = 560182888811 AND body_id = ?2 \
                  AND (orbital_slots IS NULL OR (body_type = 'Star' AND orbital_slots = 0))",
                 params![v, body_id],
             )
@@ -820,7 +1682,7 @@ fn apply_trailblazer_slot_survey(conn: &Connection) -> Result<(), String> {
         }
         if let Some(v) = surface {
             tx.execute(
-                "UPDATE system_bodies SET surface_slots = ?1 WHERE body_id = ?2 \
+                "UPDATE system_bodies SET surface_slots = ?1 WHERE system_address = 560182888811 AND body_id = ?2 \
                  AND (surface_slots IS NULL OR (body_type = 'Star' AND surface_slots = 0))",
                 params![v, body_id],
             )
@@ -859,7 +1721,7 @@ fn seed_baseline(conn: &Connection) -> Result<(), String> {
         tx.execute(
             r#"
             INSERT INTO system_bodies (
-                body_id, name, body_type, sub_type, parent_id, parent_type,
+                system_address, body_id, name, body_type, sub_type, parent_id, parent_type,
                 distance_to_arrival_ls, radius_m, mass, mass_unit, surface_temp_k,
                 gravity_g, landable, atmosphere_type, volcanism_type,
                 semi_major_axis_m, eccentricity, inclination_rad, periapsis_rad,
@@ -868,7 +1730,7 @@ fn seed_baseline(conn: &Connection) -> Result<(), String> {
                 composition_json, materials_json, surface_signals_json,
                 orbital_slots, surface_slots, source, updated_at
             ) VALUES (
-                ?1, ?2, ?3, ?4, ?5, ?6,
+                560182888811, ?1, ?2, ?3, ?4, ?5, ?6,
                 ?7, ?8, ?9, ?10, ?11,
                 ?12, ?13, ?14, ?15,
                 ?16, ?17, ?18, ?19,
@@ -877,7 +1739,7 @@ fn seed_baseline(conn: &Connection) -> Result<(), String> {
                 ?27, ?28, ?29,
                 ?30, ?31, 'baseline', ?32
             )
-            ON CONFLICT(body_id) DO UPDATE SET
+            ON CONFLICT(system_address, body_id) DO UPDATE SET
                 composition_json = CASE WHEN system_bodies.composition_json = '[]' THEN excluded.composition_json ELSE system_bodies.composition_json END,
                 materials_json = CASE WHEN system_bodies.materials_json = '[]' THEN excluded.materials_json ELSE system_bodies.materials_json END,
                 surface_signals_json = CASE WHEN system_bodies.surface_signals_json = '[]' THEN excluded.surface_signals_json ELSE system_bodies.surface_signals_json END,
@@ -1027,19 +1889,28 @@ pub fn save_pilot_state(conn: &Connection, pilot: &PilotState) -> Result<(), Str
 }
 
 pub fn load_active_depots(conn: &Connection) -> Result<Vec<ActiveDepot>, String> {
+    let active_sys = get_active_system_address(conn);
+    load_active_depots_for_system(conn, active_sys)
+}
+
+pub fn load_active_depots_for_system(
+    conn: &Connection,
+    system_address: i64,
+) -> Result<Vec<ActiveDepot>, String> {
     let mut stmt = conn
         .prepare(
             r#"
             SELECT market_id, body_id, plan_id, build_type, station_name, progress, complete, failed,
                    resources_json, source_cmdr, updated_at
             FROM active_depots
+            WHERE system_address = ?1
             ORDER BY complete ASC, updated_at DESC
             "#,
         )
         .map_err(|e| format!("prepare depots: {e}"))?;
 
     let rows: SqlResult<Vec<ActiveDepot>> = stmt
-        .query_map([], |r| {
+        .query_map(params![system_address], |r| {
             let res_raw: String = r.get(8)?;
             let resources: Vec<DepotResource> = serde_json::from_str(&res_raw).unwrap_or_default();
             Ok(ActiveDepot {
@@ -1059,6 +1930,46 @@ pub fn load_active_depots(conn: &Connection) -> Result<Vec<ActiveDepot>, String>
         .map_err(|e| format!("query depots: {e}"))?
         .collect();
     rows.map_err(|e| format!("collect depots: {e}"))
+}
+
+pub fn load_all_active_depots_with_system(
+    conn: &Connection,
+) -> Result<Vec<(i64, ActiveDepot)>, String> {
+    let mut stmt = conn
+        .prepare(
+            r#"
+            SELECT system_address, market_id, body_id, plan_id, build_type, station_name,
+                   progress, complete, failed, resources_json, source_cmdr, updated_at
+            FROM active_depots
+            ORDER BY complete ASC, updated_at DESC
+            "#,
+        )
+        .map_err(|e| format!("prepare all depots: {e}"))?;
+
+    let rows: SqlResult<Vec<(i64, ActiveDepot)>> = stmt
+        .query_map([], |r| {
+            let res_raw: String = r.get(9)?;
+            let resources: Vec<DepotResource> = serde_json::from_str(&res_raw).unwrap_or_default();
+            Ok((
+                r.get(0)?,
+                ActiveDepot {
+                    market_id: r.get(1)?,
+                    body_id: r.get(2)?,
+                    plan_id: r.get(3)?,
+                    build_type: r.get(4)?,
+                    station_name: r.get(5)?,
+                    progress: r.get(6)?,
+                    complete: r.get::<_, i64>(7)? != 0,
+                    failed: r.get::<_, i64>(8)? != 0,
+                    resources,
+                    source_cmdr: r.get(10)?,
+                    updated_at: r.get(11)?,
+                },
+            ))
+        })
+        .map_err(|e| format!("query all depots: {e}"))?
+        .collect();
+    rows.map_err(|e| format!("collect all depots: {e}"))
 }
 
 pub fn load_fleet_carriers(conn: &Connection) -> Result<Vec<FleetCarrier>, String> {
@@ -1101,18 +2012,27 @@ pub fn load_fleet_carriers(conn: &Connection) -> Result<Vec<FleetCarrier>, Strin
 }
 
 pub fn load_system_signals(conn: &Connection) -> Result<Vec<SystemSignal>, String> {
+    let active_sys = get_active_system_address(conn);
+    load_system_signals_for_system(conn, active_sys)
+}
+
+pub fn load_system_signals_for_system(
+    conn: &Connection,
+    system_address: i64,
+) -> Result<Vec<SystemSignal>, String> {
     let mut stmt = conn
         .prepare(
             r#"
             SELECT signal_key, body_id, signal_name, signal_type, is_station, updated_at
             FROM system_signals
+            WHERE system_address = ?1
             ORDER BY is_station DESC, signal_name ASC
             "#,
         )
         .map_err(|e| format!("prepare signals: {e}"))?;
 
     let rows: SqlResult<Vec<SystemSignal>> = stmt
-        .query_map([], |r| {
+        .query_map(params![system_address], |r| {
             Ok(SystemSignal {
                 signal_key: r.get(0)?,
                 body_id: r.get(1)?,
@@ -1134,6 +2054,14 @@ pub fn load_system_snapshot(
     let payload: BaselinePayload =
         serde_json::from_str(BASELINE_JSON).map_err(|e| format!("parse baseline meta: {e}"))?;
 
+    let active_sys_addr = get_active_system_address(conn);
+    let managed_systems = list_managed_systems(conn)?;
+    let colony_regions = list_colony_regions(conn)?;
+    let active_sys_meta = managed_systems
+        .iter()
+        .find(|m| m.system_address == active_sys_addr)
+        .cloned();
+
     let stored_layer =
         get_setting_str(conn, "active_layer").unwrap_or_else(|| "local".to_string());
     let active_layer = requested_layer.unwrap_or(stored_layer);
@@ -1153,13 +2081,14 @@ pub fn load_system_snapshot(
                 surface_genuses_json, ring_hotspots_json,
                 orbital_slots, surface_slots, source
             FROM system_bodies
+            WHERE system_address = ?1
             ORDER BY body_id ASC
             "#,
         )
         .map_err(|e| format!("prepare bodies: {e}"))?;
 
     let bodies: SqlResult<Vec<SystemBody>> = stmt
-        .query_map([], |row| {
+        .query_map(params![active_sys_addr], |row| {
             let rings_raw: String = row.get(25)?;
             let comp_raw: String = row.get(26)?;
             let mats_raw: String = row.get(27)?;
@@ -1226,13 +2155,14 @@ pub fn load_system_snapshot(
                    economies_json, services_json, distance_to_arrival_ls, landing_pads_json, state,
                    latitude_deg, longitude_deg, source, updated_at
             FROM system_stations
+            WHERE system_address = ?1
             ORDER BY name ASC
             "#,
         )
         .map_err(|e| format!("prepare stations: {e}"))?;
 
     let stations: SqlResult<Vec<StationInfo>> = st_stmt
-        .query_map([], |row| {
+        .query_map(params![active_sys_addr], |row| {
             let econ_raw: String = row.get(6)?;
             let svc_raw: String = row.get(7)?;
             let pads_raw: Option<String> = row.get(9)?;
@@ -1262,11 +2192,11 @@ pub fn load_system_snapshot(
         .collect();
 
     let stations = stations.map_err(|e| format!("collect stations: {e}"))?;
-    let signals = load_system_signals(conn)?;
-    let surface_pois = load_surface_pois(conn)?;
-    let depots = load_active_depots(conn)?;
+    let signals = load_system_signals_for_system(conn, active_sys_addr)?;
+    let surface_pois = load_surface_pois_for_system(conn, active_sys_addr)?;
+    let depots = load_active_depots_for_system(conn, active_sys_addr)?;
     let carriers = load_fleet_carriers(conn)?;
-    let plans = load_construction_plans(conn, &active_layer)?;
+    let plans = load_construction_plans_for_system(conn, active_sys_addr, &active_layer)?;
     let claims = load_hauler_claims(conn)?;
     let pilot = load_pilot_state(conn)?;
     #[cfg(not(test))]
@@ -1276,19 +2206,34 @@ pub fn load_system_snapshot(
     let active_profile = resolve_active_profile(conn, session.as_ref(), &pilot)?;
     let ai_core_enabled = load_account_ai_core_prefs(conn, &active_profile.user_id).enabled;
     let roster = load_roster_profiles(conn)?;
-    let bgs_history = load_system_bgs_history(conn, 30)?;
+    let bgs_history = load_system_bgs_history_for_system(conn, active_sys_addr, 30)?;
     let system_bgs = bgs_history.last().cloned();
     let public_assets_synced_at = get_setting_str(conn, "hip_88323_public_assets_synced_at");
 
+    let physical_body_count = bodies
+        .iter()
+        .filter(|b| !b.body_type.eq_ignore_ascii_case("Barycentre"))
+        .count() as i64;
+    let (system_name, star_pos_ly, meta_body_count) = match active_sys_meta {
+        Some(m) => (m.name, m.star_pos_ly, m.body_count),
+        None => (payload.system_name, payload.star_pos_ly, payload.body_count),
+    };
+
     Ok(SystemSnapshot {
-        system_name: payload.system_name,
-        system_address: payload.system_address,
-        star_pos_ly: payload.star_pos_ly,
-        physical_body_count: payload.body_count,
+        system_name,
+        system_address: active_sys_addr,
+        star_pos_ly,
+        physical_body_count: if physical_body_count > 0 {
+            physical_body_count
+        } else {
+            meta_body_count
+        },
         active_layer,
         ai_core_enabled,
         local_only_mode,
         db_location_label: "%APPDATA%/YTEC/AI-Relic/relic.db".to_string(),
+        managed_systems,
+        colony_regions,
         bodies,
         stations,
         signals,
@@ -1303,6 +2248,8 @@ pub fn load_system_snapshot(
         system_bgs,
         bgs_history,
         public_assets_synced_at,
+        import_warning: None,
+        nav_route: crate::journal::nav_route::load_nav_route_snapshot(conn),
     })
 }
 
@@ -1341,9 +2288,10 @@ pub fn bind_signal_to_body(
     signal_key: &str,
     body_id: Option<i64>,
 ) -> Result<(), String> {
+    let active_sys = get_active_system_address(conn);
     conn.execute(
-        "UPDATE system_signals SET body_id = ?1 WHERE signal_key = ?2",
-        params![body_id, signal_key],
+        "UPDATE system_signals SET body_id = ?1 WHERE system_address = ?2 AND signal_key = ?3",
+        params![body_id, active_sys, signal_key],
     )
     .map_err(|e| format!("bind signal {signal_key} to body: {e}"))?;
     Ok(())
@@ -1438,20 +2386,29 @@ pub fn load_construction_plans(
     conn: &Connection,
     layer: &str,
 ) -> Result<Vec<ConstructionPlanItem>, String> {
+    let active_sys = get_active_system_address(conn);
+    load_construction_plans_for_system(conn, active_sys, layer)
+}
+
+pub fn load_construction_plans_for_system(
+    conn: &Connection,
+    system_address: i64,
+    layer: &str,
+) -> Result<Vec<ConstructionPlanItem>, String> {
     let mut stmt = conn
         .prepare(
             r#"
             SELECT id, layer, body_id, slot_kind, slot_index, facility_key,
                    custom_name, status, priority, notes, owner_user_id, updated_by, updated_at
             FROM construction_plans
-            WHERE layer = ?1
+            WHERE system_address = ?1 AND layer = ?2
             ORDER BY priority ASC, updated_at ASC
             "#,
         )
         .map_err(|e| format!("prepare plans: {e}"))?;
 
     let rows: SqlResult<Vec<ConstructionPlanItem>> = stmt
-        .query_map(params![layer], |r| {
+        .query_map(params![system_address, layer], |r| {
             Ok(ConstructionPlanItem {
                 id: r.get(0)?,
                 layer: r.get(1)?,
@@ -1477,12 +2434,21 @@ pub fn upsert_construction_plan(
     conn: &Connection,
     item: &ConstructionPlanItem,
 ) -> Result<(), String> {
+    let active_sys = get_active_system_address(conn);
+    upsert_construction_plan_for_system(conn, active_sys, item)
+}
+
+pub fn upsert_construction_plan_for_system(
+    conn: &Connection,
+    system_address: i64,
+    item: &ConstructionPlanItem,
+) -> Result<(), String> {
     conn.execute(
         r#"
         INSERT INTO construction_plans (
-            id, layer, body_id, slot_kind, slot_index, facility_key,
+            id, system_address, layer, body_id, slot_kind, slot_index, facility_key,
             custom_name, status, priority, notes, owner_user_id, updated_by, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
         ON CONFLICT(id) DO UPDATE SET
             layer = excluded.layer,
             body_id = excluded.body_id,
@@ -1499,6 +2465,7 @@ pub fn upsert_construction_plan(
         "#,
         params![
             item.id,
+            system_address,
             item.layer,
             item.body_id,
             item.slot_kind,
@@ -1529,9 +2496,10 @@ pub fn update_body_slot_counts(
     orbital_slots: Option<i64>,
     surface_slots: Option<i64>,
 ) -> Result<(), String> {
+    let active_sys = get_active_system_address(conn);
     conn.execute(
-        "UPDATE system_bodies SET orbital_slots = ?1, surface_slots = ?2 WHERE body_id = ?3",
-        params![orbital_slots, surface_slots, body_id],
+        "UPDATE system_bodies SET orbital_slots = ?1, surface_slots = ?2 WHERE system_address = ?3 AND body_id = ?4",
+        params![orbital_slots, surface_slots, active_sys, body_id],
     )
     .map_err(|e| format!("update body slots {body_id}: {e}"))?;
     Ok(())
@@ -1652,6 +2620,96 @@ pub fn save_account_ai_core_shas(
     Ok(())
 }
 
+/// Plan 53 M53.1 — Local-only, account-scoped Local Control Bridge preferences persisted in
+/// `app_settings`. Strictly OFF by default for every account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountControlBridgePrefs {
+    pub enabled: bool,
+    pub port: u16,
+}
+
+fn control_bridge_key(field: &str, user_id: &str) -> String {
+    format!("control_bridge:{field}:{user_id}")
+}
+
+pub fn load_account_control_bridge_prefs(
+    conn: &Connection,
+    user_id: &str,
+) -> AccountControlBridgePrefs {
+    let enabled = get_setting_bool(conn, &control_bridge_key("enabled", user_id)).unwrap_or(false);
+    let port = get_setting_str(conn, &control_bridge_key("port", user_id))
+        .and_then(|s| s.trim().parse::<u16>().ok())
+        .filter(|p| *p >= 1024)
+        .unwrap_or(47321);
+    AccountControlBridgePrefs { enabled, port }
+}
+
+pub fn save_account_control_bridge_prefs(
+    conn: &Connection,
+    user_id: &str,
+    enabled: bool,
+    port: Option<u16>,
+) -> Result<AccountControlBridgePrefs, String> {
+    set_setting_bool(conn, &control_bridge_key("enabled", user_id), enabled)?;
+    if let Some(p) = port {
+        let clamped = p.max(1024);
+        set_setting_str(conn, &control_bridge_key("port", user_id), &clamped.to_string())?;
+    }
+    Ok(load_account_control_bridge_prefs(conn, user_id))
+}
+
+/// Plan 29 — per-account Relic Core resource budget prefs (thread cap, idle unload, VRAM floor),
+/// stored beside the AI Core opt-in prefs in local `app_settings`. Never changes the opt-in flag.
+pub fn load_account_ai_budget_prefs(
+    conn: &Connection,
+    user_id: &str,
+) -> crate::ai_core::resource_budget::BudgetPrefs {
+    use crate::ai_core::resource_budget as rb;
+    let thread_cap_override = get_setting_str(conn, &ai_core_key("thread_cap", user_id))
+        .and_then(|v| v.trim().parse::<u32>().ok());
+    let idle_unload_minutes = get_setting_str(conn, &ai_core_key("idle_unload_min", user_id))
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .map(rb::sanitize_idle_minutes)
+        .unwrap_or(rb::DEFAULT_IDLE_UNLOAD_MINUTES);
+    let vram_floor_mib = get_setting_str(conn, &ai_core_key("vram_floor_mib", user_id))
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .map(rb::sanitize_vram_floor_mib)
+        .unwrap_or(rb::DEFAULT_VRAM_FLOOR_MIB);
+    rb::BudgetPrefs {
+        thread_cap_override: rb::sanitize_thread_override(thread_cap_override),
+        idle_unload_minutes,
+        vram_floor_mib,
+    }
+}
+
+/// Saves budget prefs. `thread_cap_override = None` (or 0) restores the automatic thread cap.
+pub fn save_account_ai_budget_prefs(
+    conn: &Connection,
+    user_id: &str,
+    thread_cap_override: Option<u32>,
+    idle_unload_minutes: u32,
+    vram_floor_mib: u32,
+) -> Result<crate::ai_core::resource_budget::BudgetPrefs, String> {
+    use crate::ai_core::resource_budget as rb;
+    let over = rb::sanitize_thread_override(thread_cap_override);
+    set_setting_str(
+        conn,
+        &ai_core_key("thread_cap", user_id),
+        &over.map(|n| n.to_string()).unwrap_or_else(|| "0".to_string()),
+    )?;
+    set_setting_str(
+        conn,
+        &ai_core_key("idle_unload_min", user_id),
+        &rb::sanitize_idle_minutes(idle_unload_minutes).to_string(),
+    )?;
+    set_setting_str(
+        conn,
+        &ai_core_key("vram_floor_mib", user_id),
+        &rb::sanitize_vram_floor_mib(vram_floor_mib).to_string(),
+    )?;
+    Ok(load_account_ai_budget_prefs(conn, user_id))
+}
+
 /// Copies local-only AI Core opt-in prefs when `local:default` merges into a newly approved
 /// Discord YTEC account for the first time, without overwriting existing account-specific prefs.
 pub fn migrate_account_ai_core_prefs(conn: &Connection, from_user_id: &str, to_user_id: &str) {
@@ -1695,6 +2753,8 @@ pub fn count_tracked_journal_files(conn: &Connection) -> usize {
 pub struct PlanetCaptureRecord {
     pub file_path: String,
     pub file_name: String,
+    #[serde(default)]
+    pub system_address: Option<i64>,
     pub body_id: Option<i64>,
     pub body_name: Option<String>,
     pub latitude_deg: Option<f64>,
@@ -1706,14 +2766,18 @@ pub struct PlanetCaptureRecord {
 }
 
 pub fn upsert_planet_capture(conn: &Connection, rec: &PlanetCaptureRecord) -> Result<(), String> {
+    let sys_addr = rec
+        .system_address
+        .unwrap_or_else(|| get_active_system_address(conn));
     conn.execute(
         r#"
         INSERT INTO planet_captures (
-            file_path, file_name, body_id, body_name,
+            file_path, file_name, system_address, body_id, body_name,
             latitude_deg, longitude_deg, altitude_m,
             heading_deg, planet_radius_m, captured_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
         ON CONFLICT(file_path) DO UPDATE SET
+            system_address = excluded.system_address,
             body_id = COALESCE(excluded.body_id, planet_captures.body_id),
             body_name = COALESCE(excluded.body_name, planet_captures.body_name),
             latitude_deg = COALESCE(excluded.latitude_deg, planet_captures.latitude_deg),
@@ -1726,6 +2790,7 @@ pub fn upsert_planet_capture(conn: &Connection, rec: &PlanetCaptureRecord) -> Re
         params![
             rec.file_path,
             rec.file_name,
+            sys_addr,
             rec.body_id,
             rec.body_name,
             rec.latitude_deg,
@@ -1745,28 +2810,30 @@ pub fn list_planet_captures(
     body_id: Option<i64>,
     limit: i64,
 ) -> Result<Vec<PlanetCaptureRecord>, String> {
+    let active_sys = get_active_system_address(conn);
     let mut out = Vec::new();
     if let Some(bid) = body_id {
         let mut stmt = conn
             .prepare(
-                "SELECT file_path, file_name, body_id, body_name, latitude_deg, longitude_deg, \
+                "SELECT file_path, file_name, system_address, body_id, body_name, latitude_deg, longitude_deg, \
                         altitude_m, heading_deg, planet_radius_m, captured_at \
-                 FROM planet_captures WHERE body_id = ?1 ORDER BY captured_at DESC LIMIT ?2",
+                 FROM planet_captures WHERE system_address = ?1 AND body_id = ?2 ORDER BY captured_at DESC LIMIT ?3",
             )
             .map_err(|e| format!("prepare list_planet_captures by body: {e}"))?;
         let rows = stmt
-            .query_map(params![bid, limit], |r| {
+            .query_map(params![active_sys, bid, limit], |r| {
                 Ok(PlanetCaptureRecord {
                     file_path: r.get(0)?,
                     file_name: r.get(1)?,
-                    body_id: r.get(2)?,
-                    body_name: r.get(3)?,
-                    latitude_deg: r.get(4)?,
-                    longitude_deg: r.get(5)?,
-                    altitude_m: r.get(6)?,
-                    heading_deg: r.get(7)?,
-                    planet_radius_m: r.get(8)?,
-                    captured_at: r.get(9)?,
+                    system_address: r.get(2)?,
+                    body_id: r.get(3)?,
+                    body_name: r.get(4)?,
+                    latitude_deg: r.get(5)?,
+                    longitude_deg: r.get(6)?,
+                    altitude_m: r.get(7)?,
+                    heading_deg: r.get(8)?,
+                    planet_radius_m: r.get(9)?,
+                    captured_at: r.get(10)?,
                 })
             })
             .map_err(|e| format!("query list_planet_captures: {e}"))?;
@@ -1776,7 +2843,7 @@ pub fn list_planet_captures(
     } else {
         let mut stmt = conn
             .prepare(
-                "SELECT file_path, file_name, body_id, body_name, latitude_deg, longitude_deg, \
+                "SELECT file_path, file_name, system_address, body_id, body_name, latitude_deg, longitude_deg, \
                         altitude_m, heading_deg, planet_radius_m, captured_at \
                  FROM planet_captures ORDER BY captured_at DESC LIMIT ?1",
             )
@@ -1786,14 +2853,15 @@ pub fn list_planet_captures(
                 Ok(PlanetCaptureRecord {
                     file_path: r.get(0)?,
                     file_name: r.get(1)?,
-                    body_id: r.get(2)?,
-                    body_name: r.get(3)?,
-                    latitude_deg: r.get(4)?,
-                    longitude_deg: r.get(5)?,
-                    altitude_m: r.get(6)?,
-                    heading_deg: r.get(7)?,
-                    planet_radius_m: r.get(8)?,
-                    captured_at: r.get(9)?,
+                    system_address: r.get(2)?,
+                    body_id: r.get(3)?,
+                    body_name: r.get(4)?,
+                    latitude_deg: r.get(5)?,
+                    longitude_deg: r.get(6)?,
+                    altitude_m: r.get(7)?,
+                    heading_deg: r.get(8)?,
+                    planet_radius_m: r.get(9)?,
+                    captured_at: r.get(10)?,
                 })
             })
             .map_err(|e| format!("query list_planet_captures: {e}"))?;
@@ -1812,6 +2880,475 @@ pub fn delete_planet_capture(conn: &Connection, file_path: &str) -> Result<(), S
     .map_err(|e| format!("delete planet_capture: {e}"))?;
     Ok(())
 }
+
+fn ensure_planet_captures_system_address_nullable(conn: &Connection) -> Result<(), String> {
+    let mut is_not_null = false;
+    {
+        let mut stmt = conn
+            .prepare("PRAGMA table_info(planet_captures)")
+            .map_err(|e| format!("pragma planet_captures: {e}"))?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(1)?, r.get::<_, i64>(3)?)))
+            .map_err(|e| format!("query pragma planet_captures: {e}"))?;
+        for row in rows.flatten() {
+            if row.0.eq_ignore_ascii_case("system_address") && row.1 != 0 {
+                is_not_null = true;
+            }
+        }
+    }
+    if !is_not_null {
+        return Ok(());
+    }
+    conn.execute_batch(
+        r#"
+        BEGIN IMMEDIATE;
+        CREATE TABLE planet_captures_new (
+            file_path TEXT PRIMARY KEY,
+            file_name TEXT NOT NULL,
+            system_address INTEGER,
+            body_id INTEGER,
+            body_name TEXT,
+            latitude_deg REAL,
+            longitude_deg REAL,
+            altitude_m REAL,
+            heading_deg REAL,
+            planet_radius_m REAL,
+            captured_at TEXT NOT NULL
+        );
+        INSERT INTO planet_captures_new (
+            file_path, file_name, system_address, body_id, body_name,
+            latitude_deg, longitude_deg, altitude_m, heading_deg, planet_radius_m, captured_at
+        )
+        SELECT
+            file_path, file_name, system_address, body_id, body_name,
+            latitude_deg, longitude_deg, altitude_m, heading_deg, planet_radius_m, captured_at
+        FROM planet_captures;
+        DROP TABLE planet_captures;
+        ALTER TABLE planet_captures_new RENAME TO planet_captures;
+        CREATE INDEX IF NOT EXISTS idx_planet_captures_body
+            ON planet_captures (body_id, captured_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_planet_captures_sys_body
+            ON planet_captures (system_address, body_id, captured_at DESC);
+        COMMIT;
+        "#,
+    )
+    .map_err(|e| format!("migrate planet_captures nullable system_address: {e}"))?;
+    Ok(())
+}
+
+pub fn resolve_system_address_by_name(conn: &Connection, name: &str) -> Option<i64> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(Some(addr)) = conn
+        .query_row(
+            "SELECT system_address FROM managed_systems WHERE name = ?1 COLLATE NOCASE LIMIT 1",
+            params![trimmed],
+            |r| r.get::<_, i64>(0),
+        )
+        .optional()
+    {
+        return Some(addr);
+    }
+    conn.query_row(
+        "SELECT system_address FROM ytec_systems WHERE name = ?1 COLLATE NOCASE LIMIT 1",
+        params![trimmed],
+        |r| r.get::<_, i64>(0),
+    )
+    .optional()
+    .ok()
+    .flatten()
+}
+
+pub fn resolve_system_name_by_address(conn: &Connection, system_address: i64) -> Option<String> {
+    if let Ok(Some(name)) = conn
+        .query_row(
+            "SELECT name FROM managed_systems WHERE system_address = ?1 LIMIT 1",
+            params![system_address],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+    {
+        return Some(name);
+    }
+    conn.query_row(
+        "SELECT name FROM ytec_systems WHERE system_address = ?1 LIMIT 1",
+        params![system_address],
+        |r| r.get::<_, String>(0),
+    )
+    .optional()
+    .ok()
+    .flatten()
+}
+
+pub fn resolve_body_id_by_name(
+    conn: &Connection,
+    system_address: i64,
+    body_name: &str,
+) -> Option<i64> {
+    let trimmed = body_name.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    conn.query_row(
+        "SELECT body_id FROM system_bodies WHERE system_address = ?1 AND name = ?2 COLLATE NOCASE LIMIT 1",
+        params![system_address, trimmed],
+        |r| r.get::<_, i64>(0),
+    )
+    .optional()
+    .ok()
+    .flatten()
+}
+
+pub fn resolve_body_name_by_id(
+    conn: &Connection,
+    system_address: i64,
+    body_id: i64,
+) -> Option<String> {
+    conn.query_row(
+        "SELECT name FROM system_bodies WHERE system_address = ?1 AND body_id = ?2 LIMIT 1",
+        params![system_address, body_id],
+        |r| r.get::<_, String>(0),
+    )
+    .optional()
+    .ok()
+    .flatten()
+}
+
+#[derive(Debug, Clone)]
+pub struct JournalScreenshotGeotag {
+    pub file_name: String,
+    pub fallback_file_path: String,
+    pub system_name: Option<String>,
+    pub system_address: Option<i64>,
+    pub body_id: Option<i64>,
+    pub body_name: Option<String>,
+    pub latitude_deg: Option<f64>,
+    pub longitude_deg: Option<f64>,
+    pub altitude_m: Option<f64>,
+    pub heading_deg: Option<f64>,
+    pub captured_at: String,
+}
+
+/// Plan 57 M57.1: Upserts authoritative journal `Screenshot` geotag into `planet_captures`.
+/// Never overwrites non-NULL watcher coordinates/body with NULL, while correcting a fallback
+/// `system_address` when the journal specifies a different `System`.
+pub fn upsert_journal_screenshot_geotag(
+    conn: &Connection,
+    tag: &JournalScreenshotGeotag,
+) -> Result<(), String> {
+    let existing: Option<(String, Option<i64>)> = conn
+        .query_row(
+            "SELECT file_path, system_address FROM planet_captures WHERE file_name = ?1 COLLATE NOCASE ORDER BY captured_at DESC LIMIT 1",
+            params![tag.file_name],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(|e| format!("lookup planet_capture by file_name: {e}"))?;
+
+    if let Some((existing_path, existing_sys_addr)) = existing {
+        let next_sys_addr = if let Some(resolved) = tag.system_address {
+            Some(resolved)
+        } else if let Some(ref journal_sys_name) = tag.system_name {
+            // Journal named a system we couldn't resolve: clear existing system_address if it
+            // points to a different known system (e.g. active-system HIP 88323 fallback).
+            match existing_sys_addr.and_then(|addr| resolve_system_name_by_address(conn, addr)) {
+                Some(existing_name) if !existing_name.eq_ignore_ascii_case(journal_sys_name) => {
+                    None
+                }
+                _ => existing_sys_addr,
+            }
+        } else {
+            existing_sys_addr
+        };
+
+        conn.execute(
+            r#"
+            UPDATE planet_captures SET
+                system_address = ?1,
+                body_id = COALESCE(?2, body_id),
+                body_name = COALESCE(?3, body_name),
+                latitude_deg = COALESCE(?4, latitude_deg),
+                longitude_deg = COALESCE(?5, longitude_deg),
+                altitude_m = COALESCE(?6, altitude_m),
+                heading_deg = COALESCE(?7, heading_deg),
+                captured_at = CASE WHEN captured_at = '' THEN ?8 ELSE captured_at END
+            WHERE file_path = ?9
+            "#,
+            params![
+                next_sys_addr,
+                tag.body_id,
+                tag.body_name,
+                tag.latitude_deg,
+                tag.longitude_deg,
+                tag.altitude_m,
+                tag.heading_deg,
+                tag.captured_at,
+                existing_path,
+            ],
+        )
+        .map_err(|e| format!("update planet_capture from journal Screenshot: {e}"))?;
+    } else {
+        conn.execute(
+            r#"
+            INSERT INTO planet_captures (
+                file_path, file_name, system_address, body_id, body_name,
+                latitude_deg, longitude_deg, altitude_m,
+                heading_deg, planet_radius_m, captured_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, ?10)
+            "#,
+            params![
+                tag.fallback_file_path,
+                tag.file_name,
+                tag.system_address,
+                tag.body_id,
+                tag.body_name,
+                tag.latitude_deg,
+                tag.longitude_deg,
+                tag.altitude_m,
+                tag.heading_deg,
+                tag.captured_at,
+            ],
+        )
+        .map_err(|e| format!("insert planet_capture from journal Screenshot: {e}"))?;
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GalleryPhotoPin {
+    pub message_id: String,
+    pub file_name: String,
+    pub caption: String,
+    pub author_cmdr: String,
+    pub author_handle: Option<String>,
+    pub system_address: Option<i64>,
+    pub system_name: Option<String>,
+    pub body_id: Option<i64>,
+    pub body_name: Option<String>,
+    pub latitude_deg: f64,
+    pub longitude_deg: f64,
+    pub altitude_m: Option<f64>,
+    pub heading_deg: Option<f64>,
+    pub ship_type: Option<String>,
+    pub captured_at: Option<String>,
+    pub created_at: String,
+    pub data_url: String,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
+/// Plan 57 M57.2: Reads local `comms_messages` in `channel:gallery` with screenshot attachments,
+/// joins `planet_captures` by `fileName`, and returns geotagged pins for the requested system + body.
+pub fn build_gallery_photo_pins_for_body(
+    conn: &Connection,
+    system_address: i64,
+    body_id: i64,
+    decrypted_captions: &std::collections::HashMap<String, String>,
+) -> Result<Vec<GalleryPhotoPin>, String> {
+    let requested_system_name = resolve_system_name_by_address(conn, system_address);
+    let requested_body_name = resolve_body_name_by_id(conn, system_address, body_id);
+
+    let mut stmt = conn
+        .prepare(
+            r#"
+            SELECT id, sender_cmdr, sender_handle, body_text, attachment_json, created_at
+            FROM comms_messages
+            WHERE room_id = 'channel:gallery'
+              AND attachment_json IS NOT NULL
+            ORDER BY created_at DESC, rowid DESC
+            LIMIT 200
+            "#,
+        )
+        .map_err(|e| format!("prepare list_gallery_photo_pins: {e}"))?;
+
+    let rows: Vec<(
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        String,
+        String,
+    )> = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
+        })
+        .map_err(|e| format!("query list_gallery_photo_pins: {e}"))?
+        .flatten()
+        .collect();
+
+    let mut out = Vec::new();
+    for (msg_id, sender_cmdr, sender_handle, body_text, att_raw, created_at) in rows {
+        let Ok(att) = serde_json::from_str::<serde_json::Value>(&att_raw) else {
+            continue;
+        };
+        if att.get("kind").and_then(|v| v.as_str()) != Some("screenshot") {
+            continue;
+        }
+        let Some(file_name) = att
+            .get("fileName")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+        else {
+            continue;
+        };
+
+        let capture: Option<(
+            Option<i64>,
+            Option<i64>,
+            Option<String>,
+            Option<f64>,
+            Option<f64>,
+            Option<f64>,
+            Option<f64>,
+            String,
+        )> = conn
+            .query_row(
+                "SELECT system_address, body_id, body_name, latitude_deg, longitude_deg, altitude_m, heading_deg, captured_at
+                 FROM planet_captures WHERE file_name = ?1 COLLATE NOCASE ORDER BY captured_at DESC LIMIT 1",
+                params![file_name],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get(6)?,
+                        r.get(7)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(|e| format!("join planet_captures for gallery pin: {e}"))?;
+
+        let att_lat = att
+            .get("latitudeDeg")
+            .and_then(|v| v.as_f64())
+            .filter(|v| v.is_finite());
+        let att_lon = att
+            .get("longitudeDeg")
+            .and_then(|v| v.as_f64())
+            .filter(|v| v.is_finite());
+        let att_alt = att
+            .get("altitudeM")
+            .and_then(|v| v.as_f64())
+            .filter(|v| v.is_finite());
+        let att_body_id = att.get("bodyId").and_then(|v| v.as_i64());
+        let att_body_name = att
+            .get("bodyName")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let att_sys_name = att
+            .get("systemName")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+
+        let (cap_sys, cap_body_id, cap_body_name, cap_lat, cap_lon, cap_alt, cap_hdg, cap_at) =
+            match capture {
+                Some((s, bid, bn, la, lo, al, hd, ca)) => (
+                    s,
+                    bid,
+                    bn,
+                    la.filter(|v| v.is_finite()),
+                    lo.filter(|v| v.is_finite()),
+                    al.filter(|v| v.is_finite()),
+                    hd.filter(|v| v.is_finite()),
+                    Some(ca).filter(|s| !s.is_empty()),
+                ),
+                None => (None, None, None, None, None, None, None, None),
+            };
+
+        let (Some(latitude_deg), Some(longitude_deg)) = (att_lat.or(cap_lat), att_lon.or(cap_lon))
+        else {
+            continue;
+        };
+
+        // System match: prefer planet_captures.system_address when available, otherwise attachment systemName.
+        let system_matches = if let Some(cs) = cap_sys {
+            cs == system_address
+        } else if let (Some(req_sys), Some(a_sys)) =
+            (requested_system_name.as_deref(), att_sys_name.as_deref())
+        {
+            req_sys.eq_ignore_ascii_case(a_sys)
+        } else {
+            false
+        };
+        if !system_matches {
+            continue;
+        }
+
+        // Body match: match bodyId (prefer capture's journal-resolved body_id, else attachment bodyId) or bodyName.
+        let eff_body_id = cap_body_id.or(att_body_id);
+        let eff_body_name = cap_body_name.or(att_body_name);
+        let body_matches = eff_body_id == Some(body_id)
+            || match (requested_body_name.as_deref(), eff_body_name.as_deref()) {
+                (Some(req_bn), Some(eff_bn)) => req_bn.eq_ignore_ascii_case(eff_bn),
+                _ => false,
+            };
+        if !body_matches {
+            continue;
+        }
+
+        let caption = decrypted_captions
+            .get(&msg_id)
+            .cloned()
+            .or(body_text)
+            .unwrap_or_default();
+
+        out.push(GalleryPhotoPin {
+            message_id: msg_id,
+            file_name,
+            caption,
+            author_cmdr: sender_cmdr,
+            author_handle: sender_handle,
+            system_address: cap_sys.or(Some(system_address)),
+            system_name: att_sys_name.or_else(|| requested_system_name.clone()),
+            body_id: eff_body_id,
+            body_name: eff_body_name,
+            latitude_deg,
+            longitude_deg,
+            altitude_m: att_alt.or(cap_alt),
+            heading_deg: cap_hdg,
+            ship_type: att
+                .get("shipType")
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
+            captured_at: att
+                .get("capturedAt")
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+                .or(cap_at),
+            created_at,
+            data_url: att
+                .get("dataUrl")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string(),
+            width: att.get("width").and_then(|v| v.as_u64()).map(|n| n as u32),
+            height: att.get("height").and_then(|v| v.as_u64()).map(|n| n as u32),
+        });
+    }
+
+    Ok(out)
+}
+
 
 // ---------------------------------------------------------------------------
 // Phase 14: Rhino Planetary Mining, Ring Extraction & Passive Hauler Stats
@@ -1898,6 +3435,7 @@ pub struct HaulerStatsSummary {
     pub top_commodities: Vec<HaulerCommodityTotal>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn record_mining_yield(
     conn: &Connection,
     timestamp: &str,
@@ -2148,10 +3686,11 @@ pub fn load_hauler_stats(conn: &Connection) -> Result<HaulerStatsSummary, String
         commanders.push(r.map_err(|e| format!("row hauler stats: {e}"))?);
     }
 
-    // Count completed planned slots per commander
+    // Count completed planned slots per commander (deduplicated across local/global layers)
     let mut b_stmt = conn
         .prepare(
-            "SELECT COALESCE(NULLIF(TRIM(updated_by), ''), 'Local CMDR'), COUNT(*)
+            "SELECT COALESCE(NULLIF(TRIM(updated_by), ''), 'Local CMDR'),
+                    COUNT(DISTINCT system_address || ':' || body_id || ':' || slot_kind || ':' || slot_index)
              FROM construction_plans
              WHERE status = 'built'
              GROUP BY 1",
@@ -2318,7 +3857,7 @@ pub fn upsert_galnet_article(
 }
 
 fn parse_galnet_sort_key(date_str: &str) -> (i32, u8, u8) {
-    let mut parts = date_str.trim().split_whitespace();
+    let mut parts = date_str.split_whitespace();
     let day = parts
         .next()
         .and_then(|s| s.parse::<u8>().ok())
@@ -2698,13 +4237,246 @@ pub struct YtecTerritorySystem {
     pub ytec_influence: f64,
     pub active_state: String,
     pub conflict_state: String,
+    pub overseen_faction: String,
+    pub overseen_role: String,
     pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SquadronProfile {
+    pub id: String,
+    pub tag: String,
+    pub name: String,
+    pub home_system_address: i64,
+    pub home_system_name: String,
+    pub allegiance: String,
+    pub description: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SquadronFaction {
+    pub id: String,
+    pub squadron_id: String,
+    pub faction_name: String,
+    pub role: String,
+    pub accent_hex: String,
+    pub notes: String,
+    pub is_active: bool,
+    pub sort_order: i64,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SquadronOverview {
+    pub squadron: SquadronProfile,
+    pub factions: Vec<SquadronFaction>,
+    pub can_edit: bool,
+    pub member_role: String,
+}
+
+fn seed_default_squadron(conn: &Connection) -> Result<(), String> {
+    let now = Utc::now().to_rfc3339();
+    conn.execute(
+        "INSERT OR IGNORE INTO squadrons
+         (id, tag, name, home_system_address, home_system_name, allegiance, description, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            "ytec",
+            "YTEC",
+            "YKE Technologies",
+            560182888811_i64,
+            "HIP 88323",
+            "Independent",
+            "Independent, Alliance-leaning Cooperative Corporate squadron stewarding HIP 88323 and allied Trailblazers colonies.",
+            &now,
+        ],
+    )
+    .map_err(|e| format!("seed default squadron: {e}"))?;
+
+    let default_factions = [
+        (
+            "ytec-primary",
+            "ytec",
+            "YKE Technologies",
+            "primary",
+            "#3B9EFF",
+            "Primary squadron-affiliated minor faction anchored in HIP 88323.",
+            1i64,
+            0i64,
+        ),
+        (
+            "ytec-xpa",
+            "ytec",
+            "Xenological Protection Agency",
+            "secondary",
+            "#4FB39A",
+            "Secondary overseen corporate faction; colonized neighboring HIP 88536 for xenological operations and regional roleplay.",
+            1i64,
+            1i64,
+        ),
+    ];
+    for (id, sq_id, name, role, color, notes, active, sort_order) in default_factions {
+        conn.execute(
+            "INSERT OR IGNORE INTO squadron_factions
+             (id, squadron_id, faction_name, role, accent_hex, notes, is_active, sort_order, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![id, sq_id, name, role, color, notes, active, sort_order, &now],
+        )
+        .map_err(|e| format!("seed squadron faction {name}: {e}"))?;
+    }
+    Ok(())
+}
+
+pub fn load_squadron_profile(conn: &Connection) -> Result<SquadronProfile, String> {
+    conn.query_row(
+        "SELECT id, tag, name, home_system_address, home_system_name, allegiance, description, updated_at
+         FROM squadrons
+         ORDER BY CASE WHEN id = 'ytec' THEN 0 ELSE 1 END, id ASC
+         LIMIT 1",
+        [],
+        |r| {
+            Ok(SquadronProfile {
+                id: r.get(0)?,
+                tag: r.get(1)?,
+                name: r.get(2)?,
+                home_system_address: r.get(3)?,
+                home_system_name: r.get(4)?,
+                allegiance: r.get(5)?,
+                description: r.get(6)?,
+                updated_at: r.get(7)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(|e| format!("load squadron profile: {e}"))?
+    .ok_or_else(|| "No squadron profile registered".to_string())
+}
+
+pub fn save_squadron_profile(conn: &Connection, sq: &SquadronProfile) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO squadrons
+         (id, tag, name, home_system_address, home_system_name, allegiance, description, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT(id) DO UPDATE SET
+            tag = excluded.tag,
+            name = excluded.name,
+            home_system_address = excluded.home_system_address,
+            home_system_name = excluded.home_system_name,
+            allegiance = excluded.allegiance,
+            description = excluded.description,
+            updated_at = excluded.updated_at",
+        params![
+            &sq.id,
+            &sq.tag,
+            &sq.name,
+            sq.home_system_address,
+            &sq.home_system_name,
+            &sq.allegiance,
+            &sq.description,
+            &sq.updated_at,
+        ],
+    )
+    .map_err(|e| format!("save squadron profile: {e}"))?;
+    Ok(())
+}
+
+pub fn load_squadron_factions(
+    conn: &Connection,
+    squadron_id: &str,
+) -> Result<Vec<SquadronFaction>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, squadron_id, faction_name, role, accent_hex, notes, is_active, sort_order, updated_at
+             FROM squadron_factions
+             WHERE squadron_id = ?1
+             ORDER BY CASE role
+                 WHEN 'primary' THEN 0
+                 WHEN 'secondary' THEN 1
+                 WHEN 'allied' THEN 2
+                 ELSE 3
+             END, sort_order ASC, faction_name ASC",
+        )
+        .map_err(|e| format!("prepare squadron_factions: {e}"))?;
+    let rows = stmt
+        .query_map(params![squadron_id], |r| {
+            Ok(SquadronFaction {
+                id: r.get(0)?,
+                squadron_id: r.get(1)?,
+                faction_name: r.get(2)?,
+                role: r.get(3)?,
+                accent_hex: r.get(4)?,
+                notes: r.get(5)?,
+                is_active: r.get::<_, i64>(6)? != 0,
+                sort_order: r.get(7)?,
+                updated_at: r.get(8)?,
+            })
+        })
+        .map_err(|e| format!("query squadron_factions: {e}"))?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r.map_err(|e| format!("row squadron_factions: {e}"))?);
+    }
+    Ok(out)
+}
+
+pub fn upsert_squadron_faction(conn: &Connection, fac: &SquadronFaction) -> Result<(), String> {
+    let role = match fac.role.as_str() {
+        "primary" | "secondary" | "allied" | "watch" => fac.role.as_str(),
+        _ => "secondary",
+    };
+    conn.execute(
+        "INSERT INTO squadron_factions
+         (id, squadron_id, faction_name, role, accent_hex, notes, is_active, sort_order, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+         ON CONFLICT(id) DO UPDATE SET
+            faction_name = excluded.faction_name,
+            role = excluded.role,
+            accent_hex = excluded.accent_hex,
+            notes = excluded.notes,
+            is_active = excluded.is_active,
+            sort_order = excluded.sort_order,
+            updated_at = excluded.updated_at",
+        params![
+            &fac.id,
+            &fac.squadron_id,
+            &fac.faction_name,
+            role,
+            &fac.accent_hex,
+            &fac.notes,
+            if fac.is_active { 1i64 } else { 0i64 },
+            fac.sort_order,
+            &fac.updated_at,
+        ],
+    )
+    .map_err(|e| format!("upsert squadron faction {}: {e}", fac.faction_name))?;
+    Ok(())
+}
+
+pub fn delete_squadron_faction(conn: &Connection, id: &str) -> Result<(), String> {
+    let role: Option<String> = conn
+        .query_row(
+            "SELECT role FROM squadron_factions WHERE id = ?1",
+            params![id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| format!("check faction role: {e}"))?;
+    if role.as_deref() == Some("primary") {
+        return Err("Cannot remove the Squadron's primary minor faction.".to_string());
+    }
+    conn.execute("DELETE FROM squadron_factions WHERE id = ?1", params![id])
+        .map_err(|e| format!("delete squadron faction: {e}"))?;
+    Ok(())
 }
 
 pub fn load_ytec_territory(conn: &Connection) -> Result<Vec<YtecTerritorySystem>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT system_address, name, x, y, z, population, controlling_faction, ytec_controlling, ytec_influence, active_state, conflict_state, updated_at
+            "SELECT system_address, name, x, y, z, population, controlling_faction, ytec_controlling, ytec_influence, active_state, conflict_state, overseen_faction, overseen_role, updated_at
              FROM ytec_systems
              ORDER BY ytec_controlling DESC, ytec_influence DESC, population DESC",
         )
@@ -2723,7 +4495,9 @@ pub fn load_ytec_territory(conn: &Connection) -> Result<Vec<YtecTerritorySystem>
                 ytec_influence: r.get(8)?,
                 active_state: r.get(9)?,
                 conflict_state: r.get(10)?,
-                updated_at: r.get(11)?,
+                overseen_faction: r.get(11)?,
+                overseen_role: r.get(12)?,
+                updated_at: r.get(13)?,
             })
         })
         .map_err(|e| format!("map ytec_systems: {e}"))?;
@@ -2743,8 +4517,8 @@ pub fn replace_ytec_territory(
     let mut stmt = conn
         .prepare(
             "INSERT OR REPLACE INTO ytec_systems
-             (system_address, name, x, y, z, population, controlling_faction, ytec_controlling, ytec_influence, active_state, conflict_state, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+             (system_address, name, x, y, z, population, controlling_faction, ytec_controlling, ytec_influence, active_state, conflict_state, overseen_faction, overseen_role, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
         )
         .map_err(|e| format!("prepare ytec_systems: {e}"))?;
     for s in systems {
@@ -2760,6 +4534,8 @@ pub fn replace_ytec_territory(
             s.ytec_influence,
             &s.active_state,
             &s.conflict_state,
+            &s.overseen_faction,
+            &s.overseen_role,
             &s.updated_at,
         ])
         .map_err(|e| format!("insert ytec_system: {e}"))?;
@@ -3354,5 +5130,76 @@ mod tests {
             load_account_ai_core_prefs(&conn, "discord-user-1").compute_mode,
             "vulkan"
         );
+    }
+
+    #[test]
+    fn seeds_ytec_squadron_and_overseen_factions_with_primary_guard_and_territory_tags() {
+        let conn = Connection::open_in_memory().expect("in-memory sqlite");
+        initialize_schema_and_seed(&conn).expect("schema and seed");
+
+        let sq = load_squadron_profile(&conn).expect("default squadron");
+        assert_eq!(sq.id, "ytec");
+        assert_eq!(sq.tag, "YTEC");
+        assert_eq!(sq.home_system_name, "HIP 88323");
+
+        let facs = load_squadron_factions(&conn, &sq.id).expect("default factions");
+        assert_eq!(facs.len(), 2);
+        assert_eq!(facs[0].faction_name, "YKE Technologies");
+        assert_eq!(facs[0].role, "primary");
+        assert_eq!(facs[1].faction_name, "Xenological Protection Agency");
+        assert_eq!(facs[1].role, "secondary");
+
+        // Primary minor faction cannot be deleted
+        assert!(delete_squadron_faction(&conn, "ytec-primary").is_err());
+
+        // Adding a 3rd allied minor faction works and orders cleanly after primary/secondary
+        upsert_squadron_faction(
+            &conn,
+            &SquadronFaction {
+                id: "ytec-ally-1".to_string(),
+                squadron_id: "ytec".to_string(),
+                faction_name: "HIP 69738 Independent Union".to_string(),
+                role: "allied".to_string(),
+                accent_hex: "#D99B38".to_string(),
+                notes: "Neighboring patronage buffer".to_string(),
+                is_active: true,
+                sort_order: 2,
+                updated_at: "2026-12-27T00:00:00Z".to_string(),
+            },
+        )
+        .expect("insert allied faction");
+        let updated = load_squadron_factions(&conn, "ytec").expect("reload factions");
+        assert_eq!(updated.len(), 3);
+        assert_eq!(updated[2].role, "allied");
+
+        // Multi-faction territory persistence retains overseen_faction & overseen_role
+        replace_ytec_territory(
+            &conn,
+            &[YtecTerritorySystem {
+                system_address: 99988536,
+                name: "HIP 88536".to_string(),
+                x: -250.0,
+                y: 140.0,
+                z: 48.0,
+                population: 50000,
+                controlling_faction: "Xenological Protection Agency".to_string(),
+                ytec_controlling: true,
+                ytec_influence: 0.72,
+                active_state: "Expansion".to_string(),
+                conflict_state: String::new(),
+                overseen_faction: "Xenological Protection Agency".to_string(),
+                overseen_role: "secondary".to_string(),
+                updated_at: "2026-12-27T00:00:00Z".to_string(),
+            }],
+        )
+        .expect("save multi-faction territory");
+        let loaded = load_ytec_territory(&conn).expect("load territory");
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].overseen_faction, "Xenological Protection Agency");
+        assert_eq!(loaded[0].overseen_role, "secondary");
+
+        // Deleting non-primary faction succeeds
+        delete_squadron_faction(&conn, "ytec-ally-1").expect("delete allied");
+        assert_eq!(load_squadron_factions(&conn, "ytec").unwrap().len(), 2);
     }
 }

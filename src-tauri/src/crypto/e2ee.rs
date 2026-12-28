@@ -12,6 +12,24 @@ use x25519_dalek::{PublicKey, StaticSecret};
 
 const E2EE_KEYRING_ACCOUNT: &str = "ytec_e2ee_x25519_privkey";
 const HKDF_INFO: &[u8] = b"ytec-ai-relic-dm-v1";
+const HKDF_CHANNEL_WRAP_INFO: &[u8] = b"ytec-ai-relic-channel-wrap-v1";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WrappedChannelKeyEnvelope {
+    pub epoch: i64,
+    pub wrapped_key_b64: String,
+    pub nonce_b64: String,
+    pub sender_pubkey_b64: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EncryptedChannelEnvelope {
+    pub epoch: i64,
+    pub ciphertext_b64: String,
+    pub nonce_b64: String,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -241,6 +259,166 @@ pub fn decrypt_dm(
     String::from_utf8(pt).map_err(|_| "Decrypted message was not valid UTF-8".to_string())
 }
 
+/// Generates a fresh 256-bit Squadron Channel Key for universal channel & depot E2EE.
+pub fn generate_channel_key_bytes() -> [u8; 32] {
+    generate_secret_bytes()
+}
+
+/// Computes a short verification fingerprint (`XXXX-XXXX-XXXX-XXXX`) for a Squadron Channel Key.
+pub fn channel_key_fingerprint(channel_key: &[u8; 32]) -> String {
+    compute_fingerprint(channel_key)
+}
+
+fn derive_channel_wrap_key(
+    my_secret: &StaticSecret,
+    other_pubkey_b64: &str,
+    epoch: i64,
+) -> Result<[u8; 32], String> {
+    let other_bytes = decode_32_b64(other_pubkey_b64)?;
+    let other_pub = PublicKey::from(other_bytes);
+    let shared = my_secret.diffie_hellman(&other_pub);
+    if shared.as_bytes().iter().all(|&b| b == 0) {
+        return Err("Rejected low-order X25519 public key (all-zero shared secret).".to_string());
+    }
+    let salt = format!("ytec-channel-epoch:{epoch}");
+    let hk = Hkdf::<Sha256>::new(Some(salt.as_bytes()), shared.as_bytes());
+    let mut key = [0u8; 32];
+    hk.expand(HKDF_CHANNEL_WRAP_INFO, &mut key)
+        .map_err(|_| "HKDF channel wrap expansion failed".to_string())?;
+    Ok(key)
+}
+
+/// Wraps a 32-byte Squadron Channel Key for a specific approved member using their X25519 pubkey.
+pub fn wrap_channel_key(
+    my_secret: &StaticSecret,
+    recipient_pubkey_b64: &str,
+    epoch: i64,
+    channel_key: &[u8; 32],
+) -> Result<WrappedChannelKeyEnvelope, String> {
+    let wrap_key = derive_channel_wrap_key(my_secret, recipient_pubkey_b64, epoch)?;
+    let cipher = Aes256Gcm::new_from_slice(&wrap_key).map_err(|_| "AES-256-GCM init failed")?;
+
+    let mut nonce_bytes = [0u8; 12];
+    OsRng.fill_bytes(&mut nonce_bytes);
+    let aad = format!("ytec-channel-key-wrap:v1:{epoch}");
+    let ct = cipher
+        .encrypt(
+            Nonce::from_slice(&nonce_bytes),
+            Payload {
+                msg: channel_key,
+                aad: aad.as_bytes(),
+            },
+        )
+        .map_err(|_| "Failed to wrap Squadron Channel Key".to_string())?;
+
+    Ok(WrappedChannelKeyEnvelope {
+        epoch,
+        wrapped_key_b64: B64.encode(ct),
+        nonce_b64: B64.encode(nonce_bytes),
+        sender_pubkey_b64: B64.encode(PublicKey::from(my_secret).to_bytes()),
+    })
+}
+
+/// Unwraps a Squadron Channel Key envelope using the local commander's X25519 secret.
+pub fn unwrap_channel_key(
+    my_secret: &StaticSecret,
+    sender_pubkey_b64: &str,
+    epoch: i64,
+    wrapped_key_b64: &str,
+    nonce_b64: &str,
+) -> Result<[u8; 32], String> {
+    let wrap_key = derive_channel_wrap_key(my_secret, sender_pubkey_b64, epoch)?;
+    let cipher = Aes256Gcm::new_from_slice(&wrap_key).map_err(|_| "AES-256-GCM init failed")?;
+
+    let nonce_vec = B64
+        .decode(nonce_b64.trim())
+        .map_err(|e| format!("invalid wrap nonce base64: {e}"))?;
+    if nonce_vec.len() != 12 {
+        return Err("invalid channel wrap nonce length".to_string());
+    }
+    let ct = B64
+        .decode(wrapped_key_b64.trim())
+        .map_err(|e| format!("invalid wrapped key base64: {e}"))?;
+    let aad = format!("ytec-channel-key-wrap:v1:{epoch}");
+    let pt = cipher
+        .decrypt(
+            Nonce::from_slice(&nonce_vec),
+            Payload {
+                msg: &ct,
+                aad: aad.as_bytes(),
+            },
+        )
+        .map_err(|_| "Failed to unwrap Squadron Channel Key".to_string())?;
+
+    if pt.len() != 32 {
+        return Err("Unwrapped channel key was not 32 bytes".to_string());
+    }
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&pt);
+    Ok(out)
+}
+
+/// Encrypts a squadron channel or depot thread message with the active Squadron Channel Key.
+pub fn encrypt_channel_message(
+    channel_key: &[u8; 32],
+    epoch: i64,
+    room_id: &str,
+    sender_id: &str,
+    plaintext: &str,
+) -> Result<EncryptedChannelEnvelope, String> {
+    let cipher = Aes256Gcm::new_from_slice(channel_key).map_err(|_| "AES-256-GCM init failed")?;
+    let mut nonce_bytes = [0u8; 12];
+    OsRng.fill_bytes(&mut nonce_bytes);
+    let aad = format!("channel:{epoch}:{room_id}:{sender_id}");
+    let ct = cipher
+        .encrypt(
+            Nonce::from_slice(&nonce_bytes),
+            Payload {
+                msg: plaintext.as_bytes(),
+                aad: aad.as_bytes(),
+            },
+        )
+        .map_err(|_| "Channel AES-256-GCM encryption failed".to_string())?;
+
+    Ok(EncryptedChannelEnvelope {
+        epoch,
+        ciphertext_b64: B64.encode(ct),
+        nonce_b64: B64.encode(nonce_bytes),
+    })
+}
+
+/// Decrypts an encrypted squadron channel or depot thread message.
+pub fn decrypt_channel_message(
+    channel_key: &[u8; 32],
+    epoch: i64,
+    room_id: &str,
+    sender_id: &str,
+    ciphertext_b64: &str,
+    nonce_b64: &str,
+) -> Result<String, String> {
+    let cipher = Aes256Gcm::new_from_slice(channel_key).map_err(|_| "AES-256-GCM init failed")?;
+    let nonce_vec = B64
+        .decode(nonce_b64.trim())
+        .map_err(|e| format!("invalid channel nonce base64: {e}"))?;
+    if nonce_vec.len() != 12 {
+        return Err("invalid channel AES-GCM nonce length".to_string());
+    }
+    let ct = B64
+        .decode(ciphertext_b64.trim())
+        .map_err(|e| format!("invalid channel ciphertext base64: {e}"))?;
+    let aad = format!("channel:{epoch}:{room_id}:{sender_id}");
+    let pt = cipher
+        .decrypt(
+            Nonce::from_slice(&nonce_vec),
+            Payload {
+                msg: &ct,
+                aad: aad.as_bytes(),
+            },
+        )
+        .map_err(|_| "Channel decryption failed (wrong epoch key or tampered ciphertext).".to_string())?;
+    String::from_utf8(pt).map_err(|_| "Decrypted channel message was not valid UTF-8".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -337,6 +515,106 @@ mod tests {
             &env.recipient_pubkey_b64,
             &B64.encode(ct),
             &env.nonce_b64,
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn wraps_unwraps_channel_key_and_enforces_epoch_forward_secrecy() {
+        let architect = StaticSecret::from(generate_secret_bytes());
+        let hauler = StaticSecret::from(generate_secret_bytes());
+        let removed_member = StaticSecret::from(generate_secret_bytes());
+
+        let hauler_pub = B64.encode(PublicKey::from(&hauler).to_bytes());
+        let removed_pub = B64.encode(PublicKey::from(&removed_member).to_bytes());
+
+        // Epoch 1: Architect distributes Squadron Channel Key to both hauler and removed_member
+        let key_e1 = generate_channel_key_bytes();
+        let wrap_hauler_e1 = wrap_channel_key(&architect, &hauler_pub, 1, &key_e1).unwrap();
+        let wrap_removed_e1 = wrap_channel_key(&architect, &removed_pub, 1, &key_e1).unwrap();
+
+        let unwrapped_hauler = unwrap_channel_key(
+            &hauler,
+            &wrap_hauler_e1.sender_pubkey_b64,
+            1,
+            &wrap_hauler_e1.wrapped_key_b64,
+            &wrap_hauler_e1.nonce_b64,
+        )
+        .unwrap();
+        assert_eq!(unwrapped_hauler, key_e1);
+        assert_eq!(
+            channel_key_fingerprint(&unwrapped_hauler),
+            channel_key_fingerprint(&key_e1)
+        );
+
+        let unwrapped_removed = unwrap_channel_key(
+            &removed_member,
+            &wrap_removed_e1.sender_pubkey_b64,
+            1,
+            &wrap_removed_e1.wrapped_key_b64,
+            &wrap_removed_e1.nonce_b64,
+        )
+        .unwrap();
+        assert_eq!(unwrapped_removed, key_e1);
+
+        let msg1 = encrypt_channel_message(
+            &key_e1,
+            1,
+            "channel:colony-ops",
+            "uid-arch",
+            "Stage 12,000t Steel at HIP 88323 B 3.",
+        )
+        .unwrap();
+        let dec1 = decrypt_channel_message(
+            &unwrapped_hauler,
+            1,
+            "channel:colony-ops",
+            "uid-arch",
+            &msg1.ciphertext_b64,
+            &msg1.nonce_b64,
+        )
+        .unwrap();
+        assert_eq!(dec1, "Stage 12,000t Steel at HIP 88323 B 3.");
+
+        // Swapped room AAD must fail
+        assert!(decrypt_channel_message(
+            &unwrapped_hauler,
+            1,
+            "channel:carrier-traffic",
+            "uid-arch",
+            &msg1.ciphertext_b64,
+            &msg1.nonce_b64,
+        )
+        .is_err());
+
+        // Epoch 2: Rotate key after removing removed_member (only wrapped for hauler)
+        let key_e2 = generate_channel_key_bytes();
+        let wrap_hauler_e2 = wrap_channel_key(&architect, &hauler_pub, 2, &key_e2).unwrap();
+        let msg2 = encrypt_channel_message(
+            &key_e2,
+            2,
+            "channel:colony-ops",
+            "uid-arch",
+            "New HIP 88536 depot priority.",
+        )
+        .unwrap();
+
+        // Removed member cannot unwrap hauler's Epoch 2 envelope or decrypt Epoch 2 message with Epoch 1 key
+        assert!(unwrap_channel_key(
+            &removed_member,
+            &wrap_hauler_e2.sender_pubkey_b64,
+            2,
+            &wrap_hauler_e2.wrapped_key_b64,
+            &wrap_hauler_e2.nonce_b64,
+        )
+        .is_err());
+        assert!(decrypt_channel_message(
+            &unwrapped_removed,
+            2,
+            "channel:colony-ops",
+            "uid-arch",
+            &msg2.ciphertext_b64,
+            &msg2.nonce_b64,
         )
         .is_err());
     }

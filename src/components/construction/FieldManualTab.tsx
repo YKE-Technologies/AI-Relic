@@ -60,17 +60,17 @@ export function FieldManualTab({ catalog, ledger }: FieldManualTabProps) {
   return (
     <div className="space-y-3">
       {/* Compact Reference Banner */}
-      <div className="bg-[#101218] border border-[#242936] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono-tabular">
-        <div className="flex flex-wrap items-center gap-2 text-[11px]">
-          <BookOpen className="w-3.5 h-3.5 text-[#3B9EFF]" />
-          <span className="uppercase tracking-[0.14em] text-[#EDF2FA] font-semibold">
+      <div className="bg-surface-panel border border-hairline px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono-tabular">
+        <div className="flex flex-wrap items-center gap-2 text-caption">
+          <BookOpen className="w-3.5 h-3.5 text-accent" />
+          <span className="uppercase tracking-[0.14em] text-ink font-semibold">
             Trailblazers Architect &amp; BGS Field Manual
           </span>
-          <span className="px-1.5 py-0.5 text-[9px] border border-[#242936] bg-[#090A0D] text-[#8B93A7]">
+          <span className="px-1.5 py-0.5 text-micro border border-hairline bg-surface-canvas text-ink-secondary">
             CATALOG v{catalog?.schemaVersion ?? 2}
           </span>
           {ledger && (
-            <span className="px-1.5 py-0.5 text-[9px] border border-[#3B9EFF]/40 bg-[#3B9EFF]/10 text-[#6CC6FF]">
+            <span className="px-1.5 py-0.5 text-micro border border-accent/40 bg-accent/10 text-accent-hi">
               NEXT PORT: {ledger.nextTier2PortCost} T2 / {ledger.nextTier3PortCost} T3
             </span>
           )}
@@ -78,7 +78,7 @@ export function FieldManualTab({ catalog, ledger }: FieldManualTabProps) {
         <button
           type="button"
           onClick={() => (allMin ? cards.expandAll() : cards.collapseAll(CARD_IDS))}
-          className="px-2 py-0.5 text-[10px] uppercase border border-[#242936] bg-[#090A0D] text-[#6CC6FF] hover:border-[#3B9EFF] cursor-pointer"
+          className="px-2 py-0.5 text-micro uppercase border border-hairline bg-surface-canvas text-accent-hi hover:border-accent cursor-pointer"
         >
           {allMin ? "Expand All" : "Minimize All"}
         </button>
@@ -86,31 +86,31 @@ export function FieldManualTab({ catalog, ledger }: FieldManualTabProps) {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
         {/* Card 1: Port Escalation & Point Rules */}
-        <section className="bg-[#101218] border border-[#242936] border-l-2 border-l-[#3B9EFF] p-3.5 space-y-2.5">
+        <section className="bg-surface-panel border border-hairline border-l-2 border-l-accent p-3.5 space-y-2.5">
           <button
             type="button"
             onClick={() => cards.toggle("escalation")}
             className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
           >
-            <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-[#EDF2FA] min-w-0">
+            <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-ink min-w-0">
               {cards.isCollapsed("escalation") ? (
-                <ChevronRight className="w-3.5 h-3.5 text-[#8B93A7] shrink-0" />
+                <ChevronRight className="w-3.5 h-3.5 text-ink-secondary shrink-0" />
               ) : (
-                <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7] shrink-0" />
+                <ChevronDown className="w-3.5 h-3.5 text-ink-secondary shrink-0" />
               )}
-              <Layers className="w-3.5 h-3.5 text-[#3B9EFF] shrink-0" />
+              <Layers className="w-3.5 h-3.5 text-accent shrink-0" />
               <span className="truncate">1. Points &amp; Port Escalation</span>
             </div>
             {ledger && (
-              <span className="px-1.5 py-0.5 text-[9px] font-mono-tabular border border-[#3B9EFF]/40 bg-[#3B9EFF]/10 text-[#6CC6FF] whitespace-nowrap shrink-0">
+              <span className="px-1.5 py-0.5 text-micro font-mono-tabular border border-accent/40 bg-accent/10 text-accent-hi whitespace-nowrap shrink-0">
                 NEXT: {ledger.nextTier2PortCost} T2 / {ledger.nextTier3PortCost} T3
               </span>
             )}
           </button>
 
           {!cards.isCollapsed("escalation") && (
-            <div className="border-t border-[#242936] pt-2.5 space-y-2.5">
-              <p className="text-xs text-[#C5CCD9] leading-relaxed">
+            <div className="border-t border-hairline pt-2.5 space-y-2.5">
+              <p className="text-xs text-ink leading-relaxed">
                 Tier 1 facilities cost 0 points and award Tier 2 points. Tier 2
                 facilities spend Tier 2 points and award Tier 3 points. Both T2
                 and T3 major ports share one escalation counter, so place your
@@ -118,8 +118,8 @@ export function FieldManualTab({ catalog, ledger }: FieldManualTabProps) {
                 post-claim ports.
               </p>
 
-              <table className="w-full text-left border-collapse font-mono-tabular text-[11px]">
-                <thead className="text-[10px] text-[#8B93A7] uppercase border-b border-[#242936]">
+              <table className="w-full text-left border-collapse font-mono-tabular text-caption">
+                <thead className="text-micro text-ink-secondary uppercase border-b border-hairline">
                   <tr>
                     <th className="py-1 pr-2">Sequence</th>
                     <th className="py-1 px-2 text-right w-16">T2 Port</th>
@@ -127,29 +127,29 @@ export function FieldManualTab({ catalog, ledger }: FieldManualTabProps) {
                     <th className="py-1 pl-2">Rule</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#242936]/50">
+                <tbody className="divide-y divide-hairline/50">
                   {ESCALATION_STEPS.map((row, idx) => {
                     const isNext = idx === nextEscalationRowIdx;
                     return (
                       <tr
                         key={row.label}
-                        className={isNext ? "bg-[#3B9EFF]/12" : undefined}
+                        className={isNext ? "bg-accent/12" : undefined}
                       >
-                        <td className="py-1 pr-2 text-[#E6E8EE] whitespace-nowrap">
+                        <td className="py-1 pr-2 text-ink whitespace-nowrap">
                           {row.label}
                           {isNext && (
-                            <span className="ml-1.5 px-1 text-[9px] border border-[#3B9EFF]/50 bg-[#3B9EFF]/15 text-[#6CC6FF]">
+                            <span className="ml-1.5 px-1 text-micro border border-accent/50 bg-accent/15 text-accent-hi">
                               NEXT
                             </span>
                           )}
                         </td>
-                        <td className="py-1 px-2 text-right text-[#4FB39A] font-semibold">
+                        <td className="py-1 px-2 text-right text-status-complete font-semibold">
                           {row.t2}
                         </td>
-                        <td className="py-1 px-2 text-right text-[#6CC6FF] font-semibold">
+                        <td className="py-1 px-2 text-right text-accent-hi font-semibold">
                           {row.t3}
                         </td>
-                        <td className="py-1 pl-2 text-[#8B93A7]">{row.note}</td>
+                        <td className="py-1 pl-2 text-ink-secondary">{row.note}</td>
                       </tr>
                     );
                   })}
@@ -160,45 +160,45 @@ export function FieldManualTab({ catalog, ledger }: FieldManualTabProps) {
         </section>
 
         {/* Card 2: Strong vs Weak Market Links */}
-        <section className="bg-[#101218] border border-[#242936] border-l-2 border-l-[#6CC6FF] p-3.5 space-y-2.5">
+        <section className="bg-surface-panel border border-hairline border-l-2 border-l-accent-hi p-3.5 space-y-2.5">
           <button
             type="button"
             onClick={() => cards.toggle("links")}
             className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
           >
-            <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-[#EDF2FA] min-w-0">
+            <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-ink min-w-0">
               {cards.isCollapsed("links") ? (
-                <ChevronRight className="w-3.5 h-3.5 text-[#8B93A7] shrink-0" />
+                <ChevronRight className="w-3.5 h-3.5 text-ink-secondary shrink-0" />
               ) : (
-                <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7] shrink-0" />
+                <ChevronDown className="w-3.5 h-3.5 text-ink-secondary shrink-0" />
               )}
-              <Compass className="w-3.5 h-3.5 text-[#3B9EFF] shrink-0" />
+              <Compass className="w-3.5 h-3.5 text-accent shrink-0" />
               <span className="truncate">2. Market Links (Strong vs. Weak)</span>
             </div>
-            <span className="text-[10px] font-mono-tabular text-[#8B93A7] whitespace-nowrap shrink-0">
+            <span className="text-micro font-mono-tabular text-ink-secondary whitespace-nowrap shrink-0">
               1.0 / 0.4 / 0.05
             </span>
           </button>
 
           {!cards.isCollapsed("links") && (
-            <div className="border-t border-[#242936] pt-3 space-y-2.5 text-xs text-[#C5CCD9] leading-relaxed">
-              <div className="p-2.5 bg-[#090A0D] border border-[#242936]">
-                <div className="font-mono-tabular text-[11px] text-[#6CC6FF] mb-1">
+            <div className="border-t border-hairline pt-3 space-y-2.5 text-xs text-ink leading-relaxed">
+              <div className="p-2.5 bg-surface-canvas border border-hairline">
+                <div className="font-mono-tabular text-caption text-accent-hi mb-1">
                   PLANETARY BASE OVERRIDE (1.0)
                 </div>
                 Any port with a generic Colony base economy adopts the economy
                 of the planet or moon it sits on or orbits.
               </div>
-              <div className="p-2.5 bg-[#090A0D] border border-[#242936]">
-                <div className="font-mono-tabular text-[11px] text-[#4FB39A] mb-1">
+              <div className="p-2.5 bg-surface-canvas border border-hairline">
+                <div className="font-mono-tabular text-caption text-status-complete mb-1">
                   STRONG LINKS (0.4+ SAME BODY)
                 </div>
                 Supporting installations, hubs, and settlements on the same body
                 feed Strong Links into that body's Main Surface Port first, which
                 then passes influence up to the Main Orbital Port.
               </div>
-              <div className="p-2.5 bg-[#090A0D] border border-[#242936]">
-                <div className="font-mono-tabular text-[11px] text-[#D99B38] mb-1">
+              <div className="p-2.5 bg-surface-canvas border border-hairline">
+                <div className="font-mono-tabular text-caption text-status-active mb-1">
                   WEAK LINKS (0.05 CROSS-BODY BLEED)
                 </div>
                 Every supporting facility in HIP 88323 projects a flat 0.05 Weak
@@ -210,57 +210,57 @@ export function FieldManualTab({ catalog, ledger }: FieldManualTabProps) {
         </section>
 
         {/* Card 3: Planetary Overrides & Trait Modifiers */}
-        <section className="bg-[#101218] border border-[#242936] border-l-2 border-l-[#D99B38] p-3.5 space-y-2.5">
+        <section className="bg-surface-panel border border-hairline border-l-2 border-l-status-active p-3.5 space-y-2.5">
           <button
             type="button"
             onClick={() => cards.toggle("traits")}
             className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
           >
-            <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-[#EDF2FA] min-w-0">
+            <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-ink min-w-0">
               {cards.isCollapsed("traits") ? (
-                <ChevronRight className="w-3.5 h-3.5 text-[#8B93A7] shrink-0" />
+                <ChevronRight className="w-3.5 h-3.5 text-ink-secondary shrink-0" />
               ) : (
-                <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7] shrink-0" />
+                <ChevronDown className="w-3.5 h-3.5 text-ink-secondary shrink-0" />
               )}
-              <BookOpen className="w-3.5 h-3.5 text-[#3B9EFF] shrink-0" />
+              <BookOpen className="w-3.5 h-3.5 text-accent shrink-0" />
               <span className="truncate">3. Body Overrides &amp; Trait Modifiers</span>
             </div>
-            <span className="text-[10px] font-mono-tabular text-[#8B93A7] whitespace-nowrap shrink-0">
+            <span className="text-micro font-mono-tabular text-ink-secondary whitespace-nowrap shrink-0">
               ±0.4 STRONG LINK
             </span>
           </button>
 
           {!cards.isCollapsed("traits") && (
-            <div className="border-t border-[#242936] pt-3 space-y-3">
-              <table className="w-full text-left border-collapse font-mono-tabular text-[11px]">
-                <thead className="text-[10px] text-[#8B93A7] uppercase border-b border-[#242936]">
+            <div className="border-t border-hairline pt-3 space-y-3">
+              <table className="w-full text-left border-collapse font-mono-tabular text-caption">
+                <thead className="text-micro text-ink-secondary uppercase border-b border-hairline">
                   <tr>
                     <th className="py-1 pr-2">Body Class</th>
                     <th className="py-1 px-2">Base Override</th>
                     <th className="py-1 pl-2">Notes</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#242936]/50">
+                <tbody className="divide-y divide-hairline/50">
                   {BODY_OVERRIDES.map((r) => (
                     <tr key={r.body}>
-                      <td className="py-1.5 pr-2 text-[#E6E8EE]">{r.body}</td>
-                      <td className="py-1.5 px-2 text-[#6CC6FF]">{r.econ}</td>
-                      <td className="py-1.5 pl-2 text-[#8B93A7]">{r.tip}</td>
+                      <td className="py-1.5 pr-2 text-ink">{r.body}</td>
+                      <td className="py-1.5 px-2 text-accent-hi">{r.econ}</td>
+                      <td className="py-1.5 pl-2 text-ink-secondary">{r.tip}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 font-mono-tabular text-[10px]">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 font-mono-tabular text-micro">
                 {TRAIT_MODIFIERS.map((m) => (
                   <div
                     key={m.trait}
-                    className="p-2 bg-[#090A0D] border border-[#242936]"
+                    className="p-2 bg-surface-canvas border border-hairline"
                   >
-                    <div className="text-[#E6E8EE]">{m.trait}</div>
+                    <div className="text-ink">{m.trait}</div>
                     <div
                       className={
-                        m.mod.startsWith("-") ? "text-[#F04E5E]" : "text-[#4FB39A]"
+                        m.mod.startsWith("-") ? "text-status-warning" : "text-status-complete"
                       }
                     >
                       {m.mod} {m.economy}
@@ -273,30 +273,30 @@ export function FieldManualTab({ catalog, ledger }: FieldManualTabProps) {
         </section>
 
         {/* Card 4: Cannibalization & Station Service Unlocks */}
-        <section className="bg-[#101218] border border-[#242936] border-l-2 border-l-[#D93848] p-3.5 space-y-2.5">
+        <section className="bg-surface-panel border border-hairline border-l-2 border-l-status-critical p-3.5 space-y-2.5">
           <button
             type="button"
             onClick={() => cards.toggle("cannibalization")}
             className="w-full flex items-center justify-between text-left cursor-pointer"
           >
-            <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-[#EDF2FA]">
+            <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-ink">
               {cards.isCollapsed("cannibalization") ? (
-                <ChevronRight className="w-3.5 h-3.5 text-[#8B93A7]" />
+                <ChevronRight className="w-3.5 h-3.5 text-ink-secondary" />
               ) : (
-                <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7]" />
+                <ChevronDown className="w-3.5 h-3.5 text-ink-secondary" />
               )}
-              <AlertTriangle className="w-3.5 h-3.5 text-[#F04E5E]" />
+              <AlertTriangle className="w-3.5 h-3.5 text-status-warning" />
               <span>4. Cannibalization & Service Unlocks</span>
             </div>
-            <span className="text-[10px] font-mono-tabular text-[#8B93A7]">
+            <span className="text-micro font-mono-tabular text-ink-secondary">
               TOP-2 SHIELD
             </span>
           </button>
 
           {!cards.isCollapsed("cannibalization") && (
-            <div className="border-t border-[#242936] pt-3 space-y-3">
-              <div className="p-3 bg-[#D93848]/10 border border-[#D93848]/45 text-xs text-[#FFD4D8] space-y-1.5">
-                <div className="flex items-center gap-1.5 font-mono-tabular text-[11px] text-[#4FB39A]">
+            <div className="border-t border-hairline pt-3 space-y-3">
+              <div className="p-3 bg-status-critical/10 border border-status-critical/45 text-xs text-status-critical space-y-1.5">
+                <div className="flex items-center gap-1.5 font-mono-tabular text-caption text-status-complete">
                   <ShieldCheck className="w-3.5 h-3.5" />
                   <span>TOP-TWO PROTECTION RULE</span>
                 </div>
@@ -309,21 +309,21 @@ export function FieldManualTab({ catalog, ledger }: FieldManualTabProps) {
                 </p>
               </div>
 
-              <div className="space-y-1.5 font-mono-tabular text-[11px]">
-                <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-[#8B93A7] pt-1">
+              <div className="space-y-1.5 font-mono-tabular text-caption">
+                <div className="flex items-center gap-1.5 text-micro uppercase tracking-wider text-ink-secondary pt-1">
                   <Wrench className="w-3 h-3" />
                   <span>Key Service Unlocks</span>
                 </div>
-                <div className="p-2 bg-[#090A0D] border border-[#242936] text-[#E6E8EE]">
-                  <span className="text-[#6CC6FF]">Universal Cartographics:</span>{" "}
+                <div className="p-2 bg-surface-canvas border border-hairline text-ink">
+                  <span className="text-accent-hi">Universal Cartographics:</span>{" "}
                   Strong link to Satellite, Communication Station, or Exploration Hub.
                 </div>
-                <div className="p-2 bg-[#090A0D] border border-[#242936] text-[#E6E8EE]">
-                  <span className="text-[#6CC6FF]">Vista Genomics:</span> Strong
+                <div className="p-2 bg-surface-canvas border border-hairline text-ink">
+                  <span className="text-accent-hi">Vista Genomics:</span> Strong
                   link to Relay Station, Medical/Research Installation, or Scientific Hub.
                 </div>
-                <div className="p-2 bg-[#090A0D] border border-[#242936] text-[#E6E8EE]">
-                  <span className="text-[#6CC6FF]">Full Shipyard Stock:</span> Large
+                <div className="p-2 bg-surface-canvas border border-hairline text-ink">
+                  <span className="text-accent-hi">Full Shipyard Stock:</span> Large
                   pad port (Coriolis / Orbis / Ocellus / Large Planetary) + Tech Level 35+.
                 </div>
               </div>
@@ -333,33 +333,33 @@ export function FieldManualTab({ catalog, ledger }: FieldManualTabProps) {
       </div>
 
       {/* Card 5: BGS vs Trailblazers Mechanics & Feedback Loops */}
-      <section className="bg-[#101218] border border-[#242936] border-l-2 border-l-[#4FB39A] p-3.5 space-y-2.5">
+      <section className="bg-surface-panel border border-hairline border-l-2 border-l-status-complete p-3.5 space-y-2.5">
         <button
           type="button"
           onClick={() => cards.toggle("bgs")}
           className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
         >
-          <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-[#EDF2FA] min-w-0">
+          <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-ink min-w-0">
             {cards.isCollapsed("bgs") ? (
-              <ChevronRight className="w-3.5 h-3.5 text-[#8B93A7] shrink-0" />
+              <ChevronRight className="w-3.5 h-3.5 text-ink-secondary shrink-0" />
             ) : (
-              <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7] shrink-0" />
+              <ChevronDown className="w-3.5 h-3.5 text-ink-secondary shrink-0" />
             )}
-            <Scale className="w-3.5 h-3.5 text-[#4FB39A] shrink-0" />
+            <Scale className="w-3.5 h-3.5 text-status-complete shrink-0" />
             <span className="truncate">
               5. BGS vs. Trailblazers Colonisation (Differences &amp; Feedback Loops)
             </span>
           </div>
-          <span className="text-[10px] font-mono-tabular text-[#4FB39A] whitespace-nowrap shrink-0">
+          <span className="text-micro font-mono-tabular text-status-complete whitespace-nowrap shrink-0">
             docs/BGS_AND_TRAILBLAZERS.md
           </span>
         </button>
 
         {!cards.isCollapsed("bgs") && (
-          <div className="border-t border-[#242936] pt-3 space-y-3">
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs text-[#C5CCD9] leading-relaxed">
-              <div className="p-3 bg-[#090A0D] border border-[#242936] space-y-1.5">
-                <div className="font-mono-tabular text-[11px] text-[#6CC6FF] uppercase">
+          <div className="border-t border-hairline pt-3 space-y-3">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs text-ink leading-relaxed">
+              <div className="p-3 bg-surface-canvas border border-hairline space-y-1.5">
+                <div className="font-mono-tabular text-caption text-accent-hi uppercase">
                   Trailblazers = Permanent System Architecture
                 </div>
                 <p>
@@ -369,8 +369,8 @@ export function FieldManualTab({ catalog, ledger }: FieldManualTabProps) {
                   BGS ticks cannot rewrite your economy links or remove facilities.
                 </p>
               </div>
-              <div className="p-3 bg-[#090A0D] border border-[#242936] space-y-1.5">
-                <div className="font-mono-tabular text-[11px] text-[#4FB39A] uppercase">
+              <div className="p-3 bg-surface-canvas border border-hairline space-y-1.5">
+                <div className="font-mono-tabular text-caption text-status-complete uppercase">
                   BGS = Dynamic Daily Simulation
                 </div>
                 <p>
@@ -382,26 +382,26 @@ export function FieldManualTab({ catalog, ledger }: FieldManualTabProps) {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 font-mono-tabular text-[10px]">
-              <div className="p-2.5 bg-[#090A0D] border border-[#242936] space-y-1">
-                <div className="text-[#EDF2FA] font-semibold">POPULATION = BGS INERTIA</div>
-                <div className="text-[#8B93A7] font-sans text-[11px] leading-relaxed">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 font-mono-tabular text-micro">
+              <div className="p-2.5 bg-surface-canvas border border-hairline space-y-1">
+                <div className="text-ink font-semibold">POPULATION = BGS INERTIA</div>
+                <div className="text-ink-secondary font-sans text-caption leading-relaxed">
                   Fresh colonies sit in a micro-population bucket where Influence swings fast.
                   Growing Population adds BGS resistance so random pass-through traffic cannot
                   easily flip HIP 88323.
                 </div>
               </div>
-              <div className="p-2.5 bg-[#090A0D] border border-[#242936] space-y-1">
-                <div className="text-[#D99B38] font-semibold">SECURITY &amp; DEVELOPMENT</div>
-                <div className="text-[#8B93A7] font-sans text-[11px] leading-relaxed">
+              <div className="p-2.5 bg-surface-canvas border border-hairline space-y-1">
+                <div className="text-status-active font-semibold">SECURITY &amp; DEVELOPMENT</div>
+                <div className="text-ink-secondary font-sans text-caption leading-relaxed">
                   Push Development Level (10-20+) to lift throttled new-colony stock, and
                   balance industrial builds with Security assets so Security stays positive
                   against Lockdown / Anarchy pressure.
                 </div>
               </div>
-              <div className="p-2.5 bg-[#090A0D] border border-[#242936] space-y-1">
-                <div className="text-[#6CC6FF] font-semibold">MULTI-BUCKET BGS PUSHES</div>
-                <div className="text-[#8B93A7] font-sans text-[11px] leading-relaxed">
+              <div className="p-2.5 bg-surface-canvas border border-hairline space-y-1">
+                <div className="text-accent-hi font-semibold">MULTI-BUCKET BGS PUSHES</div>
+                <div className="text-ink-secondary font-sans text-caption leading-relaxed">
                   Combine Trade Profit, INF+ Missions, HIP 88323 RES Bounties, and Exploration/
                   Exobiology sales (e.g., BC 1 b/c/d) across buckets to beat per-bucket
                   diminishing returns.
@@ -413,36 +413,36 @@ export function FieldManualTab({ catalog, ledger }: FieldManualTabProps) {
       </section>
 
       {/* Community Schema Attribution */}
-      <section className="bg-[#101218] border border-[#242936] border-l-2 border-l-[#5A6275] p-3.5 space-y-2">
+      <section className="bg-surface-panel border border-hairline border-l-2 border-l-ink-tertiary p-3.5 space-y-2">
         <button
           type="button"
           onClick={() => cards.toggle("sources")}
           className="w-full flex items-center justify-between text-left cursor-pointer"
         >
-          <span className="inline-flex items-center gap-1.5 text-xs font-mono-tabular uppercase tracking-[0.14em] text-[#EDF2FA]">
+          <span className="inline-flex items-center gap-1.5 text-xs font-mono-tabular uppercase tracking-[0.14em] text-ink">
             {cards.isCollapsed("sources") ? (
-              <ChevronRight className="w-3.5 h-3.5 text-[#8B93A7]" />
+              <ChevronRight className="w-3.5 h-3.5 text-ink-secondary" />
             ) : (
-              <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7]" />
+              <ChevronDown className="w-3.5 h-3.5 text-ink-secondary" />
             )}
             <span>
               Community Research & Schema Sources (Catalog v{catalog?.schemaVersion ?? 2})
             </span>
           </span>
-          <span className="text-[10px] font-mono-tabular text-[#8B93A7]">
+          <span className="text-micro font-mono-tabular text-ink-secondary">
             LOCAL COPY: docs/TRAILBLAZERS_MANUAL.md
           </span>
         </button>
 
         {!cards.isCollapsed("sources") && (
-          <div className="border-t border-[#242936] pt-3 grid grid-cols-1 md:grid-cols-3 gap-3 font-mono-tabular text-[11px]">
+          <div className="border-t border-hairline pt-3 grid grid-cols-1 md:grid-cols-3 gap-3 font-mono-tabular text-caption">
             {(catalog?.sources ?? []).map((src) => (
               <div
                 key={src.name}
-                className="p-3 bg-[#090A0D] border border-[#242936] space-y-1"
+                className="p-3 bg-surface-canvas border border-hairline space-y-1"
               >
-                <div className="text-[#6CC6FF] font-semibold">{src.name}</div>
-                <div className="text-[#8B93A7] text-[10px] leading-relaxed">
+                <div className="text-accent-hi font-semibold">{src.name}</div>
+                <div className="text-ink-secondary text-micro leading-relaxed">
                   {src.scope}
                 </div>
               </div>

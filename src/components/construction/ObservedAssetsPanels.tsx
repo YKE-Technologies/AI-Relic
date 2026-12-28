@@ -12,9 +12,11 @@ import type {
   TrailblazersFacility,
 } from "../../lib/trailblazers/planner";
 import type { DataLayer, SystemBody } from "../../lib/types";
+import { PlannedNameSubtag } from "./PlannedNameSubtag";
 
-function shortBodyLabel(name: string): string {
-  return name.replace(/^HIP 88323\s*/i, "").trim() || name;
+function shortBodyLabel(name: string, systemName = "HIP 88323"): string {
+  const escaped = systemName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return name.replace(new RegExp(`^${escaped}\\s*`, "i"), "").trim() || name;
 }
 
 interface ObservedAssetsBarProps {
@@ -35,6 +37,9 @@ interface ObservedAssetsBarProps {
   unlinkedCollapsed: boolean;
   onToggleUnlinkedCollapse: () => void;
   onSyncPublic: () => void;
+  /** False when the active system is not HIP 88323 (public sync is HIP 88323-only). */
+  publicSyncAvailable?: boolean;
+  systemName?: string;
 }
 
 export function ObservedAssetsBar({
@@ -55,43 +60,47 @@ export function ObservedAssetsBar({
   unlinkedCollapsed,
   onToggleUnlinkedCollapse,
   onSyncPublic,
+  publicSyncAvailable = true,
+  systemName = "HIP 88323",
 }: ObservedAssetsBarProps) {
   return (
-    <section className="bg-[#101218] border border-[#242936] px-3.5 py-2.5 font-mono-tabular space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2.5 text-[11px]">
+    <section className="bg-surface-panel border border-hairline px-3.5 py-2.5 font-mono-tabular space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 text-caption">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <Radar className="w-3.5 h-3.5 text-[#6CC6FF] shrink-0" />
-          <span className="uppercase tracking-[0.14em] text-[#EDF2FA] text-[10px]">
+          <Radar className="w-3.5 h-3.5 text-accent-hi shrink-0" />
+          <span className="uppercase tracking-[0.14em] text-ink text-micro">
             Observed Colony Assets
           </span>
-          <span className="px-1.5 py-0.5 text-[10px] border border-[#4FB39A]/40 bg-[#4FB39A]/10 text-[#4FB39A]">
+          <span className="px-1.5 py-0.5 text-micro border border-status-complete/40 bg-status-complete/10 text-status-complete">
             {builtCount} built
           </span>
-          <span className="px-1.5 py-0.5 text-[10px] border border-[#D93848]/45 bg-[#D93848]/12 text-[#FF8A95]">
+          <span className="px-1.5 py-0.5 text-micro border border-status-critical/45 bg-status-critical/12 text-status-critical">
             {activeCount} live depot{activeCount === 1 ? "" : "s"}
           </span>
-          <span className="text-[10px] text-[#8B93A7]">
+          <span className="text-micro text-ink-secondary">
             across {bodiesWithBuilds} bod{bodiesWithBuilds === 1 ? "y" : "ies"}
             {unlinked.length > 0 ? ` · ${unlinked.length} unlinked` : ""}
           </span>
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0">
-          <span className="text-[10px] text-[#5A6275] hidden sm:inline">
+          <span className="text-micro text-ink-tertiary hidden sm:inline">
             {publicAssetsSyncedAt
               ? `Public cache: ${new Date(publicAssetsSyncedAt).toLocaleString()}`
               : "Public cache: not synced"}
           </span>
           <button
             type="button"
-            disabled={syncingPublic || localOnlyMode}
+            disabled={syncingPublic || localOnlyMode || !publicSyncAvailable}
             title={
               localOnlyMode
                 ? "Local-Only Mode is enabled: read-only Spansh/Ardent lookups are paused."
-                : "One-way read-only refresh from Spansh + Ardent (Local Journal always takes precedence)"
+                : !publicSyncAvailable
+                  ? "Sync Spansh / Ardent currently syncs HIP 88323 observed assets only. Switch to HIP 88323 to use it."
+                  : "One-way read-only refresh from Spansh + Ardent (Local Journal always takes precedence)"
             }
             onClick={onSyncPublic}
-            className="px-2.5 py-1 text-[10px] border border-[#3B9EFF]/50 bg-[#3B9EFF]/12 text-[#6CC6FF] hover:bg-[#3B9EFF]/20 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+            className="px-2.5 py-1 text-micro border border-accent/50 bg-accent/12 text-accent-hi hover:bg-accent/20 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
           >
             <RefreshCw
               className={`w-3 h-3 ${syncingPublic ? "animate-spin" : ""}`}
@@ -102,17 +111,17 @@ export function ObservedAssetsBar({
       </div>
 
       {syncNote && (
-        <div className="text-[10px] text-[#4FB39A] border-t border-[#242936]/70 pt-1.5">
+        <div className="text-micro text-status-complete border-t border-hairline/70 pt-1.5">
           {syncNote}
         </div>
       )}
 
       {unlinked.length > 0 && (
-        <div className="border-t border-[#242936]/70 pt-2 space-y-1.5">
+        <div className="border-t border-hairline/70 pt-2 space-y-1.5">
           <button
             type="button"
             onClick={onToggleUnlinkedCollapse}
-            className="w-full flex items-center justify-between text-left text-[10px] uppercase tracking-[0.14em] text-[#F5C97B] cursor-pointer"
+            className="w-full flex items-center justify-between text-left text-micro uppercase tracking-[0.14em] text-status-active cursor-pointer"
           >
             <span className="inline-flex items-center gap-1.5">
               {unlinkedCollapsed ? (
@@ -124,7 +133,7 @@ export function ObservedAssetsBar({
                 Unlinked System Assets ({unlinked.length}) - Drop in-game to auto-bind or assign a planet
               </span>
             </span>
-            <span className="text-[9px] text-[#8B93A7]">
+            <span className="text-micro text-ink-secondary">
               {unlinkedCollapsed ? "SHOW" : "HIDE"}
             </span>
           </button>
@@ -134,17 +143,26 @@ export function ObservedAssetsBar({
               {unlinked.map((asset) => (
                 <div
                   key={asset.key}
-                  className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 bg-[#090A0D] border border-[#242936] text-[11px]"
+                  className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 bg-surface-canvas border border-hairline text-caption"
                 >
                   <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                    <span className="text-[#EDF2FA] font-medium">
+                    <span className="text-ink font-medium">
                       {asset.cleanName}
                     </span>
-                    <span className="text-[10px] text-[#8B93A7]">
+                    <PlannedNameSubtag
+                      target={{
+                        key: asset.key,
+                        marketId: asset.marketId ?? null,
+                        bodyId: asset.bodyId,
+                        realName: asset.cleanName,
+                        kind: asset.kind,
+                      }}
+                    />
+                    <span className="text-micro text-ink-secondary">
                       {asset.stationType}
                       {asset.primaryEconomy ? ` · ${asset.primaryEconomy}` : ""}
                     </span>
-                    <span className="px-1 py-0.25 text-[9px] uppercase border border-[#242936] text-[#8B93A7]">
+                    <span className="px-1 py-0.25 text-micro uppercase border border-hairline text-ink-secondary">
                       {asset.source === "journal_fss" ? "FSS" : asset.source}
                     </span>
                   </div>
@@ -154,11 +172,11 @@ export function ObservedAssetsBar({
                       onChange={(e) =>
                         onChangeBindSelection(asset.key, Number(e.target.value))
                       }
-                      className="bg-[#101218] border border-[#242936] px-2 py-1 text-[10px] text-[#E6E8EE]"
+                      className="bg-surface-panel border border-hairline px-2 py-1 text-micro text-ink"
                     >
                       {physicalBodies.map((b) => (
                         <option key={b.bodyId} value={b.bodyId}>
-                          {shortBodyLabel(b.name)}
+                          {shortBodyLabel(b.name, systemName)}
                         </option>
                       ))}
                     </select>
@@ -166,7 +184,7 @@ export function ObservedAssetsBar({
                       type="button"
                       disabled={saving}
                       onClick={() => onBindUnlinked(asset)}
-                      className="px-2 py-1 text-[10px] border border-[#3B9EFF]/50 bg-[#3B9EFF]/12 text-[#6CC6FF] hover:bg-[#3B9EFF]/20 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      className="px-2 py-1 text-micro border border-accent/50 bg-accent/12 text-accent-hi hover:bg-accent/20 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                     >
                       <Link2 className="w-3 h-3" />
                       <span>Bind</span>
@@ -193,6 +211,7 @@ interface BodyObservedAssetsPanelProps {
   collapsed: boolean;
   onToggleCollapse: () => void;
   onImportAsset: (asset: ObservedBodyAsset) => void;
+  systemName?: string;
 }
 
 export function BodyObservedAssetsPanel({
@@ -206,6 +225,7 @@ export function BodyObservedAssetsPanel({
   collapsed,
   onToggleCollapse,
   onImportAsset,
+  systemName = "HIP 88323",
 }: BodyObservedAssetsPanelProps) {
   const surfObsCount = assets.filter((a) => a.slotKind === "surface").length;
   const unexplainedHuman = Math.max(0, humanSignalCount - surfObsCount);
@@ -214,23 +234,23 @@ export function BodyObservedAssetsPanel({
   }
 
   return (
-    <section className="bg-[#101218] border border-[#242936] p-3.5 space-y-2.5 font-mono-tabular">
+    <section className="bg-surface-panel border border-hairline p-3.5 space-y-2.5 font-mono-tabular">
       <button
         type="button"
         onClick={onToggleCollapse}
-        className="w-full flex flex-wrap items-center justify-between gap-2 border-b border-[#242936] pb-2 text-left cursor-pointer"
+        className="w-full flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2 text-left cursor-pointer"
       >
-        <span className="inline-flex items-center gap-1.5 text-xs uppercase tracking-[0.14em] text-[#EDF2FA]">
+        <span className="inline-flex items-center gap-1.5 text-xs uppercase tracking-[0.14em] text-ink">
           {collapsed ? (
-            <ChevronRight className="w-3.5 h-3.5 text-[#8B93A7]" />
+            <ChevronRight className="w-3.5 h-3.5 text-ink-secondary" />
           ) : (
-            <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7]" />
+            <ChevronDown className="w-3.5 h-3.5 text-ink-secondary" />
           )}
           <span>
-            Observed Live Assets on {shortBodyLabel(body.name)} ({assets.length})
+            Observed Live Assets on {shortBodyLabel(body.name, systemName)} ({assets.length})
           </span>
         </span>
-        <span className="text-[10px] text-[#8B93A7]">
+        <span className="text-micro text-ink-secondary">
           JOURNAL &gt; SPANSH &gt; ARDENT
         </span>
       </button>
@@ -251,54 +271,64 @@ export function BodyObservedAssetsPanel({
             return (
               <div
                 key={asset.key}
-                className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-[#090A0D] border border-[#242936] border-l-2 text-xs ${
+                className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-surface-canvas border border-hairline border-l-2 text-xs ${
                   asset.state === "active"
-                    ? "border-l-[#D93848]"
-                    : "border-l-[#4FB39A]"
+                    ? "border-l-status-critical"
+                    : "border-l-status-complete"
                 }`}
               >
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span
-                      className={`px-1.5 py-0.25 text-[9px] uppercase border ${
+                      className={`px-1.5 py-0.25 text-micro uppercase border ${
                         asset.state === "active"
-                          ? "border-[#D93848]/55 bg-[#D93848]/12 text-[#FF8A95]"
-                          : "border-[#4FB39A]/55 bg-[#4FB39A]/10 text-[#4FB39A]"
+                          ? "border-status-critical/55 bg-status-critical/12 text-status-critical"
+                          : "border-status-complete/55 bg-status-complete/10 text-status-complete"
                       }`}
                     >
                       {asset.state === "active"
                         ? `LIVE ${Math.round((asset.progress ?? 0) * 100)}%`
                         : "BUILT"}
                     </span>
-                    <span className="text-[#EDF2FA] font-medium">
+                    <span className="text-ink font-medium">
                       {asset.cleanName}
                     </span>
-                    <span className="text-[10px] uppercase text-[#8B93A7]">
+                    <span className="text-micro uppercase text-ink-secondary">
                       {asset.slotKind} · {asset.stationType}
                     </span>
                     {asset.primaryEconomy && (
-                      <span className="px-1 text-[9px] border border-[#242936] text-[#E6E8EE]">
+                      <span className="px-1 text-micro border border-hairline text-ink">
                         {asset.primaryEconomy}
                       </span>
                     )}
                     {asset.landingPadsSummary && (
-                      <span className="text-[10px] text-[#6CC6FF]">
+                      <span className="text-micro text-accent-hi">
                         Pads {asset.landingPadsSummary}
                       </span>
                     )}
                     <span
-                      className={`px-1 text-[9px] border ${
+                      className={`px-1 text-micro border ${
                         asset.source === "local_journal" ||
                         asset.source === "journal_fss"
-                          ? "border-[#3B9EFF]/40 text-[#6CC6FF]"
-                          : "border-[#242936] text-[#8B93A7]"
+                          ? "border-accent/40 text-accent-hi"
+                          : "border-hairline text-ink-secondary"
                       }`}
                     >
                       {sourceLabel}
                     </span>
                   </div>
+                  <PlannedNameSubtag
+                    editable
+                    target={{
+                      key: asset.key,
+                      marketId: asset.marketId ?? null,
+                      bodyId: asset.bodyId,
+                      realName: asset.cleanName,
+                      kind: asset.kind,
+                    }}
+                  />
                   {asset.maybeStaleDepot && (
-                    <div className="text-[10px] text-[#D99B38]">
+                    <div className="text-micro text-status-active">
                       Public cache still shows Construction Services
                       {asset.updatedAt ? ` (${asset.updatedAt.slice(0, 10)})` : ""}
                       ; dock locally to confirm current state.
@@ -308,7 +338,7 @@ export function BodyObservedAssetsPanel({
 
                 <div className="shrink-0 flex items-center gap-1.5">
                   {alreadyPlanned ? (
-                    <span className="px-2 py-1 text-[10px] border border-[#4FB39A]/40 bg-[#4FB39A]/10 text-[#4FB39A] inline-flex items-center gap-1">
+                    <span className="px-2 py-1 text-micro border border-status-complete/40 bg-status-complete/10 text-status-complete inline-flex items-center gap-1">
                       <CheckCircle2 className="w-3 h-3" />
                       <span>IN PLAN</span>
                     </span>
@@ -322,7 +352,7 @@ export function BodyObservedAssetsPanel({
                           : "Import into plan"
                       }
                       onClick={() => onImportAsset(asset)}
-                      className="px-2 py-1 text-[10px] border border-[#3B9EFF]/50 bg-[#3B9EFF]/12 text-[#6CC6FF] hover:bg-[#3B9EFF]/20 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      className="px-2 py-1 text-micro border border-accent/50 bg-accent/12 text-accent-hi hover:bg-accent/20 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                     >
                       <Plus className="w-3 h-3" />
                       <span>
@@ -336,7 +366,7 @@ export function BodyObservedAssetsPanel({
           })}
 
           {unexplainedHuman > 0 && (
-            <div className="px-2.5 py-1.5 bg-[#D99B38]/10 border border-[#D99B38]/35 text-[10px] text-[#F5C97B]">
+            <div className="px-2.5 py-1.5 bg-status-active/10 border border-status-active/35 text-micro text-status-active">
               DSS detected {humanSignalCount} Human surface signal
               {humanSignalCount === 1 ? "" : "s"} on this body ({unexplainedHuman} not
               matched to a recorded settlement yet; may include unvisited builds or

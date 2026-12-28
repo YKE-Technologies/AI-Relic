@@ -93,6 +93,7 @@ pub fn wait_for_oauth_callback(
         }
     };
 
+    let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let mut req_buf = [0u8; 4096];
     let n = stream

@@ -23,9 +23,13 @@ import {
   type GalnetArticle,
 } from "../../lib/ipc";
 import { formatCommodityDisplayName } from "../../lib/commodities/catalog";
+import { summarizeConstructionCounts } from "../../lib/construction/constructionSummary";
+import { logSilentError } from "../../lib/diagnostics/errorReporter";
 import { aggregateActiveDepots } from "../../lib/trailblazers/planner";
 import type { YtecTerritorySystem } from "../../lib/types";
 import { useAppStore } from "../../store/appStore";
+import { AiGate } from "../ai/AiGate";
+import { CareerDashboardPanel } from "../social/CareerDashboardPanel";
 
 export function DashboardPage() {
   const snapshot = useAppStore((s) => s.snapshot);
@@ -34,14 +38,28 @@ export function DashboardPage() {
   const setActiveView = useAppStore((s) => s.setActiveView);
   const [recentGalnet, setRecentGalnet] = useState<GalnetArticle[]>([]);
   const [territory, setTerritory] = useState<YtecTerritorySystem[]>([]);
+  const [galnetLoadErr, setGalnetLoadErr] = useState<string | null>(null);
+  const [territoryLoadErr, setTerritoryLoadErr] = useState<string | null>(null);
 
   useEffect(() => {
     void listGalnetArticles(4)
-      .then(setRecentGalnet)
-      .catch(() => {});
+      .then((rows) => {
+        setRecentGalnet(rows);
+        setGalnetLoadErr(null);
+      })
+      .catch((err) => {
+        logSilentError("dashboard:listGalnetArticles", err);
+        setGalnetLoadErr("Couldn't load GalNet dispatches.");
+      });
     void listYtecTerritory()
-      .then(setTerritory)
-      .catch(() => {});
+      .then((rows) => {
+        setTerritory(rows);
+        setTerritoryLoadErr(null);
+      })
+      .catch((err) => {
+        logSilentError("dashboard:listYtecTerritory", err);
+        setTerritoryLoadErr("Couldn't load squadron territory data.");
+      });
   }, []);
 
   const territoryPulse = useMemo(() => {
@@ -64,9 +82,13 @@ export function DashboardPage() {
     return m;
   }, [snapshot?.pilot.cargo]);
 
-  const activeDepots = useMemo(
-    () => (snapshot?.depots ?? []).filter((d) => !d.complete && !d.failed),
-    [snapshot?.depots]
+  const constructionCounts = useMemo(
+    () =>
+      summarizeConstructionCounts(
+        snapshot?.depots ?? [],
+        snapshot?.plans ?? []
+      ),
+    [snapshot?.depots, snapshot?.plans]
   );
 
   const bottlenecks = useMemo(
@@ -84,12 +106,15 @@ export function DashboardPage() {
     [bottlenecks]
   );
 
+  const activeSystemName = snapshot?.systemName ?? "HIP 88323";
+  const activeSystemUpper = activeSystemName.toUpperCase();
+
   const hipCarriers = useMemo(
     () =>
       (snapshot?.carriers ?? []).filter(
-        (c) => c.currentSystem?.toUpperCase() === "HIP 88323"
+        (c) => c.currentSystem?.toUpperCase() === activeSystemUpper
       ),
-    [snapshot?.carriers]
+    [snapshot?.carriers, activeSystemUpper]
   );
 
   const ytecFaction = useMemo(() => {
@@ -111,21 +136,21 @@ export function DashboardPage() {
   const shipCap = profile?.shipCargoCapacity ?? 720;
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto bg-[#07080B] hud-grid-bg relic-page-pad">
+    <div className="flex-1 min-h-0 overflow-y-auto bg-surface-canvas hud-grid-bg relic-page-pad">
       <div className="max-w-[1680px] mx-auto w-full space-y-5">
         {/* Command Overview Hero */}
-        <section className="bg-[#101218]/95 border border-[#2B3345] p-5 flex flex-wrap items-center justify-between gap-4">
+        <section className="bg-surface-panel/95 border border-hairline p-5 flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-1 min-w-0">
-            <div className="flex items-center gap-2 text-[10px] font-mono-tabular uppercase tracking-[0.16em] text-[#6CC6FF]">
+            <div className="flex items-center gap-2 text-caption font-mono-tabular uppercase tracking-[0.16em] text-accent-hi">
               <LayoutDashboard className="w-3.5 h-3.5" />
-              <span>YKE TECHNOLOGIES // HIP 88323 COMMAND DASHBOARD</span>
+              <span>YKE TECHNOLOGIES // {activeSystemName} COMMAND DASHBOARD</span>
             </div>
-            <h1 className="text-xl font-display font-semibold text-[#EEF1F7] tracking-wide">
+            <h1 className="text-xl font-display font-semibold text-ink tracking-wide">
               {profile?.cmdrName
                 ? `Welcome back, CMDR ${profile.cmdrName}`
-                : "HIP 88323 Colony Operations"}
+                : `${activeSystemName} Colony Operations`}
             </h1>
-            <p className="text-xs font-mono-tabular text-[#8B93A7]">
+            <p className="text-xs font-mono-tabular text-ink-secondary">
               {pilot?.shipType ? `Active Vessel: ${pilot.shipType}` : "Telemetry Standby"}
               {pilot?.currentSystem ? ` · System: ${pilot.currentSystem}` : ""}
               {pilot ? ` · Hold: ${pilot.cargoCount} t` : ""}
@@ -133,37 +158,45 @@ export function DashboardPage() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-[11px]">
+          <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-caption">
             <button
               type="button"
               onClick={() => setActiveView("map3d")}
-              className="px-3.5 py-2 border border-[#3B9EFF]/65 bg-[#3B9EFF]/18 text-[#EDF2FA] hover:bg-[#3B9EFF]/28 uppercase tracking-wider inline-flex items-center gap-2 cursor-pointer"
+              className="px-3.5 py-2 border border-accent/65 bg-accent/18 text-ink hover:bg-accent/28 uppercase tracking-wider inline-flex items-center gap-2 cursor-pointer"
             >
-              <Orbit className="w-4 h-4 text-[#6CC6FF]" />
+              <Orbit className="w-4 h-4 text-accent-hi" />
               <span>Launch 3D Map</span>
             </button>
             <button
               type="button"
-              onClick={() => setActiveView("construction")}
-              className="px-3 py-2 border border-[#242936] bg-[#090A0D] text-[#E6E8EE] hover:border-[#3B9EFF] uppercase inline-flex items-center gap-1.5 cursor-pointer"
+              onClick={() => setActiveView("galaxy")}
+              className="px-3 py-2 border border-hairline bg-surface-canvas text-ink hover:border-accent uppercase inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <Hammer className="w-3.5 h-3.5 text-[#8B93A7]" />
+              <Globe2 className="w-3.5 h-3.5 text-accent-hi" />
+              <span>Galactic Map</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveView("construction")}
+              className="px-3 py-2 border border-hairline bg-surface-canvas text-ink hover:border-accent uppercase inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Hammer className="w-3.5 h-3.5 text-ink-secondary" />
               <span>Construction</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveView("mining")}
-              className="px-3 py-2 border border-[#242936] bg-[#090A0D] text-[#E6E8EE] hover:border-[#3B9EFF] uppercase inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-2 border border-hairline bg-surface-canvas text-ink hover:border-accent uppercase inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <Pickaxe className="w-3.5 h-3.5 text-[#8B93A7]" />
+              <Pickaxe className="w-3.5 h-3.5 text-ink-secondary" />
               <span>Mining</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveView("comms")}
-              className="px-3 py-2 border border-[#242936] bg-[#090A0D] text-[#E6E8EE] hover:border-[#4FB39A] uppercase inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-2 border border-hairline bg-surface-canvas text-ink hover:border-status-complete uppercase inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <MessageSquareLock className="w-3.5 h-3.5 text-[#4FB39A]" />
+              <MessageSquareLock className="w-3.5 h-3.5 text-status-complete" />
               <span>Comms</span>
             </button>
           </div>
@@ -174,35 +207,36 @@ export function DashboardPage() {
           <button
             type="button"
             onClick={() => setActiveView("construction")}
-            className="text-left bg-[#101218]/92 border border-[#242936] hover:border-[#3B9EFF]/70 p-4 space-y-1 transition-colors cursor-pointer"
+            className="text-left relic-panel relic-hud-frame hover:border-accent/70 p-4 space-y-1 transition-colors cursor-pointer"
           >
-            <div className="flex items-center justify-between text-[10px] uppercase text-[#8B93A7]">
+            <div className="flex items-center justify-between text-caption uppercase text-ink-secondary">
               <span>Active Construction</span>
-              <Hammer className="w-3.5 h-3.5 text-[#6CC6FF]" />
+              <Hammer className="w-3.5 h-3.5 text-accent-hi" />
             </div>
-            <div className="text-2xl font-semibold text-[#EDF2FA]">
-              {activeDepots.length} Depot{activeDepots.length === 1 ? "" : "s"}
+            <div className="text-2xl font-semibold text-ink">
+              {constructionCounts.activeDepots} Active Depot
+              {constructionCounts.activeDepots === 1 ? "" : "s"}
             </div>
-            <div className="text-[11px] text-[#8B93A7]">
+            <div className="text-caption text-ink-secondary">
               {totalNetDeficit > 0
-                ? `${totalNetDeficit.toLocaleString()} t net (${Math.ceil(totalNetDeficit / shipCap)} runs @ ${shipCap}t)`
-                : `${snapshot?.plans.length ?? 0} planned slot${(snapshot?.plans.length ?? 0) === 1 ? "" : "s"} queued`}
+                ? `${totalNetDeficit.toLocaleString()} t net (${Math.ceil(totalNetDeficit / shipCap)} runs @ ${shipCap}t) · ${constructionCounts.plannedSlots} planned slot${constructionCounts.plannedSlots === 1 ? "" : "s"}`
+                : constructionCounts.summaryLine}
             </div>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveView("carriers")}
-            className="text-left bg-[#101218]/92 border border-[#242936] hover:border-[#3B9EFF]/70 p-4 space-y-1 transition-colors cursor-pointer"
+            className="text-left relic-panel relic-hud-frame hover:border-accent/70 p-4 space-y-1 transition-colors cursor-pointer"
           >
-            <div className="flex items-center justify-between text-[10px] uppercase text-[#8B93A7]">
+            <div className="flex items-center justify-between text-caption uppercase text-ink-secondary">
               <span>Staged Fleet Carriers</span>
-              <Ship className="w-3.5 h-3.5 text-[#6CC6FF]" />
+              <Ship className="w-3.5 h-3.5 text-accent-hi" />
             </div>
-            <div className="text-2xl font-semibold text-[#6CC6FF]">
+            <div className="text-2xl font-semibold text-accent-hi">
               {hipCarriers.length} In System
             </div>
-            <div className="text-[11px] text-[#8B93A7]">
+            <div className="text-caption text-ink-secondary">
               {(snapshot?.carriers.length ?? 0)} tracked across squadron
             </div>
           </button>
@@ -210,18 +244,18 @@ export function DashboardPage() {
           <button
             type="button"
             onClick={() => setActiveView("factions")}
-            className="text-left bg-[#101218]/92 border border-[#242936] hover:border-[#3B9EFF]/70 p-4 space-y-1 transition-colors cursor-pointer"
+            className="text-left relic-panel relic-hud-frame hover:border-accent/70 p-4 space-y-1 transition-colors cursor-pointer"
           >
-            <div className="flex items-center justify-between text-[10px] uppercase text-[#8B93A7]">
-              <span>HIP 88323 Control</span>
-              <Flag className="w-3.5 h-3.5 text-[#4FB39A]" />
+            <div className="flex items-center justify-between text-caption uppercase text-ink-secondary">
+              <span>{activeSystemName} Control</span>
+              <Flag className="w-3.5 h-3.5 text-status-complete" />
             </div>
-            <div className="text-2xl font-semibold text-[#4FB39A]">
+            <div className="text-2xl font-semibold text-status-complete">
               {ytecFaction
                 ? `${(ytecFaction.influence * 100).toFixed(1)}%`
                 : "Nominal"}
             </div>
-            <div className="text-[11px] text-[#8B93A7] truncate">
+            <div className="text-caption text-ink-secondary truncate">
               {ytecFaction
                 ? `${ytecFaction.name}${ytecFaction.activeStates.length > 0 ? ` · ${ytecFaction.activeStates[0]}` : ""}`
                 : `${snapshot?.physicalBodyCount ?? 38} surveyed bodies`}
@@ -231,16 +265,16 @@ export function DashboardPage() {
           <button
             type="button"
             onClick={() => setActiveView("archive")}
-            className="text-left bg-[#101218]/92 border border-[#242936] hover:border-[#3B9EFF]/70 p-4 space-y-1 transition-colors cursor-pointer"
+            className="text-left relic-panel relic-hud-frame hover:border-accent/70 p-4 space-y-1 transition-colors cursor-pointer"
           >
-            <div className="flex items-center justify-between text-[10px] uppercase text-[#8B93A7]">
+            <div className="flex items-center justify-between text-caption uppercase text-ink-secondary">
               <span>Galactic Lore Archive</span>
-              <Layers className="w-3.5 h-3.5 text-[#F0B44C]" />
+              <Layers className="w-3.5 h-3.5 text-status-active" />
             </div>
-            <div className="text-2xl font-semibold text-[#EDF2FA]">
+            <div className="text-2xl font-semibold text-ink">
               2026–3312
             </div>
-            <div className="text-[11px] text-[#8B93A7]">
+            <div className="text-caption text-ink-secondary">
               Timeline · GalNet · Beacons · Codex
             </div>
           </button>
@@ -250,16 +284,16 @@ export function DashboardPage() {
         <section className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
           {/* Left Column: Colony Logistics & Staged Carriers */}
           <div className="xl:col-span-7 space-y-4">
-            <div className="bg-[#101218]/92 border border-[#242936] p-4 space-y-3 font-mono-tabular">
+            <div className="relic-panel relic-hud-frame p-4 space-y-3 font-mono-tabular">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs uppercase tracking-[0.14em] text-[#EDF2FA] inline-flex items-center gap-2">
-                  <Activity className="w-3.5 h-3.5 text-[#6CC6FF]" />
+                <span className="text-xs uppercase tracking-[0.14em] text-ink inline-flex items-center gap-2">
+                  <Activity className="w-3.5 h-3.5 text-accent-hi" />
                   <span>Top Construction Bottlenecks</span>
                 </span>
                 <button
                   type="button"
                   onClick={() => setActiveView("construction")}
-                  className="text-[10px] uppercase text-[#6CC6FF] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  className="text-caption uppercase text-accent-hi hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >
                   <span>Open Planner</span>
                   <ArrowRight className="w-3 h-3" />
@@ -267,20 +301,20 @@ export function DashboardPage() {
               </div>
 
               {bottlenecks.length === 0 ? (
-                <div className="p-3 bg-[#090A0D] border border-[#242936] text-xs text-[#8B93A7]">
-                  No active HIP 88323 construction shortages right now. Open Construction to plan new orbital or surface builds.
+                <div className="p-3 bg-surface-canvas border border-hairline text-xs text-ink-secondary">
+                  No active {activeSystemName} construction shortages right now. Open Construction to plan new orbital or surface builds.
                 </div>
               ) : (
-                <div className="divide-y divide-[#1A202D] border border-[#242936] bg-[#090A0D]">
+                <div className="divide-y divide-hairline border border-hairline bg-surface-canvas">
                   {bottlenecks.slice(0, 6).map((b) => (
                     <div
                       key={b.symbol}
                       className="px-3.5 py-2 flex items-center justify-between gap-3 text-xs"
                     >
-                      <span className="text-[#EDF2FA] truncate">{b.name}</span>
-                      <span className="text-[#F0B44C] shrink-0">
+                      <span className="text-ink truncate">{b.name}</span>
+                      <span className="text-status-active shrink-0">
                         {b.netDeficit.toLocaleString()} t net ·{" "}
-                        <span className="text-[#8B93A7]">
+                        <span className="text-ink-secondary">
                           {Math.ceil(b.netDeficit / shipCap)} runs
                         </span>
                       </span>
@@ -290,16 +324,16 @@ export function DashboardPage() {
               )}
             </div>
 
-            <div className="bg-[#101218]/92 border border-[#242936] p-4 space-y-3 font-mono-tabular">
+            <div className="relic-panel relic-hud-frame p-4 space-y-3 font-mono-tabular">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs uppercase tracking-[0.14em] text-[#EDF2FA] inline-flex items-center gap-2">
-                  <Ship className="w-3.5 h-3.5 text-[#6CC6FF]" />
-                  <span>Fleet Carriers In HIP 88323 ({hipCarriers.length})</span>
+                <span className="text-xs uppercase tracking-[0.14em] text-ink inline-flex items-center gap-2">
+                  <Ship className="w-3.5 h-3.5 text-accent-hi" />
+                  <span>Fleet Carriers In {activeSystemName} ({hipCarriers.length})</span>
                 </span>
                 <button
                   type="button"
                   onClick={() => setActiveView("carriers")}
-                  className="text-[10px] uppercase text-[#6CC6FF] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  className="text-caption uppercase text-accent-hi hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >
                   <span>Carrier Staging</span>
                   <ArrowRight className="w-3 h-3" />
@@ -307,8 +341,8 @@ export function DashboardPage() {
               </div>
 
               {hipCarriers.length === 0 ? (
-                <div className="p-3 bg-[#090A0D] border border-[#242936] text-xs text-[#8B93A7]">
-                  No Fleet Carriers currently recorded inside HIP 88323.
+                <div className="p-3 bg-surface-canvas border border-hairline text-xs text-ink-secondary">
+                  No Fleet Carriers currently recorded inside {activeSystemName}.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -316,24 +350,24 @@ export function DashboardPage() {
                     const orbit =
                       c.parkedBodyId != null
                         ? (bodyById.get(c.parkedBodyId) ?? `Body #${c.parkedBodyId}`)
-                        : "HIP 88323 Orbit";
+                        : `${activeSystemName} Orbit`;
                     return (
                       <div
                         key={c.marketId}
-                        className="p-3 bg-[#090A0D] border border-[#242936] space-y-1 text-xs"
+                        className="p-3 bg-surface-canvas border border-hairline space-y-1 text-xs"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[#6CC6FF] font-semibold">
+                          <span className="text-accent-hi font-semibold">
                             {c.callsign}
                           </span>
-                          <span className="text-[10px] text-[#5A6275] truncate">
+                          <span className="text-caption text-ink-muted truncate">
                             {orbit}
                           </span>
                         </div>
-                        <div className="text-[#EDF2FA] truncate">
+                        <div className="text-ink truncate">
                           {c.name || "Unnamed Fleet Carrier"}
                         </div>
-                        <div className="text-[10px] text-[#8B93A7]">
+                        <div className="text-caption text-ink-secondary">
                           {c.cargoUsed != null && c.totalCapacity != null
                             ? `${c.cargoUsed.toLocaleString()} / ${c.totalCapacity.toLocaleString()} t`
                             : "Manifest standby"}
@@ -346,10 +380,10 @@ export function DashboardPage() {
               )}
             </div>
             {/* Squadron Territory Pulse (387+ Systems) */}
-            <div className="bg-[#101218]/92 border border-[#242936] p-4 space-y-3 font-mono-tabular">
+            <div className="relic-panel relic-hud-frame p-4 space-y-3 font-mono-tabular">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs uppercase tracking-[0.14em] text-[#EDF2FA] inline-flex items-center gap-2">
-                  <Globe2 className="w-3.5 h-3.5 text-[#4FB39A]" />
+                <span className="text-xs uppercase tracking-[0.14em] text-ink inline-flex items-center gap-2">
+                  <Globe2 className="w-3.5 h-3.5 text-status-complete" />
                   <span>
                     Squadron Territory Pulse ({territoryPulse.controlled} Ctrl /{" "}
                     {territoryPulse.total} Total)
@@ -358,33 +392,37 @@ export function DashboardPage() {
                 <button
                   type="button"
                   onClick={() => setActiveView("territory")}
-                  className="text-[10px] uppercase text-[#6CC6FF] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  className="text-caption uppercase text-accent-hi hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >
                   <span>Open Watchlist</span>
                   <ArrowRight className="w-3 h-3" />
                 </button>
               </div>
 
-              {territoryPulse.total === 0 ? (
-                <div className="p-3 bg-[#090A0D] border border-[#242936] text-xs text-[#8B93A7]">
+              {territoryLoadErr && territoryPulse.total === 0 ? (
+                <div className="p-3 bg-surface-canvas border border-status-warning/40 text-xs text-status-warning">
+                  {territoryLoadErr}
+                </div>
+              ) : territoryPulse.total === 0 ? (
+                <div className="p-3 bg-surface-canvas border border-hairline text-xs text-ink-secondary">
                   Open System &amp; BGS &gt; Territory and click Sync Territory to populate live squadron-wide BGS alerts.
                 </div>
               ) : territoryPulse.alerts.length === 0 ? (
-                <div className="p-3 bg-[#090A0D] border border-[#242936] text-xs text-[#4FB39A]">
+                <div className="p-3 bg-surface-canvas border border-hairline text-xs text-status-complete">
                   All {territoryPulse.total} YKE Technologies star systems nominal — zero active conflicts or low-influence alerts.
                 </div>
               ) : (
-                <div className="divide-y divide-[#1A202D] border border-[#242936] bg-[#090A0D]">
+                <div className="divide-y divide-hairline border border-hairline bg-surface-canvas">
                   {territoryPulse.alerts.slice(0, 5).map((s) => (
                     <div
                       key={s.systemAddress}
                       className="px-3.5 py-2 flex items-center justify-between gap-3 text-xs"
                     >
-                      <span className="text-[#EDF2FA] truncate inline-flex items-center gap-1.5">
-                        <AlertTriangle className="w-3 h-3 text-[#F04E5E] shrink-0" />
+                      <span className="text-ink truncate inline-flex items-center gap-1.5">
+                        <AlertTriangle className="w-3 h-3 text-status-warning shrink-0" />
                         <span>{s.name}</span>
                       </span>
-                      <span className="text-[#F04E5E] shrink-0">
+                      <span className="text-status-warning shrink-0">
                         {(s.ytecInfluence * 100).toFixed(1)}% ·{" "}
                         {s.conflictState || "Low INF"}
                       </span>
@@ -395,15 +433,15 @@ export function DashboardPage() {
             </div>
 
             {(profile?.pinnedCommodities?.length ?? 0) > 0 && (
-              <div className="bg-[#101218]/92 border border-[#242936] p-4 space-y-2.5 font-mono-tabular">
+              <div className="relic-panel relic-hud-frame p-4 space-y-2.5 font-mono-tabular">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs uppercase tracking-[0.14em] text-[#EDF2FA]">
+                  <span className="text-xs uppercase tracking-[0.14em] text-ink">
                     Pinned Commodity Wishlist ({profile!.pinnedCommodities.length})
                   </span>
                   <button
                     type="button"
                     onClick={() => setActiveView("commodities")}
-                    className="text-[10px] uppercase text-[#6CC6FF] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    className="text-caption uppercase text-accent-hi hover:underline inline-flex items-center gap-1 cursor-pointer"
                   >
                     <span>Commodities</span>
                     <ArrowRight className="w-3 h-3" />
@@ -415,7 +453,7 @@ export function DashboardPage() {
                       key={sym}
                       type="button"
                       onClick={() => setActiveView("commodities")}
-                      className="px-2 py-1 text-[10px] border border-[#3B9EFF]/40 bg-[#3B9EFF]/10 text-[#6CC6FF] hover:border-[#6CC6FF] cursor-pointer"
+                      className="px-2 py-1 text-caption border border-accent/40 bg-accent/10 text-accent-hi hover:border-accent cursor-pointer"
                     >
                       {formatCommodityDisplayName(sym)}
                     </button>
@@ -423,28 +461,35 @@ export function DashboardPage() {
                 </div>
               </div>
             )}
+
+            {/* Plan 46: compact commander career summary */}
+            <CareerDashboardPanel variant="compact" />
           </div>
 
           {/* Right Column: Latest GalNet + Squadron & Subsystem Quick Links */}
           <div className="xl:col-span-5 space-y-4">
-            <div className="bg-[#101218]/92 border border-[#242936] p-4 space-y-3 font-mono-tabular">
+            <div className="relic-panel relic-hud-frame p-4 space-y-3 font-mono-tabular">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs uppercase tracking-[0.14em] text-[#EDF2FA] inline-flex items-center gap-2">
-                  <Newspaper className="w-3.5 h-3.5 text-[#F0B44C]" />
+                <span className="text-xs uppercase tracking-[0.14em] text-ink inline-flex items-center gap-2">
+                  <Newspaper className="w-3.5 h-3.5 text-status-active" />
                   <span>Latest GalNet Dispatches</span>
                 </span>
                 <button
                   type="button"
                   onClick={() => setActiveView("archive")}
-                  className="text-[10px] uppercase text-[#6CC6FF] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  className="text-caption uppercase text-accent-hi hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >
                   <span>Lore Archive</span>
                   <ArrowRight className="w-3 h-3" />
                 </button>
               </div>
 
-              {recentGalnet.length === 0 ? (
-                <div className="p-3 bg-[#090A0D] border border-[#242936] text-xs text-[#8B93A7]">
+              {galnetLoadErr && recentGalnet.length === 0 ? (
+                <div className="p-3 bg-surface-canvas border border-status-warning/40 text-xs text-status-warning">
+                  {galnetLoadErr}
+                </div>
+              ) : recentGalnet.length === 0 ? (
+                <div className="p-3 bg-surface-canvas border border-hairline text-xs text-ink-secondary">
                   Open Lore Archive &gt; GalNet to sync dispatches.
                 </div>
               ) : (
@@ -454,12 +499,12 @@ export function DashboardPage() {
                       key={a.uid}
                       type="button"
                       onClick={() => setActiveView("archive")}
-                      className="w-full text-left p-2.5 bg-[#090A0D] border border-[#242936] hover:border-[#3B9EFF] cursor-pointer"
+                      className="w-full text-left p-2.5 bg-surface-canvas border border-hairline hover:border-accent cursor-pointer"
                     >
-                      <div className="text-[10px] text-[#6CC6FF]">
+                      <div className="text-caption text-accent-hi">
                         {a.galnetDate}
                       </div>
-                      <div className="text-xs text-[#EDF2FA] mt-0.5 line-clamp-1">
+                      <div className="text-xs text-ink mt-0.5 line-clamp-1">
                         {a.title}
                       </div>
                     </button>
@@ -468,25 +513,25 @@ export function DashboardPage() {
               )}
             </div>
 
-            <div className="bg-[#101218]/92 border border-[#242936] p-4 space-y-2.5 font-mono-tabular">
-              <div className="text-xs uppercase tracking-[0.14em] text-[#EDF2FA]">
+            <div className="relic-panel relic-hud-frame p-4 space-y-2.5 font-mono-tabular">
+              <div className="text-xs uppercase tracking-[0.14em] text-ink">
                 Subsystems &amp; Squadron
               </div>
-              <div className="grid grid-cols-2 gap-2 text-[11px]">
+              <div className="grid grid-cols-2 gap-2 text-caption">
                 <button
                   type="button"
                   onClick={() => setActiveView("orrery2d")}
-                  className="p-2.5 bg-[#090A0D] border border-[#242936] hover:border-[#3B9EFF] text-left flex items-center gap-2 cursor-pointer"
+                  className="p-2.5 bg-surface-canvas border border-hairline hover:border-accent text-left flex items-center gap-2 cursor-pointer"
                 >
-                  <Compass className="w-3.5 h-3.5 text-[#6CC6FF] shrink-0" />
+                  <Compass className="w-3.5 h-3.5 text-accent-hi shrink-0" />
                   <span className="truncate">2D Orrery</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveView("roster")}
-                  className="p-2.5 bg-[#090A0D] border border-[#242936] hover:border-[#3B9EFF] text-left flex items-center gap-2 cursor-pointer"
+                  className="p-2.5 bg-surface-canvas border border-hairline hover:border-accent text-left flex items-center gap-2 cursor-pointer"
                 >
-                  <Users className="w-3.5 h-3.5 text-[#4FB39A] shrink-0" />
+                  <Users className="w-3.5 h-3.5 text-status-complete shrink-0" />
                   <span className="truncate">
                     Roster ({snapshot?.roster.length ?? 0})
                   </span>
@@ -494,23 +539,23 @@ export function DashboardPage() {
                 <button
                   type="button"
                   onClick={() => setActiveView("economy")}
-                  className="p-2.5 bg-[#090A0D] border border-[#242936] hover:border-[#3B9EFF] text-left flex items-center gap-2 cursor-pointer"
+                  className="p-2.5 bg-surface-canvas border border-hairline hover:border-accent text-left flex items-center gap-2 cursor-pointer"
                 >
-                  <Activity className="w-3.5 h-3.5 text-[#F0B44C] shrink-0" />
+                  <Activity className="w-3.5 h-3.5 text-status-active shrink-0" />
                   <span className="truncate">System Overview</span>
                 </button>
-                {aiCoreStatus?.enabled && (
+                <AiGate>
                   <button
                     type="button"
                     onClick={() => setActiveView("relic")}
-                    className="p-2.5 bg-[#090A0D] border border-[#242936] hover:border-[#F04E5E] text-left flex items-center gap-2 cursor-pointer"
+                    className="p-2.5 bg-surface-canvas border border-hairline hover:border-status-warning text-left flex items-center gap-2 cursor-pointer"
                   >
-                    <Cpu className="w-3.5 h-3.5 text-[#F04E5E] shrink-0" />
+                    <Cpu className="w-3.5 h-3.5 text-status-warning shrink-0" />
                     <span className="truncate">
-                      Nadir ({aiCoreStatus.running ? "Online" : "Standby"})
+                      Nadir ({aiCoreStatus?.running ? "Online" : "Standby"})
                     </span>
                   </button>
-                )}
+                </AiGate>
               </div>
             </div>
           </div>

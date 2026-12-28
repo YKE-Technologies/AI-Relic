@@ -1,6 +1,6 @@
 # GBNF grammar for Nadir (NDR-11) strict reversible UI tool-call generation.
 # Used optionally by llama-server when enforcing deterministic JSON tool invocations
-# strictly inside the 5 whitelisted tools in src-tauri/src/ai_core/mod.rs.
+# strictly inside the 10 whitelisted tools in src-tauri/src/ai_core/mod.rs.
 
 root ::= prose ( "\n\n```json\n" tool-call "\n```" )?
 
@@ -12,6 +12,11 @@ tool-call ::=
   | "{\"tool\":\"query_depot_bottleneck\",\"args\":{" depot-args "}}"
   | "{\"tool\":\"simulate_slot_plan\",\"args\":{\"bodyName\":" string ",\"facilityType\":" string "}}"
   | "{\"tool\":\"query_carrier_staging\",\"args\":{" carrier-args "}}"
+  | "{\"tool\":\"get_flight_status\",\"args\":{}}"
+  | "{\"tool\":\"query_depot_manifest\",\"args\":{" depot-args "}}"
+  | "{\"tool\":\"match_hold_to_depots\",\"args\":{}}"
+  | "{\"tool\":\"lookup_body_or_station\",\"args\":{\"name\":" string "}}"
+  | "{\"tool\":\"search_lore\",\"args\":{\"query\":" string "}}"
 
 depot-args ::=
     "\"system\":" string

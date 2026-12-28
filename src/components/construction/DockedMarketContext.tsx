@@ -109,8 +109,8 @@ export function useHiddenByBuyableFilter(symbol: string, name?: string): boolean
 
 export function buyHereRowClass(buyable: MarketCommodity | undefined): string {
   return buyable
-    ? "bg-[#4FB39A]/10 border-l-2 border-l-[#4FB39A] hover:bg-[#4FB39A]/15"
-    : "hover:bg-[#161922]/45";
+    ? "bg-status-complete/10 border-l-2 border-l-status-complete hover:bg-status-complete/15"
+    : "hover:bg-surface-elevated/45";
 }
 
 /** Inline badge: `BUY HERE · 12,450t @ 4,200 cr` (tagged CACHED when from a previous visit). */
@@ -124,10 +124,10 @@ export function BuyHereBadge({ symbol, name }: { symbol: string; name?: string }
       title={`Available to buy at ${market.stationName ?? "docked station"}${
         cached ? " (cached from your last Commodity Market visit)" : " (live Market.json)"
       }`}
-      className={`ml-1.5 inline-flex items-center gap-1 px-1 text-[9px] font-mono-tabular whitespace-nowrap border align-middle ${
+      className={`ml-1.5 inline-flex items-center gap-1 px-1 text-micro font-mono-tabular whitespace-nowrap border align-middle ${
         cached
-          ? "border-[#D99B38]/45 bg-[#D99B38]/10 text-[#F5C97B]"
-          : "border-[#4FB39A]/50 bg-[#4FB39A]/15 text-[#4FB39A]"
+          ? "border-status-active/45 bg-status-active/10 text-status-active"
+          : "border-status-complete/50 bg-status-complete/15 text-status-complete"
       }`}
     >
       <ShoppingCart className="w-2.5 h-2.5" />

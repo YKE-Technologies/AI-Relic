@@ -52,16 +52,16 @@ export function LayoutXrayOverlay() {
           }}
           className={`absolute border ${
             b.oversized
-              ? "border-[#F5C97B] border-dashed"
-              : "border-[#F5C97B]/45"
+              ? "border-status-active border-dashed"
+              : "border-status-active/45"
           }`}
         >
           {/* High-contrast yellow ID & measurement pill */}
           <div
-            className={`absolute -top-0.5 -left-0.5 px-1.5 py-0.5 text-[9.5px] font-mono-tabular font-semibold leading-none whitespace-nowrap shadow ${
+            className={`absolute -top-0.5 -left-0.5 px-1.5 py-0.5 text-micro font-mono-tabular font-semibold leading-none whitespace-nowrap shadow ${
               b.oversized
-                ? "bg-[#F5C97B] text-[#090A0D]"
-                : "bg-[#090A0D]/92 text-[#F5C97B] border border-[#F5C97B]/60"
+                ? "bg-status-active text-action-ink"
+                : "bg-surface-canvas/92 text-status-active border border-status-active/60"
             }`}
           >
             {b.id} · {b.width}×{b.height} · {b.fillWPct}%W
@@ -79,9 +79,9 @@ export function LayoutXrayOverlay() {
                 backgroundImage:
                   "repeating-linear-gradient(-45deg, rgba(245,201,123,0.16), rgba(245,201,123,0.16) 6px, transparent 6px, transparent 14px)",
               }}
-              className="absolute border-l border-dashed border-[#F5C97B]/70 flex items-center justify-center"
+              className="absolute border-l border-dashed border-status-active/70 flex items-center justify-center"
             >
-              <span className="px-1.5 py-0.5 bg-[#090A0D]/85 border border-[#F5C97B]/60 text-[9px] font-mono-tabular text-[#F5C97B]">
+              <span className="px-1.5 py-0.5 bg-surface-canvas/85 border border-status-active/60 text-micro font-mono-tabular text-status-active">
                 DEAD R {b.deadRightPx}px
               </span>
             </div>
@@ -98,9 +98,9 @@ export function LayoutXrayOverlay() {
                 backgroundImage:
                   "repeating-linear-gradient(-45deg, rgba(245,201,123,0.16), rgba(245,201,123,0.16) 6px, transparent 6px, transparent 14px)",
               }}
-              className="absolute border-t border-dashed border-[#F5C97B]/70 flex items-center justify-center"
+              className="absolute border-t border-dashed border-status-active/70 flex items-center justify-center"
             >
-              <span className="px-1.5 py-0.5 bg-[#090A0D]/85 border border-[#F5C97B]/60 text-[9px] font-mono-tabular text-[#F5C97B]">
+              <span className="px-1.5 py-0.5 bg-surface-canvas/85 border border-status-active/60 text-micro font-mono-tabular text-status-active">
                 DEAD B {b.deadBottomPx}px
               </span>
             </div>

@@ -450,11 +450,11 @@ export function TerrainUnwrapModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-      <div className="w-full max-w-4xl max-h-[90vh] bg-[#101218] border border-[#32394B] flex flex-col overflow-hidden font-mono-tabular">
+      <div className="w-full max-w-4xl max-h-[90vh] bg-surface-panel border border-line-strong flex flex-col overflow-hidden font-mono-tabular">
         {/* Header */}
-        <div className="px-4 py-3 border-b border-[#242936] flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs uppercase tracking-[0.14em] text-[#EDF2FA]">
-            <Layers className="w-4 h-4 text-[#6CC6FF]" />
+        <div className="px-4 py-3 border-b border-hairline flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs uppercase tracking-[0.14em] text-ink">
+            <Layers className="w-4 h-4 text-accent-hi" />
             <span>Terrain Capture &amp; Projection // {bodyName}</span>
           </div>
           <div className="flex items-center gap-2">
@@ -463,7 +463,7 @@ export function TerrainUnwrapModal({
                 <button
                   type="button"
                   onClick={handleDownloadCurrent}
-                  className="px-2 py-1 text-[10px] border border-[#242936] bg-[#090A0D] text-[#6CC6FF] hover:border-[#3B9EFF] inline-flex items-center gap-1 cursor-pointer"
+                  className="px-2 py-1 text-micro border border-hairline bg-surface-canvas text-accent-hi hover:border-accent inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Download className="w-3 h-3" />
                   <span>Export Map</span>
@@ -471,7 +471,7 @@ export function TerrainUnwrapModal({
                 <button
                   type="button"
                   onClick={() => void onClearTexture().then(onClose)}
-                  className="px-2 py-1 text-[10px] border border-[#D93848]/45 bg-[#D93848]/10 text-[#F04E5E] hover:bg-[#D93848]/20 inline-flex items-center gap-1 cursor-pointer"
+                  className="px-2 py-1 text-micro border border-status-critical/45 bg-status-critical/10 text-status-warning hover:bg-status-critical/20 inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Trash2 className="w-3 h-3" />
                   <span>Clear Map</span>
@@ -481,7 +481,7 @@ export function TerrainUnwrapModal({
             <button
               type="button"
               onClick={onClose}
-              className="p-1 text-[#8B93A7] hover:text-[#EDF2FA] cursor-pointer"
+              className="p-1 text-ink-secondary hover:text-ink cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -489,14 +489,14 @@ export function TerrainUnwrapModal({
         </div>
 
         {/* Mode Tabs */}
-        <div className="px-4 pt-2 border-b border-[#242936] flex flex-wrap items-center gap-2 text-[11px]">
+        <div className="px-4 pt-2 border-b border-hairline flex flex-wrap items-center gap-2 text-caption">
           <button
             type="button"
             onClick={() => setMode("perspective")}
             className={`px-3 py-1.5 border-b-2 cursor-pointer ${
               mode === "perspective"
-                ? "border-[#38D9F5] text-[#EDF2FA]"
-                : "border-transparent text-[#8B93A7] hover:text-[#E6E8EE]"
+                ? "border-accent-hi text-ink"
+                : "border-transparent text-ink-secondary hover:text-ink"
             }`}
           >
             Perspective Nadir (F10 Live Space)
@@ -506,8 +506,8 @@ export function TerrainUnwrapModal({
             onClick={() => setMode("ortho")}
             className={`px-3 py-1.5 border-b-2 cursor-pointer ${
               mode === "ortho"
-                ? "border-[#3B9EFF] text-[#EDF2FA]"
-                : "border-transparent text-[#8B93A7] hover:text-[#E6E8EE]"
+                ? "border-accent text-ink"
+                : "border-transparent text-ink-secondary hover:text-ink"
             }`}
           >
             Orthographic Disc Unwrap
@@ -517,8 +517,8 @@ export function TerrainUnwrapModal({
             onClick={() => setMode("direct")}
             className={`px-3 py-1.5 border-b-2 cursor-pointer ${
               mode === "direct"
-                ? "border-[#3B9EFF] text-[#EDF2FA]"
-                : "border-transparent text-[#8B93A7] hover:text-[#E6E8EE]"
+                ? "border-accent text-ink"
+                : "border-transparent text-ink-secondary hover:text-ink"
             }`}
           >
             Import Equirectangular
@@ -526,7 +526,7 @@ export function TerrainUnwrapModal({
         </div>
 
         {error && (
-          <div className="mx-4 mt-3 p-2.5 border border-[#D93848]/60 bg-[#D93848]/12 text-[11px] text-[#FFD4D8]">
+          <div className="mx-4 mt-3 p-2.5 border border-status-critical/60 bg-status-critical/12 text-caption text-status-critical">
             {error}
           </div>
         )}
@@ -534,12 +534,12 @@ export function TerrainUnwrapModal({
         {/* Body */}
         <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
           {mode === "direct" && (
-            <div className="border border-dashed border-[#32394B] bg-[#090A0D] p-8 text-center space-y-3">
-              <ImageIcon className="w-8 h-8 text-[#6CC6FF] mx-auto" />
-              <div className="text-xs text-[#EDF2FA]">
+            <div className="border border-dashed border-line-strong bg-surface-canvas p-8 text-center space-y-3">
+              <ImageIcon className="w-8 h-8 text-accent-hi mx-auto" />
+              <div className="text-xs text-ink">
                 Load a 2:1 Equirectangular Terrain Texture (PNG, WebP, or JPG)
               </div>
-              <label className="inline-flex items-center gap-2 px-4 py-2 bg-[#3B9EFF]/20 border border-[#3B9EFF]/60 text-xs text-[#EDF2FA] hover:bg-[#3B9EFF]/30 cursor-pointer">
+              <label className="inline-flex items-center gap-2 px-4 py-2 bg-accent/20 border border-accent/60 text-xs text-ink hover:bg-accent/30 cursor-pointer">
                 <Upload className="w-3.5 h-3.5" />
                 <span>Choose Equirectangular Image</span>
                 <input
@@ -556,9 +556,9 @@ export function TerrainUnwrapModal({
             <div className="space-y-3">
               {/* Auto-tagged F10 Captures for this body */}
               {isTauriRuntime() && (
-                <div className="bg-[#090A0D] border border-[#38D9F5]/35 p-2.5 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
-                    <span className="inline-flex items-center gap-1.5 text-[#38D9F5] uppercase tracking-wider">
+                <div className="bg-surface-canvas border border-accent-hi/35 p-2.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-micro">
+                    <span className="inline-flex items-center gap-1.5 text-accent-hi uppercase tracking-wider">
                       <Camera className="w-3.5 h-3.5" />
                       <span>
                         Auto-Tagged F10 Captures on {bodyName.replace("HIP 88323 ", "")} (
@@ -570,14 +570,14 @@ export function TerrainUnwrapModal({
                         type="button"
                         onClick={() => void refreshRecent()}
                         disabled={loadingRecent}
-                        className="px-2 py-0.5 border border-[#242936] text-[#8B93A7] hover:text-[#EDF2FA] inline-flex items-center gap-1 cursor-pointer"
+                        className="px-2 py-0.5 border border-hairline text-ink-secondary hover:text-ink inline-flex items-center gap-1 cursor-pointer"
                       >
                         <RefreshCw
                           className={`w-3 h-3 ${loadingRecent ? "animate-spin" : ""}`}
                         />
                         <span>Refresh</span>
                       </button>
-                      <label className="px-2 py-0.5 bg-[#3B9EFF]/18 border border-[#3B9EFF]/60 text-[#EDF2FA] hover:bg-[#3B9EFF]/28 inline-flex items-center gap-1 cursor-pointer">
+                      <label className="px-2 py-0.5 bg-accent/18 border border-accent/60 text-ink hover:bg-accent/28 inline-flex items-center gap-1 cursor-pointer">
                         <Upload className="w-3 h-3" />
                         <span>Browse Files</span>
                         <input
@@ -592,7 +592,7 @@ export function TerrainUnwrapModal({
                   </div>
 
                   {autoCaptures.length === 0 ? (
-                    <div className="text-[10px] text-[#8B93A7]">
+                    <div className="text-micro text-ink-secondary">
                       No auto-tagged F10 captures for this body yet. Enter Orbital Cruise,
                       aim nadir, hide HUD (Ctrl+Alt+G), and press F10 — AI-Relic records
                       exact Lat/Lon/Alt/Heading automatically.
@@ -602,13 +602,13 @@ export function TerrainUnwrapModal({
                       {autoCaptures.map((rec) => (
                         <div
                           key={rec.filePath}
-                          className="inline-flex items-center border border-[#242936] bg-[#101218] text-[10px]"
+                          className="inline-flex items-center border border-hairline bg-surface-panel text-micro"
                         >
                           <button
                             type="button"
                             disabled={importingPath === rec.filePath}
                             onClick={() => void handleLoadAutoCapture(rec)}
-                            className="px-2 py-1 text-[#E6E8EE] hover:text-[#38D9F5] cursor-pointer disabled:opacity-50"
+                            className="px-2 py-1 text-ink hover:text-accent-hi cursor-pointer disabled:opacity-50"
                             title={`Load ${rec.fileName} (${rec.latitudeDeg?.toFixed(2)}°, ${rec.longitudeDeg?.toFixed(2)}°, ${rec.altitudeM ? `${(rec.altitudeM / 1000).toFixed(0)} km` : "?"})`}
                           >
                             {importingPath === rec.filePath
@@ -622,7 +622,7 @@ export function TerrainUnwrapModal({
                               await deletePlanetCapture(rec.filePath);
                               await onRefreshCaptures();
                             }}
-                            className="px-1.5 py-1 border-l border-[#242936] text-[#5A6275] hover:text-[#EDF2FA] cursor-pointer"
+                            className="px-1.5 py-1 border-l border-hairline text-ink-tertiary hover:text-ink cursor-pointer"
                           >
                             ×
                           </button>
@@ -639,7 +639,7 @@ export function TerrainUnwrapModal({
                                 );
                               }
                             }}
-                            className="px-1.5 py-1 border-l border-[#242936] text-[#5A6275] hover:text-[#F04E5E] cursor-pointer"
+                            className="px-1.5 py-1 border-l border-hairline text-ink-tertiary hover:text-status-warning cursor-pointer"
                           >
                             <Trash2 className="w-3 h-3" />
                           </button>
@@ -649,21 +649,21 @@ export function TerrainUnwrapModal({
                   )}
 
                   {recentScreenshots.length > 0 && (
-                    <div className="pt-1.5 border-t border-[#242936]/70 space-y-1">
-                      <div className="text-[9px] uppercase text-[#8B93A7]">
+                    <div className="pt-1.5 border-t border-hairline/70 space-y-1">
+                      <div className="text-micro uppercase text-ink-secondary">
                         Or load any recent ED screenshot manually:
                       </div>
                       <div className="flex flex-wrap gap-1 max-h-16 overflow-y-auto">
                         {recentScreenshots.slice(0, 8).map((entry) => (
                           <div
                             key={entry.path}
-                            className="inline-flex items-center border border-[#242936] bg-[#101218] text-[9.5px]"
+                            className="inline-flex items-center border border-hairline bg-surface-panel text-micro"
                           >
                             <button
                               type="button"
                               disabled={importingPath === entry.path}
                               onClick={() => void handleLoadRecentIntoActiveMode(entry)}
-                              className="px-1.5 py-0.5 text-[#8B93A7] hover:text-[#EDF2FA] cursor-pointer"
+                              className="px-1.5 py-0.5 text-ink-secondary hover:text-ink cursor-pointer"
                             >
                               {entry.fileName}
                             </button>
@@ -680,7 +680,7 @@ export function TerrainUnwrapModal({
                                   );
                                 }
                               }}
-                              className="px-1 py-0.5 border-l border-[#242936] text-[#5A6275] hover:text-[#F04E5E] cursor-pointer"
+                              className="px-1 py-0.5 border-l border-hairline text-ink-tertiary hover:text-status-warning cursor-pointer"
                             >
                               <Trash2 className="w-2.5 h-2.5" />
                             </button>
@@ -694,7 +694,7 @@ export function TerrainUnwrapModal({
 
               {!isTauriRuntime() && (
                 <div className="flex justify-end">
-                  <label className="px-3 py-1.5 bg-[#3B9EFF]/18 border border-[#3B9EFF]/60 text-[11px] text-[#EDF2FA] hover:bg-[#3B9EFF]/28 inline-flex items-center gap-1.5 cursor-pointer">
+                  <label className="px-3 py-1.5 bg-accent/18 border border-accent/60 text-caption text-ink hover:bg-accent/28 inline-flex items-center gap-1.5 cursor-pointer">
                     <Upload className="w-3.5 h-3.5" />
                     <span>Add Nadir Screenshots</span>
                     <input
@@ -709,9 +709,9 @@ export function TerrainUnwrapModal({
               )}
 
               {/* Global Projection Settings */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-[#090A0D] border border-[#242936] p-2.5 text-[10px]">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-surface-canvas border border-hairline p-2.5 text-micro">
                 <label className="space-y-1">
-                  <span className="text-[#8B93A7]">Vertical FOV (°)</span>
+                  <span className="text-ink-secondary">Vertical FOV (°)</span>
                   <input
                     type="number"
                     min={30}
@@ -719,11 +719,11 @@ export function TerrainUnwrapModal({
                     step={0.25}
                     value={verticalFovDeg}
                     onChange={(e) => setVerticalFovDeg(Number(e.target.value))}
-                    className="w-full bg-[#101218] border border-[#242936] px-2 py-1 text-[#EDF2FA]"
+                    className="w-full bg-surface-panel border border-hairline px-2 py-1 text-ink"
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="text-[#8B93A7]">Edge Crop (%)</span>
+                  <span className="text-ink-secondary">Edge Crop (%)</span>
                   <input
                     type="number"
                     min={0}
@@ -731,11 +731,11 @@ export function TerrainUnwrapModal({
                     step={1}
                     value={cropMarginPct}
                     onChange={(e) => setCropMarginPct(Number(e.target.value))}
-                    className="w-full bg-[#101218] border border-[#242936] px-2 py-1 text-[#EDF2FA]"
+                    className="w-full bg-surface-panel border border-hairline px-2 py-1 text-ink"
                     title="Trim canopy struts from image edges when shooting from cockpit"
                   />
                 </label>
-                <label className="flex items-center gap-1.5 text-[#E6E8EE] cursor-pointer pt-4">
+                <label className="flex items-center gap-1.5 text-ink cursor-pointer pt-4">
                   <input
                     type="checkbox"
                     checked={mergeExisting}
@@ -744,7 +744,7 @@ export function TerrainUnwrapModal({
                   />
                   <span>Merge onto map</span>
                 </label>
-                <label className="flex items-center gap-1.5 text-[#E6E8EE] cursor-pointer pt-4">
+                <label className="flex items-center gap-1.5 text-ink cursor-pointer pt-4">
                   <input
                     type="checkbox"
                     checked={maskNightside}
@@ -757,7 +757,7 @@ export function TerrainUnwrapModal({
               {/* Queued Perspective Shots Editor */}
               {pShots.length > 0 && activePShot && (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
-                  <div className="lg:col-span-7 bg-[#090A0D] border border-[#242936] p-2 flex items-center justify-center relative">
+                  <div className="lg:col-span-7 bg-surface-canvas border border-hairline p-2 flex items-center justify-center relative">
                     <img
                       src={activePShot.objectUrl}
                       alt={activePShot.name}
@@ -765,7 +765,7 @@ export function TerrainUnwrapModal({
                     />
                     {cropMarginPct > 0 && (
                       <div
-                        className="absolute border border-dashed border-[#F5B841]/80 pointer-events-none"
+                        className="absolute border border-dashed border-status-active/80 pointer-events-none"
                         style={{
                           inset: `${cropMarginPct}%`,
                         }}
@@ -773,14 +773,14 @@ export function TerrainUnwrapModal({
                     )}
                   </div>
 
-                  <div className="lg:col-span-5 space-y-2.5 text-[11px]">
-                    <div className="bg-[#090A0D] border border-[#242936] p-3 space-y-2">
-                      <div className="text-[10px] uppercase text-[#38D9F5] truncate">
+                  <div className="lg:col-span-5 space-y-2.5 text-caption">
+                    <div className="bg-surface-canvas border border-hairline p-3 space-y-2">
+                      <div className="text-micro uppercase text-accent-hi truncate">
                         Telemetry: {activePShot.name}
                       </div>
                       <div className="grid grid-cols-2 gap-2">
                         <label className="space-y-0.5">
-                          <span className="text-[9.5px] text-[#8B93A7]">Lat (°)</span>
+                          <span className="text-micro text-ink-secondary">Lat (°)</span>
                           <input
                             type="number"
                             step={0.01}
@@ -794,11 +794,11 @@ export function TerrainUnwrapModal({
                                 )
                               )
                             }
-                            className="w-full bg-[#101218] border border-[#242936] px-2 py-1 text-[#EDF2FA]"
+                            className="w-full bg-surface-panel border border-hairline px-2 py-1 text-ink"
                           />
                         </label>
                         <label className="space-y-0.5">
-                          <span className="text-[9.5px] text-[#8B93A7]">Lon (°)</span>
+                          <span className="text-micro text-ink-secondary">Lon (°)</span>
                           <input
                             type="number"
                             step={0.01}
@@ -812,11 +812,11 @@ export function TerrainUnwrapModal({
                                 )
                               )
                             }
-                            className="w-full bg-[#101218] border border-[#242936] px-2 py-1 text-[#EDF2FA]"
+                            className="w-full bg-surface-panel border border-hairline px-2 py-1 text-ink"
                           />
                         </label>
                         <label className="space-y-0.5">
-                          <span className="text-[9.5px] text-[#8B93A7]">
+                          <span className="text-micro text-ink-secondary">
                             Altitude (km)
                           </span>
                           <input
@@ -833,11 +833,11 @@ export function TerrainUnwrapModal({
                                 )
                               )
                             }
-                            className="w-full bg-[#101218] border border-[#242936] px-2 py-1 text-[#EDF2FA]"
+                            className="w-full bg-surface-panel border border-hairline px-2 py-1 text-ink"
                           />
                         </label>
                         <label className="space-y-0.5">
-                          <span className="text-[9.5px] text-[#8B93A7]">
+                          <span className="text-micro text-ink-secondary">
                             Heading (°)
                           </span>
                           <input
@@ -855,7 +855,7 @@ export function TerrainUnwrapModal({
                                 )
                               )
                             }
-                            className="w-full bg-[#101218] border border-[#242936] px-2 py-1 text-[#EDF2FA]"
+                            className="w-full bg-surface-panel border border-hairline px-2 py-1 text-ink"
                           />
                         </label>
                       </div>
@@ -882,7 +882,7 @@ export function TerrainUnwrapModal({
                               )
                             )
                           }
-                          className="w-full px-2 py-1 text-[10px] border border-[#38D9F5]/50 bg-[#38D9F5]/10 text-[#38D9F5] hover:bg-[#38D9F5]/20 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                          className="w-full px-2 py-1 text-micro border border-accent-hi/50 bg-accent-hi/10 text-accent-hi hover:bg-accent-hi/20 inline-flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <Navigation className="w-3 h-3" />
                           <span>Stamp Live Ship Telemetry</span>
@@ -895,10 +895,10 @@ export function TerrainUnwrapModal({
                         <div
                           key={s.id}
                           onClick={() => setActivePShotId(s.id)}
-                          className={`px-2.5 py-1.5 border flex items-center justify-between gap-2 text-[10px] cursor-pointer ${
+                          className={`px-2.5 py-1.5 border flex items-center justify-between gap-2 text-micro cursor-pointer ${
                             s.id === activePShot.id
-                              ? "border-[#38D9F5] bg-[#38D9F5]/12 text-[#EDF2FA]"
-                              : "border-[#242936] bg-[#090A0D] text-[#8B93A7]"
+                              ? "border-accent-hi bg-accent-hi/12 text-ink"
+                              : "border-hairline bg-surface-canvas text-ink-secondary"
                           }`}
                         >
                           <span className="truncate">
@@ -914,7 +914,7 @@ export function TerrainUnwrapModal({
                               }
                               setPShots((prev) => prev.filter((x) => x.id !== s.id));
                             }}
-                            className="text-[#5A6275] hover:text-[#F04E5E] cursor-pointer"
+                            className="text-ink-tertiary hover:text-status-warning cursor-pointer"
                           >
                             <Trash2 className="w-3 h-3" />
                           </button>
@@ -929,11 +929,11 @@ export function TerrainUnwrapModal({
 
           {mode === "ortho" && (
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#8B93A7]">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-micro text-ink-secondary">
                 <span>
                   Fallback orthographic disc unwrapper for distant whole-sphere shots.
                 </span>
-                <label className="px-3 py-1.5 bg-[#3B9EFF]/18 border border-[#3B9EFF]/60 text-[#EDF2FA] hover:bg-[#3B9EFF]/28 inline-flex items-center gap-1.5 cursor-pointer">
+                <label className="px-3 py-1.5 bg-accent/18 border border-accent/60 text-ink hover:bg-accent/28 inline-flex items-center gap-1.5 cursor-pointer">
                   <Upload className="w-3.5 h-3.5" />
                   <span>Add Disc Screenshots</span>
                   <input
@@ -948,7 +948,7 @@ export function TerrainUnwrapModal({
 
               {oShots.length > 0 && activeOShot && (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
-                  <div className="lg:col-span-7 bg-[#090A0D] border border-[#242936] p-2 flex items-center justify-center">
+                  <div className="lg:col-span-7 bg-surface-canvas border border-hairline p-2 flex items-center justify-center">
                     <div className="relative w-full">
                       <img
                         src={activeOShot.objectUrl}
@@ -979,9 +979,9 @@ export function TerrainUnwrapModal({
                       </svg>
                     </div>
                   </div>
-                  <div className="lg:col-span-5 space-y-2 text-[11px] bg-[#090A0D] border border-[#242936] p-3">
+                  <div className="lg:col-span-5 space-y-2 text-caption bg-surface-canvas border border-hairline p-3">
                     <label className="block">
-                      <span className="text-[10px] text-[#8B93A7]">Center X</span>
+                      <span className="text-micro text-ink-secondary">Center X</span>
                       <input
                         type="range"
                         min={0.1}
@@ -1001,7 +1001,7 @@ export function TerrainUnwrapModal({
                       />
                     </label>
                     <label className="block">
-                      <span className="text-[10px] text-[#8B93A7]">Center Y</span>
+                      <span className="text-micro text-ink-secondary">Center Y</span>
                       <input
                         type="range"
                         min={0.1}
@@ -1021,7 +1021,7 @@ export function TerrainUnwrapModal({
                       />
                     </label>
                     <label className="block">
-                      <span className="text-[10px] text-[#8B93A7]">Radius</span>
+                      <span className="text-micro text-ink-secondary">Radius</span>
                       <input
                         type="range"
                         min={0.1}
@@ -1042,7 +1042,7 @@ export function TerrainUnwrapModal({
                     </label>
                     <div className="grid grid-cols-2 gap-2">
                       <label>
-                        <span className="text-[10px] text-[#8B93A7]">Lon (°)</span>
+                        <span className="text-micro text-ink-secondary">Lon (°)</span>
                         <input
                           type="number"
                           value={activeOShot.centerLonDeg}
@@ -1055,11 +1055,11 @@ export function TerrainUnwrapModal({
                               )
                             )
                           }
-                          className="w-full bg-[#101218] border border-[#242936] px-2 py-1 text-[#EDF2FA]"
+                          className="w-full bg-surface-panel border border-hairline px-2 py-1 text-ink"
                         />
                       </label>
                       <label>
-                        <span className="text-[10px] text-[#8B93A7]">Lat (°)</span>
+                        <span className="text-micro text-ink-secondary">Lat (°)</span>
                         <input
                           type="number"
                           value={activeOShot.centerLatDeg}
@@ -1072,7 +1072,7 @@ export function TerrainUnwrapModal({
                               )
                             )
                           }
-                          className="w-full bg-[#101218] border border-[#242936] px-2 py-1 text-[#EDF2FA]"
+                          className="w-full bg-surface-panel border border-hairline px-2 py-1 text-ink"
                         />
                       </label>
                     </div>
@@ -1089,7 +1089,7 @@ export function TerrainUnwrapModal({
                             }))
                           )
                         }
-                        className="px-2 py-1 text-[10px] border border-[#242936] text-[#6CC6FF] inline-flex items-center gap-1 cursor-pointer"
+                        className="px-2 py-1 text-micro border border-hairline text-accent-hi inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Copy className="w-3 h-3" />
                         <span>Copy Circle to All</span>
@@ -1104,8 +1104,8 @@ export function TerrainUnwrapModal({
 
         {/* Footer */}
         {mode !== "direct" && (
-          <div className="px-4 py-3 border-t border-[#242936] bg-[#090A0D] flex items-center justify-between gap-2">
-            <span className="text-[10px] text-[#8B93A7]">
+          <div className="px-4 py-3 border-t border-hairline bg-surface-canvas flex items-center justify-between gap-2">
+            <span className="text-micro text-ink-secondary">
               Output: 2048×1024 equirectangular WebP stored locally in IndexedDB.
             </span>
             <button
@@ -1119,9 +1119,9 @@ export function TerrainUnwrapModal({
                   ? handleProjectPerspective()
                   : handleUnwrapOrtho())
               }
-              className="px-4 py-1.5 bg-[#4FB39A]/20 border border-[#4FB39A]/60 text-xs text-[#EDF2FA] hover:bg-[#4FB39A]/30 disabled:opacity-40 inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-4 py-1.5 bg-status-complete/20 border border-status-complete/60 text-xs text-ink hover:bg-status-complete/30 disabled:opacity-40 inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <Check className="w-3.5 h-3.5 text-[#4FB39A]" />
+              <Check className="w-3.5 h-3.5 text-status-complete" />
               <span>
                 {stitching
                   ? "Projecting Terrain..."

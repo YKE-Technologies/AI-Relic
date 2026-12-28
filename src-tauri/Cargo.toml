@@ -1,6 +1,6 @@
 [package]
 name = "ai-relic"
-version = "1.1.1"
+version = "1.2.1"
 description = "YKE Technologies HIP 88323 Colony Operations — AI Relic Containment Shell"
 authors = ["YKE Technologies"]
 edition = "2021"
@@ -27,6 +27,11 @@ aes-gcm = "0.10"
 x25519-dalek = { version = "2", features = ["static_secrets"] }
 base64 = "0.22"
 rand = "0.8"
+png = "0.18"
 url = "2"
 open = "5"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "net", "io-util"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "net", "io-util", "time"] }
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell"] }

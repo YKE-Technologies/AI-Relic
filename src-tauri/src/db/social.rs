@@ -1,5 +1,7 @@
 use super::load_pilot_state;
-use super::types::{CommsMessageRecord, UserProfile, UserProfilePatch};
+use super::types::{
+    CommsMessageRecord, SquadronChannelKeyRecord, UserProfile, UserProfilePatch,
+};
 use crate::journal::models::PilotState;
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension, Result as SqlResult};
@@ -501,8 +503,8 @@ pub fn insert_comms_message(
         INSERT OR REPLACE INTO comms_messages (
             id, room_id, room_kind, sender_id, sender_cmdr, sender_handle,
             recipient_id, body_text, ciphertext_b64, nonce_b64,
-            sender_pubkey_b64, recipient_pubkey_b64, attachment_json, created_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+            sender_pubkey_b64, recipient_pubkey_b64, key_epoch, attachment_json, created_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
         "#,
         params![
             msg.id,
@@ -517,6 +519,7 @@ pub fn insert_comms_message(
             msg.nonce_b64,
             msg.sender_pubkey_b64,
             msg.recipient_pubkey_b64,
+            msg.key_epoch,
             msg.attachment_json,
             msg.created_at,
         ],
@@ -535,10 +538,10 @@ pub fn list_comms_messages_for_room(
             r#"
             SELECT id, room_id, room_kind, sender_id, sender_cmdr, sender_handle,
                    recipient_id, body_text, ciphertext_b64, nonce_b64,
-                   sender_pubkey_b64, recipient_pubkey_b64, attachment_json, created_at
+                   sender_pubkey_b64, recipient_pubkey_b64, key_epoch, attachment_json, created_at
             FROM comms_messages
             WHERE room_id = ?1
-            ORDER BY created_at ASC
+            ORDER BY created_at DESC, rowid DESC
             LIMIT ?2
             "#,
         )
@@ -559,17 +562,252 @@ pub fn list_comms_messages_for_room(
                 nonce_b64: r.get(9)?,
                 sender_pubkey_b64: r.get(10)?,
                 recipient_pubkey_b64: r.get(11)?,
-                attachment_json: r.get(12)?,
-                created_at: r.get(13)?,
+                key_epoch: r.get(12)?,
+                attachment_json: r.get(13)?,
+                created_at: r.get(14)?,
             })
         })
         .map_err(|e| format!("query comms: {e}"))?
         .collect();
-    rows.map_err(|e| format!("collect comms: {e}"))
+    let mut list = rows.map_err(|e| format!("collect comms: {e}"))?;
+    list.reverse();
+    Ok(list)
 }
 
 pub fn delete_comms_message(conn: &Connection, id: &str) -> Result<(), String> {
     conn.execute("DELETE FROM comms_messages WHERE id = ?1", params![id])
         .map_err(|e| format!("delete comms message {id}: {e}"))?;
     Ok(())
+}
+
+pub const COMMS_TOMBSTONES_KEY: &str = "comms_deleted_tombstones_v1";
+pub const E2EE_REWRAP_PENDING_KEY: &str = "e2ee_channel_key_rewrap_pending_v1";
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct ChannelKeyRewrapPending {
+    pub user_id: String,
+    pub pubkey_b64: String,
+}
+
+pub fn load_comms_tombstones(conn: &Connection) -> std::collections::HashSet<String> {
+    let Some(raw) = super::get_setting_str(conn, COMMS_TOMBSTONES_KEY) else {
+        return std::collections::HashSet::new();
+    };
+    serde_json::from_str::<Vec<String>>(&raw)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|id| !id.trim().is_empty())
+        .collect()
+}
+
+pub fn add_comms_tombstone(conn: &Connection, id: &str) -> Result<(), String> {
+    let trimmed = id.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    let mut set = load_comms_tombstones(conn);
+    set.insert(trimmed.to_string());
+    let mut list: Vec<String> = set.into_iter().collect();
+    list.sort();
+    let encoded = serde_json::to_string(&list).map_err(|e| format!("encode comms tombstones: {e}"))?;
+    super::set_setting_str(conn, COMMS_TOMBSTONES_KEY, &encoded)
+}
+
+pub fn remove_comms_tombstone(conn: &Connection, id: &str) -> Result<(), String> {
+    let mut set = load_comms_tombstones(conn);
+    if !set.remove(id.trim()) {
+        return Ok(());
+    }
+    let mut list: Vec<String> = set.into_iter().collect();
+    list.sort();
+    let encoded = serde_json::to_string(&list).map_err(|e| format!("encode comms tombstones: {e}"))?;
+    super::set_setting_str(conn, COMMS_TOMBSTONES_KEY, &encoded)
+}
+
+pub fn get_channel_key_rewrap_pending(conn: &Connection) -> Option<ChannelKeyRewrapPending> {
+    let raw = super::get_setting_str(conn, E2EE_REWRAP_PENDING_KEY)?;
+    if raw.trim().is_empty() {
+        return None;
+    }
+    serde_json::from_str::<ChannelKeyRewrapPending>(&raw).ok()
+}
+
+pub fn set_channel_key_rewrap_pending(
+    conn: &Connection,
+    user_id: &str,
+    pubkey_b64: &str,
+) -> Result<(), String> {
+    let payload = ChannelKeyRewrapPending {
+        user_id: user_id.to_string(),
+        pubkey_b64: pubkey_b64.to_string(),
+    };
+    let encoded =
+        serde_json::to_string(&payload).map_err(|e| format!("encode e2ee rewrap pending: {e}"))?;
+    super::set_setting_str(conn, E2EE_REWRAP_PENDING_KEY, &encoded)
+}
+
+pub fn clear_channel_key_rewrap_pending(conn: &Connection) -> Result<(), String> {
+    super::set_setting_str(conn, E2EE_REWRAP_PENDING_KEY, "")
+}
+
+/// Plan 54 (D2): merges a remote channel-key envelope into SQLite without overwriting a local
+/// envelope whose `sender_pubkey_b64` matches the recipient's current identity public key when
+/// the remote envelope's `sender_pubkey_b64` does not. Returns `Ok(true)` if written, `Ok(false)`
+/// if skipped to protect a newer local re-wrap.
+pub fn merge_remote_squadron_channel_key(
+    conn: &Connection,
+    rec: &SquadronChannelKeyRecord,
+    current_identity_pubkey: Option<&str>,
+) -> Result<bool, String> {
+    let existing_sender: Option<String> = conn
+        .query_row(
+            "SELECT sender_pubkey_b64 FROM squadron_channel_keys WHERE epoch = ?1 AND recipient_user_id = ?2",
+            params![rec.epoch, rec.recipient_user_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| format!("query existing channel key sender: {e}"))?;
+
+    if let Some(local_sender) = existing_sender {
+        // Resolve the recipient's current identity public key from explicit caller override,
+        // pending rewrap marker, or persisted user_profiles.encryption_pubkey.
+        let active_pubkey: Option<String> = current_identity_pubkey
+            .filter(|k| !k.trim().is_empty())
+            .map(str::to_string)
+            .or_else(|| {
+                get_channel_key_rewrap_pending(conn)
+                    .filter(|p| p.user_id == rec.recipient_user_id && !p.pubkey_b64.trim().is_empty())
+                    .map(|p| p.pubkey_b64)
+            })
+            .or_else(|| {
+                conn.query_row(
+                    "SELECT encryption_pubkey FROM user_profiles WHERE user_id = ?1",
+                    params![rec.recipient_user_id],
+                    |r| r.get::<_, Option<String>>(0),
+                )
+                .optional()
+                .ok()
+                .flatten()
+                .flatten()
+                .filter(|k| !k.trim().is_empty())
+            });
+
+        if let Some(ref cur_pk) = active_pubkey {
+            if local_sender == *cur_pk && rec.sender_pubkey_b64 != *cur_pk {
+                return Ok(false);
+            }
+        }
+    }
+
+    upsert_squadron_channel_key(conn, rec)?;
+    Ok(true)
+}
+
+pub fn upsert_squadron_channel_key(
+    conn: &Connection,
+    rec: &SquadronChannelKeyRecord,
+) -> Result<(), String> {
+    conn.execute(
+        r#"
+        INSERT INTO squadron_channel_keys (
+            epoch, recipient_user_id, wrapped_key_b64, nonce_b64,
+            sender_pubkey_b64, created_by, created_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+        ON CONFLICT(epoch, recipient_user_id) DO UPDATE SET
+            wrapped_key_b64 = excluded.wrapped_key_b64,
+            nonce_b64 = excluded.nonce_b64,
+            sender_pubkey_b64 = excluded.sender_pubkey_b64,
+            created_by = COALESCE(excluded.created_by, squadron_channel_keys.created_by),
+            created_at = excluded.created_at
+        "#,
+        params![
+            rec.epoch,
+            rec.recipient_user_id,
+            rec.wrapped_key_b64,
+            rec.nonce_b64,
+            rec.sender_pubkey_b64,
+            rec.created_by,
+            rec.created_at,
+        ],
+    )
+    .map_err(|e| format!("upsert squadron channel key: {e}"))?;
+    Ok(())
+}
+
+pub fn load_squadron_channel_keys_for_user(
+    conn: &Connection,
+    user_id: &str,
+) -> Result<Vec<SquadronChannelKeyRecord>, String> {
+    let mut stmt = conn
+        .prepare(
+            r#"
+            SELECT epoch, recipient_user_id, wrapped_key_b64, nonce_b64,
+                   sender_pubkey_b64, created_by, created_at
+            FROM squadron_channel_keys
+            WHERE recipient_user_id = ?1
+            ORDER BY epoch DESC
+            "#,
+        )
+        .map_err(|e| format!("prepare channel keys: {e}"))?;
+    let rows: SqlResult<Vec<SquadronChannelKeyRecord>> = stmt
+        .query_map(params![user_id], |r| {
+            Ok(SquadronChannelKeyRecord {
+                epoch: r.get(0)?,
+                recipient_user_id: r.get(1)?,
+                wrapped_key_b64: r.get(2)?,
+                nonce_b64: r.get(3)?,
+                sender_pubkey_b64: r.get(4)?,
+                created_by: r.get(5)?,
+                created_at: r.get(6)?,
+            })
+        })
+        .map_err(|e| format!("query channel keys: {e}"))?
+        .collect();
+    rows.map_err(|e| format!("collect channel keys: {e}"))
+}
+
+pub fn get_latest_channel_key_epoch(conn: &Connection) -> i64 {
+    conn.query_row(
+        "SELECT COALESCE(MAX(epoch), 0) FROM squadron_channel_keys",
+        [],
+        |r| r.get::<_, i64>(0),
+    )
+    .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod social_audit_tests {
+    use super::*;
+    use crate::db::initialize_schema_and_seed;
+
+    #[test]
+    fn list_comms_messages_returns_newest_limit_in_chronological_order() {
+        let conn = Connection::open_in_memory().unwrap();
+        initialize_schema_and_seed(&conn).unwrap();
+
+        for i in 1..=5 {
+            let rec = CommsMessageRecord {
+                id: format!("m-{i}"),
+                room_id: "channel:colony-ops".to_string(),
+                room_kind: "channel".to_string(),
+                sender_id: "u-1".to_string(),
+                sender_cmdr: "CMDR Test".to_string(),
+                sender_handle: None,
+                recipient_id: None,
+                body_text: Some(format!("msg {i}")),
+                ciphertext_b64: None,
+                nonce_b64: None,
+                sender_pubkey_b64: None,
+                recipient_pubkey_b64: None,
+                key_epoch: None,
+                attachment_json: None,
+                created_at: format!("2026-12-27T12:00:0{i}Z"),
+            };
+            insert_comms_message(&conn, &rec).unwrap();
+        }
+
+        let recent = list_comms_messages_for_room(&conn, "channel:colony-ops", 3).unwrap();
+        let ids: Vec<&str> = recent.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, vec!["m-3", "m-4", "m-5"]);
+    }
 }

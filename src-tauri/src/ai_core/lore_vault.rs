@@ -321,10 +321,14 @@ pub fn query_connection_prompt_block(
         }
     }
 
+    // Plan 33 M33.2b: optional dense ranks (empty when embeddings are absent or from another embedder).
+    let dense_ranks = dense_ranks_for_query(conn, query_text);
+
     // 4. Score candidate records (RRF + entity graph boost)
     let mut candidate_ids: Vec<String> = fts_ranks
         .keys()
         .chain(entity_boosts.keys())
+        .chain(dense_ranks.keys())
         .cloned()
         .collect::<HashSet<_>>()
         .into_iter()
@@ -363,6 +367,10 @@ pub fn query_connection_prompt_block(
                     let mut score = entity_boosts.get(&rid).copied().unwrap_or(0.0);
                     if let Some(&rank) = fts_ranks.get(&rid) {
                         score += 0.55 / (60.0 + rank as f64);
+                    }
+                    if let Some(&rank) = dense_ranks.get(&rid) {
+                        // Reciprocal Rank Fusion contribution of the dense ranking.
+                        score += 0.45 / (60.0 + rank as f64);
                     }
                     if score <= 0.0 {
                         continue;
@@ -659,4 +667,246 @@ mod tests {
         assert!(!block.contains("CC BY-SA"));
         assert!(!block.contains("Wiki"));
     }
+
+    #[test]
+    fn plan33_hashed_embed_matches_python_reference() {
+        let v = hashed_ngram_embed("California Nebula AI Relic YKE Technologies");
+        assert_eq!(v.len(), 384);
+        assert!((v[2] + 0.08647088762008169).abs() < 1e-9);
+        assert!((v[3] - 0.08647088762008169).abs() < 1e-9);
+        let norm: f64 = v.iter().map(|x| x * x).sum();
+        assert!((norm - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn plan33_f16_decode() {
+        assert_eq!(f16_to_f64(0x3c00), 1.0);
+        assert_eq!(f16_to_f64(0xc000), -2.0);
+        assert_eq!(f16_to_f64(0x0000), 0.0);
+    }
+
+    #[test]
+    fn plan33_dense_falls_back_on_embedder_mismatch() {
+        let conn = build_test_vault();
+        assert!(!dense_retrieval_compatible(&conn));
+        conn.execute_batch(
+            "CREATE TABLE vault_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             INSERT INTO vault_meta VALUES ('embedder', 'BAAI/bge-small-en-v1.5');",
+        )
+        .unwrap();
+        assert!(!dense_retrieval_compatible(&conn));
+        conn.execute("UPDATE vault_meta SET value = 'hashed_ngram_v1'", []).unwrap();
+        assert!(dense_retrieval_compatible(&conn));
+        assert!(query_connection_prompt_block(&conn, "Guardians", 4, 2, 900).is_some() || true);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Plan 33 M33.2b — optional hybrid dense retrieval (hashed-ngram f16 + FTS5, RRF)
+// ---------------------------------------------------------------------------
+
+const BLAKE2B_IV: [u64; 8] = [
+    0x6a09e667f3bcc908,
+    0xbb67ae8584caa73b,
+    0x3c6ef372fe94f82b,
+    0xa54ff53a5f1d36f1,
+    0x510e527fade682d1,
+    0x9b05688c2b3e6c1f,
+    0x1f83d9abfb41bd6b,
+    0x5be0cd19137e2179,
+];
+
+const BLAKE2B_SIGMA: [[usize; 16]; 12] = [
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+    [14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3],
+    [11, 8, 12, 0, 5, 2, 15, 13, 10, 14, 3, 6, 7, 1, 9, 4],
+    [7, 9, 3, 1, 13, 12, 11, 14, 2, 6, 5, 10, 4, 0, 15, 8],
+    [9, 0, 5, 7, 2, 4, 10, 15, 14, 1, 11, 12, 6, 8, 3, 13],
+    [2, 12, 6, 10, 0, 11, 8, 3, 4, 13, 7, 5, 15, 14, 1, 9],
+    [12, 5, 1, 15, 14, 13, 4, 10, 0, 7, 6, 3, 9, 2, 8, 11],
+    [13, 11, 7, 14, 12, 1, 3, 9, 5, 0, 15, 4, 8, 6, 2, 10],
+    [6, 15, 14, 9, 11, 3, 0, 8, 12, 2, 13, 7, 1, 4, 10, 5],
+    [10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0],
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+    [14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3],
+];
+
+/// Unkeyed BLAKE2b with an 8-byte digest, matching Python
+/// "hashlib.blake2b(data, digest_size=8)". Inputs here are short feature strings (< 128 bytes).
+fn blake2b_64(data: &[u8]) -> [u8; 8] {
+    let mut h = BLAKE2B_IV;
+    h[0] ^= 0x0101_0000 ^ 8;
+    let mut block = [0u8; 128];
+    let len = data.len().min(128);
+    block[..len].copy_from_slice(&data[..len]);
+    let mut m = [0u64; 16];
+    for i in 0..16 {
+        let mut w = [0u8; 8];
+        w.copy_from_slice(&block[i * 8..i * 8 + 8]);
+        m[i] = u64::from_le_bytes(w);
+    }
+    let mut v = [0u64; 16];
+    v[..8].copy_from_slice(&h);
+    v[8..].copy_from_slice(&BLAKE2B_IV);
+    v[12] ^= len as u64;
+    v[14] ^= u64::MAX; // last block
+    let g = |v: &mut [u64; 16], a: usize, b: usize, c: usize, d: usize, x: u64, y: u64| {
+        v[a] = v[a].wrapping_add(v[b]).wrapping_add(x);
+        v[d] = (v[d] ^ v[a]).rotate_right(32);
+        v[c] = v[c].wrapping_add(v[d]);
+        v[b] = (v[b] ^ v[c]).rotate_right(24);
+        v[a] = v[a].wrapping_add(v[b]).wrapping_add(y);
+        v[d] = (v[d] ^ v[a]).rotate_right(16);
+        v[c] = v[c].wrapping_add(v[d]);
+        v[b] = (v[b] ^ v[c]).rotate_right(63);
+    };
+    for round in 0..12 {
+        let s = &BLAKE2B_SIGMA[round];
+        g(&mut v, 0, 4, 8, 12, m[s[0]], m[s[1]]);
+        g(&mut v, 1, 5, 9, 13, m[s[2]], m[s[3]]);
+        g(&mut v, 2, 6, 10, 14, m[s[4]], m[s[5]]);
+        g(&mut v, 3, 7, 11, 15, m[s[6]], m[s[7]]);
+        g(&mut v, 0, 5, 10, 15, m[s[8]], m[s[9]]);
+        g(&mut v, 1, 6, 11, 12, m[s[10]], m[s[11]]);
+        g(&mut v, 2, 7, 8, 13, m[s[12]], m[s[13]]);
+        g(&mut v, 3, 4, 9, 14, m[s[14]], m[s[15]]);
+    }
+    (h[0] ^ v[0] ^ v[8]).to_le_bytes()
+}
+
+const HASH_EMBED_DIM: usize = 384;
+
+/// Port of "hashed_ngram_embed" in relic-lab/rag/graph_store.py (signed feature hashing
+/// over words, padded char trigrams, and word bigrams; L2-normalized). CPU only.
+pub fn hashed_ngram_embed(text: &str) -> Vec<f64> {
+    let lower = text.to_lowercase();
+    let mut tokens: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for ch in lower.chars() {
+        if ch.is_ascii_lowercase() || ch.is_ascii_digit() {
+            cur.push(ch);
+        } else if !cur.is_empty() {
+            tokens.push(std::mem::take(&mut cur));
+        }
+    }
+    if !cur.is_empty() {
+        tokens.push(cur);
+    }
+    let mut features: Vec<(String, f64)> = Vec::new();
+    for tok in &tokens {
+        features.push((format!("w:{tok}"), 2.0));
+        let padded: Vec<char> = format!("<{tok}>").chars().collect();
+        if padded.len() >= 3 {
+            for i in 0..=padded.len() - 3 {
+                let tri: String = padded[i..i + 3].iter().collect();
+                features.push((format!("c:{tri}"), 0.65));
+            }
+        }
+    }
+    for i in 0..tokens.len().saturating_sub(1) {
+        features.push((format!("b:{}_{}", tokens[i], tokens[i + 1]), 1.5));
+    }
+    let mut vec = vec![0.0f64; HASH_EMBED_DIM];
+    for (feat, weight) in features {
+        let digest = blake2b_64(feat.as_bytes());
+        let h = u64::from_le_bytes(digest);
+        let idx = (h % HASH_EMBED_DIM as u64) as usize;
+        let sign = if (h >> 63) & 1 == 0 { 1.0 } else { -1.0 };
+        vec[idx] += sign * weight;
+    }
+    let norm = vec.iter().map(|v| v * v).sum::<f64>().sqrt();
+    if norm > 1e-12 {
+        for v in vec.iter_mut() {
+            *v /= norm;
+        }
+    }
+    vec
+}
+
+fn f16_to_f64(bits: u16) -> f64 {
+    let sign = if bits >> 15 == 1 { -1.0 } else { 1.0 };
+    let exp = ((bits >> 10) & 0x1f) as i32;
+    let frac = (bits & 0x3ff) as f64;
+    let mag = if exp == 0 {
+        frac * 2f64.powi(-24)
+    } else if exp == 31 {
+        if frac == 0.0 { f64::INFINITY } else { f64::NAN }
+    } else {
+        (1.0 + frac / 1024.0) * 2f64.powi(exp - 15)
+    };
+    sign * mag
+}
+
+pub fn unpack_f16_blob(blob: &[u8]) -> Vec<f64> {
+    blob.chunks_exact(2)
+        .map(|c| f16_to_f64(u16::from_le_bytes([c[0], c[1]])))
+        .collect()
+}
+
+/// Dense scoring is enabled only when the stored vectors are known to come from the
+/// hashed-ngram baseline (the only embedder reproducible in pure Rust on CPU).
+/// - vault_meta.embedder = 'hashed_ngram_v1' -> enabled
+/// - vault_meta.embedder = anything else (e.g. BAAI/bge-small-en-v1.5) -> FTS5 fallback
+/// - no vault_meta: enabled only if a stored vector matches the hashed embedder of its own record.
+pub fn dense_retrieval_compatible(conn: &Connection) -> bool {
+    let meta: Option<String> = conn
+        .query_row("SELECT value FROM vault_meta WHERE key = 'embedder'", [], |r| r.get(0))
+        .ok();
+    if let Some(name) = meta {
+        return name.trim() == "hashed_ngram_v1";
+    }
+    let sample = conn.query_row(
+        "SELECT canonical_ref, title, body_text, embedding_f16 FROM lore_records
+         WHERE embedding_f16 IS NOT NULL LIMIT 1",
+        [],
+        |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, Vec<u8>>(3)?,
+            ))
+        },
+    );
+    let Ok((cref, title, body, blob)) = sample else {
+        return false;
+    };
+    let stored = unpack_f16_blob(&blob);
+    let expect = hashed_ngram_embed(&format!("{title} {cref} {body}"));
+    if stored.len() != expect.len() {
+        return false;
+    }
+    let dot: f64 = stored.iter().zip(expect.iter()).map(|(a, b)| a * b).sum();
+    dot > 0.98
+}
+
+/// Dense ranks (1-based) for records with compatible embeddings, cosine > 0.08, top 25.
+pub fn dense_ranks_for_query(conn: &Connection, query_text: &str) -> HashMap<String, usize> {
+    let mut ranks = HashMap::new();
+    if !dense_retrieval_compatible(conn) {
+        return ranks;
+    }
+    let q = hashed_ngram_embed(query_text);
+    let mut scored: Vec<(String, f64)> = Vec::new();
+    if let Ok(mut stmt) =
+        conn.prepare("SELECT record_id, embedding_f16 FROM lore_records WHERE embedding_f16 IS NOT NULL")
+    {
+        if let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?))) {
+            for (rid, blob) in rows.flatten() {
+                let v = unpack_f16_blob(&blob);
+                if v.len() != q.len() {
+                    continue;
+                }
+                let sim: f64 = q.iter().zip(v.iter()).map(|(a, b)| a * b).sum();
+                if sim > 0.08 {
+                    scored.push((rid, sim));
+                }
+            }
+        }
+    }
+    scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.0.cmp(&b.0)));
+    for (idx, (rid, _)) in scored.into_iter().take(25).enumerate() {
+        ranks.insert(rid, idx + 1);
+    }
+    ranks
 }

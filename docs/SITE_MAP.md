@@ -95,8 +95,8 @@ flowchart LR
     GrpArchive --> Lore["Lore Archive: Cross-Ref | Timeline | Field Logs | GalNet | Beacons | Codex"]
     GrpArchive --> Nadir["Nadir (NDR-11 Local AI Chat, Opt-In)"]
 
-    NavRail --> GrpSquadron["Squadron (Bottom Docked)"]
-    GrpSquadron --> Comms["Comms: Channels | Depot Threads | X25519 E2EE DMs"]
+    NavRail --> GrpSquadron["Comms (Bottom Docked)"]
+    GrpSquadron --> Comms["Forums: Channels | Polls & Beacons | Voice Wing | Depot Threads | E2EE DMs"]
     GrpSquadron --> Gallery["Gallery (Squadron F10 Screenshots + Live Telemetry)"]
     GrpSquadron --> Roster["Roster (Squadron Directory + Multi-Discipline Stats)"]
 ```
@@ -159,8 +159,8 @@ AI-Relic Desktop Shell
     │   ├── Lore Archive [Master-Detail + Timeline] (Cross-Ref | Timeline | Field Logs | GalNet | Beacons | Codex)
     │   └── Nadir (NDR-11) [Chronological Feed] (Opt-In Local AI Core)
     │
-    └── Squadron (Bottom Docked)
-        ├── Comms [Master-Detail Split] (Channels + [JUMP:view:id] Cards | Depot Threads | X25519 E2EE DMs)
+    └── Comms (Bottom Docked)
+        ├── Forums [Operations Forum + Master-Detail] (Channels, Interactive Polls, Live Wing Beacons, Voice Wing P2P, Depot Threads, X25519 E2EE DMs)
         ├── Gallery [Media Grid + F10 Picker] (Shared WebP F10 Screenshots + Live HIP 88323 Telemetry + Lightbox)
         └── Roster [Dense Directory] (Approved YTEC Members + Timezones + Multi-Discipline Stats + Direct DM)
 ```

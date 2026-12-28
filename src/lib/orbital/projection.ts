@@ -112,14 +112,22 @@ function isBinaryCoOrbitalPair(children: SystemBody[]): boolean {
 export function buildCompressedLayout(
   bodies: readonly SystemBody[]
 ): CompressedSystemLayout {
+  const ROOT_KEY = -1;
   const byId = new Map<number, SystemBody>();
   const childrenMap = new Map<number, SystemBody[]>();
 
   for (const b of bodies) {
     byId.set(b.bodyId, b);
-    const list = childrenMap.get(b.parentId) ?? [];
+  }
+  for (const b of bodies) {
+    // In single-star Elite Dangerous systems (e.g. HIP 88536), the primary star has
+    // bodyId === 0 and parentId === 0. Route self-parented or unparented roots to ROOT_KEY
+    // so bodyId 0 never becomes a child of itself.
+    const pid =
+      b.parentId === b.bodyId || !byId.has(b.parentId) ? ROOT_KEY : b.parentId;
+    const list = childrenMap.get(pid) ?? [];
     list.push(b);
-    childrenMap.set(b.parentId, list);
+    childrenMap.set(pid, list);
   }
 
   for (const list of childrenMap.values()) {
@@ -127,9 +135,15 @@ export function buildCompressedLayout(
   }
 
   const nodes = new Map<number, CompressedBodyLayout>();
+  const visiting = new Set<number>();
 
   function layoutSubtree(id: number): number {
-    const body = byId.get(id);
+    if (visiting.has(id)) {
+      return 0.06;
+    }
+    visiting.add(id);
+
+    const body = id === ROOT_KEY ? undefined : byId.get(id);
     const bodyRadiusVis = body ? computeVisualBodyRadius(body) : 0;
     const ringsVis = body ? computeVisualRings(body, bodyRadiusVis) : [];
     const selfExtentVis = ringsVis.reduce(
@@ -137,7 +151,9 @@ export function buildCompressedLayout(
       bodyRadiusVis
     );
 
-    const children = childrenMap.get(id) ?? [];
+    const children = (childrenMap.get(id) ?? []).filter(
+      (child) => child.bodyId !== id && !visiting.has(child.bodyId)
+    );
     const childExtents = new Map<number, number>();
     for (const child of children) {
       childExtents.set(child.bodyId, layoutSubtree(child.bodyId));
@@ -146,7 +162,8 @@ export function buildCompressedLayout(
     let cursor = selfExtentVis;
     let startIdx = 0;
 
-    // Handle co-orbital binary pairs around a barycentre (A+BC, B+C, A4+A5, C5+C6, BC2b+BC2c)
+    // Handle co-orbital binary pairs around a barycentre (A+BC, B+C, A4+A5, C5+C6, BC2b+BC2c,
+    // and asymmetric gas-giant pairs/triples like HIP 88536 1/2, 3/4, and Bary 25/5).
     if (
       (!body || body.bodyType === "Barycentre") &&
       isBinaryCoOrbitalPair(children)
@@ -155,36 +172,57 @@ export function buildCompressedLayout(
       const c1 = children[1];
       const ext0 = childExtents.get(c0.bodyId) ?? 0.06;
       const ext1 = childExtents.get(c1.bodyId) ?? 0.06;
-      const a0Real = c0.semiMajorAxisM ?? 1;
-      const a1Real = c1.semiMajorAxisM ?? 1;
-      const eMax = Math.max(c0.eccentricity, c1.eccentricity);
+      const a0Real = Math.max(1, c0.semiMajorAxisM ?? 1);
+      const a1Real = Math.max(1, c1.semiMajorAxisM ?? 1);
+      const ecc0 = Math.max(0, Math.min(0.95, c0.eccentricity));
+      const ecc1 = Math.max(0, Math.min(0.95, c1.eccentricity));
+      const eMax = Math.max(ecc0, ecc1);
+      const smaRatio = Math.max(a0Real, a1Real) / Math.min(a0Real, a1Real);
 
-      // Proportional clearance so binary co-orbitals (A4+A5, C5+C6, BC2b+BC2c, B+C) have
-      // generous breathing room around their shared barycentre without squishing together,
-      // while the root A / BC system binary preserves Elite's wide concentric double-ellipse.
-      const pairMargin =
-        id === 0
-          ? Math.max(4.0, (ext0 + ext1) * 0.85)
-          : Math.max(0.18, Math.min(3.0, (ext0 + ext1) * 1.65));
-      const minSepAtPeriapsis = ext0 + ext1 + pairMargin;
-      const minTotalSma = minSepAtPeriapsis / Math.max(0.1, 1 - eMax);
-      const frac0 = a0Real / (a0Real + a1Real);
-      const frac1 = a1Real / (a0Real + a1Real);
+      let sma0: number;
+      let sma1: number;
 
-      const sma0 = Math.max(minTotalSma * frac0, ext0 * 0.35 + 0.04);
-      const sma1 = Math.max(minTotalSma * frac1, ext1 * 0.35 + 0.04);
+      if (id !== ROOT_KEY && smaRatio > 6.0) {
+        // Extreme mass-ratio planetary binary or nested triple (e.g. 76:1 or 121:1):
+        // Keep the heavy dominant body tightly anchored near the shared barycentre without
+        // distorting its rings, and place the lighter partner cleanly outside its full extent.
+        const compactMargin = Math.max(0.14, Math.min(0.65, (ext0 + ext1) * 0.35));
+        sma0 = Math.min(ext0 * 0.12, Math.max(0.018, ext0 * 0.08));
+        const minSepAtPeriapsis = ext0 + ext1 + compactMargin;
+        sma1 = Math.max(
+          (minSepAtPeriapsis - sma0 * (1 - ecc0)) / Math.max(0.15, 1 - ecc1),
+          ext0 + ext1 + 0.14
+        );
+      } else {
+        // Comparable-mass binary co-orbitals (A+BC, B+C, A4+A5, C5+C6, BC2b+BC2c)
+        const pairMargin =
+          id === ROOT_KEY
+            ? Math.max(4.0, (ext0 + ext1) * 0.85)
+            : Math.max(0.18, Math.min(2.4, (ext0 + ext1) * 1.45));
+        const minSepAtPeriapsis = ext0 + ext1 + pairMargin;
+        const minTotalSma = minSepAtPeriapsis / Math.max(0.1, 1 - eMax);
+        const frac0 = a0Real / (a0Real + a1Real);
+        const frac1 = a1Real / (a0Real + a1Real);
 
-      const n0 = nodes.get(c0.bodyId)!;
-      n0.orbitSmaVis = sma0;
-      n0.orbitScaleFactor = sma0 / a0Real;
+        sma0 = Math.max(minTotalSma * frac0, ext0 * 0.35 + 0.04);
+        sma1 = Math.max(minTotalSma * frac1, ext1 * 0.35 + 0.04);
+      }
 
-      const n1 = nodes.get(c1.bodyId)!;
-      n1.orbitSmaVis = sma1;
-      n1.orbitScaleFactor = sma1 / a1Real;
+      const n0 = nodes.get(c0.bodyId);
+      if (n0) {
+        n0.orbitSmaVis = sma0;
+        n0.orbitScaleFactor = sma0 / a0Real;
+      }
+
+      const n1 = nodes.get(c1.bodyId);
+      if (n1) {
+        n1.orbitSmaVis = sma1;
+        n1.orbitScaleFactor = sma1 / a1Real;
+      }
 
       cursor = Math.max(
-        sma0 * (1 + c0.eccentricity) + ext0,
-        sma1 * (1 + c1.eccentricity) + ext1
+        sma0 * (1 + ecc0) + ext0,
+        sma1 * (1 + ecc1) + ext1
       );
       startIdx = 2;
     }
@@ -193,7 +231,7 @@ export function buildCompressedLayout(
     for (let i = startIdx; i < children.length; i++) {
       const child = children[i];
       const childExt = childExtents.get(child.bodyId) ?? 0.06;
-      const aReal = child.semiMajorAxisM ?? 1;
+      const aReal = Math.max(1, child.semiMajorAxisM ?? 1);
       const ecc = Math.max(0, Math.min(0.95, child.eccentricity));
 
       // Size-proportional padding so moon orbits scale cleanly to planet size, while AU orbits breathe
@@ -206,9 +244,11 @@ export function buildCompressedLayout(
       const minPeriapsis = cursor + childExt + basePad + auHint;
       const smaVis = minPeriapsis / Math.max(0.1, 1 - ecc);
 
-      const node = nodes.get(child.bodyId)!;
-      node.orbitSmaVis = smaVis;
-      node.orbitScaleFactor = smaVis / aReal;
+      const node = nodes.get(child.bodyId);
+      if (node) {
+        node.orbitSmaVis = smaVis;
+        node.orbitScaleFactor = smaVis / aReal;
+      }
 
       cursor = smaVis * (1 + ecc) + childExt;
     }
@@ -225,10 +265,17 @@ export function buildCompressedLayout(
         subtreeExtentVis: cursor,
       });
     }
+    visiting.delete(id);
     return cursor;
   }
 
-  const rootExtentVis = layoutSubtree(0);
+  const rootExtentVis = layoutSubtree(ROOT_KEY);
+  // Ensure any disconnected cyclic component still receives a fallback layout node
+  for (const b of bodies) {
+    if (!nodes.has(b.bodyId)) {
+      layoutSubtree(b.bodyId);
+    }
+  }
   return { nodes, rootExtentVis };
 }
 
@@ -260,7 +307,8 @@ export function propagateCompressedPositions(
         ? VEC3_ZERO
         : resolve(body.parentId, depth + 1);
     const localM = localPositionAtEpoch(body, epochUtcS);
-    const localVis = scaleVec3(localM, node.orbitScaleFactor);
+    const scale = Number.isFinite(node.orbitScaleFactor) ? node.orbitScaleFactor : 0;
+    const localVis = scaleVec3(localM, scale);
     const worldVis = addVec3(parentPos, localVis);
     cache.set(id, worldVis);
     return worldVis;
@@ -279,7 +327,7 @@ export function sampleCompressedOrbit(
   segments = 96
 ): Vec3[] {
   const node = layout.nodes.get(body.bodyId);
-  if (!node || node.orbitScaleFactor <= 0) return [];
+  if (!node || !Number.isFinite(node.orbitScaleFactor) || node.orbitScaleFactor <= 0) return [];
   const pts: Vec3[] = [];
   const tau = Math.PI * 2;
   for (let i = 0; i <= segments; i++) {

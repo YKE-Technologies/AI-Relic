@@ -78,25 +78,25 @@ export function StationEconomiesPanel({
   }, [stations, filterEconomy]);
 
   return (
-    <section className="bg-[#101218] border border-[#242936]">
+    <section className="bg-surface-panel border border-hairline">
       <button
         type="button"
         onClick={onToggleCollapse}
-        className="w-full px-4 py-2.5 flex items-center justify-between border-b border-[#242936] hover:bg-[#161922]/60 transition-colors cursor-pointer"
+        className="w-full px-4 py-2.5 flex items-center justify-between border-b border-hairline hover:bg-surface-elevated/60 transition-colors cursor-pointer"
       >
-        <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.16em] text-[#EDF2FA]">
+        <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.16em] text-ink">
           {collapsed ? (
-            <ChevronRight className="w-3.5 h-3.5 text-[#8B93A7]" />
+            <ChevronRight className="w-3.5 h-3.5 text-ink-secondary" />
           ) : (
-            <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7]" />
+            <ChevronDown className="w-3.5 h-3.5 text-ink-secondary" />
           )}
-          <Building2 className="w-3.5 h-3.5 text-[#D99B38]" />
+          <Building2 className="w-3.5 h-3.5 text-status-active" />
           <span>
             Live Station Economies &amp; Services ({sortedStations.length}
             {filterEconomy !== "all" ? ` / ${stations.length}` : ""})
           </span>
         </div>
-        <span className="text-[10px] font-mono-tabular text-[#8B93A7]">
+        <span className="text-micro font-mono-tabular text-ink-secondary">
           Exact `StationEconomies` captured on Docked / Location
         </span>
       </button>
@@ -105,14 +105,14 @@ export function StationEconomiesPanel({
         <div className="p-3.5 space-y-3">
           {/* Quick Economy Filter Strip */}
           {availableEconomies.length > 1 && (
-            <div className="flex flex-wrap items-center gap-1.5 font-mono-tabular text-[10px]">
+            <div className="flex flex-wrap items-center gap-1.5 font-mono-tabular text-micro">
               <button
                 type="button"
                 onClick={() => setFilterEconomy("all")}
                 className={`px-2 py-0.5 uppercase border cursor-pointer ${
                   filterEconomy === "all"
-                    ? "border-[#3B9EFF]/60 bg-[#3B9EFF]/15 text-[#6CC6FF]"
-                    : "border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#EDF2FA]"
+                    ? "border-accent/60 bg-accent/15 text-accent-hi"
+                    : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
                 }`}
               >
                 All ({stations.length})
@@ -124,8 +124,8 @@ export function StationEconomiesPanel({
                   onClick={() => setFilterEconomy(ec)}
                   className={`px-2 py-0.5 uppercase border inline-flex items-center gap-1.5 cursor-pointer ${
                     filterEconomy === ec
-                      ? "border-[#3B9EFF]/60 bg-[#3B9EFF]/15 text-[#EDF2FA]"
-                      : "border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#EDF2FA]"
+                      ? "border-accent/60 bg-accent/15 text-ink"
+                      : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
                   }`}
                 >
                   <span
@@ -139,7 +139,7 @@ export function StationEconomiesPanel({
           )}
 
           {sortedStations.length === 0 ? (
-            <div className="bg-[#090A0D] border border-[#242936] p-4 text-xs text-[#8B93A7]">
+            <div className="bg-surface-canvas border border-hairline p-4 text-xs text-ink-secondary">
               No permanent stations recorded in HIP 88323 yet. Dock at any station or
               planetary port to capture its exact `StationEconomies` split and services.
             </div>
@@ -158,39 +158,39 @@ export function StationEconomiesPanel({
                 return (
                   <div
                     key={st.marketId}
-                    className="bg-[#090A0D] border border-[#242936] p-3 space-y-2.5 font-mono-tabular"
+                    className="bg-surface-canvas border border-hairline p-3 space-y-2.5 font-mono-tabular"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="text-xs font-semibold text-[#EDF2FA] truncate">
+                        <div className="text-xs font-semibold text-ink truncate">
                           {st.name}
                         </div>
-                        <div className="text-[10px] text-[#8B93A7] truncate">
+                        <div className="text-micro text-ink-secondary truncate">
                           {st.stationType}
                           {st.controllingFaction ? ` · ${st.controllingFaction}` : ""}
                         </div>
                       </div>
                       <div className="text-right shrink-0 flex flex-col items-end gap-1">
                         {st.distanceToArrivalLs != null && (
-                          <span className="text-[10px] text-[#EDF2FA]">
+                          <span className="text-micro text-ink">
                             {Math.round(st.distanceToArrivalLs).toLocaleString()} LS
                           </span>
                         )}
                         {st.landingPads && (
-                          <div className="flex items-center gap-1 text-[9px]">
+                          <div className="flex items-center gap-1 text-micro">
                             <span
                               className={`px-1 border ${
                                 st.landingPads.large > 0
-                                  ? "border-[#4FB39A]/45 text-[#4FB39A] bg-[#4FB39A]/10"
-                                  : "border-[#242936] text-[#5A6275]"
+                                  ? "border-status-complete/45 text-status-complete bg-status-complete/10"
+                                  : "border-hairline text-ink-tertiary"
                               }`}
                             >
                               L:{st.landingPads.large}
                             </span>
-                            <span className="px-1 border border-[#242936] text-[#8B93A7]">
+                            <span className="px-1 border border-hairline text-ink-secondary">
                               M:{st.landingPads.medium}
                             </span>
-                            <span className="px-1 border border-[#242936] text-[#5A6275]">
+                            <span className="px-1 border border-hairline text-ink-tertiary">
                               S:{st.landingPads.small}
                             </span>
                           </div>
@@ -201,7 +201,7 @@ export function StationEconomiesPanel({
                     {/* Proportional StationEconomies stacked bar */}
                     {economies.length > 0 && totalProp > 0 ? (
                       <div className="space-y-1.5">
-                        <div className="w-full h-2.5 bg-[#161922] flex overflow-hidden border border-[#242936]/80">
+                        <div className="w-full h-2.5 bg-surface-elevated flex overflow-hidden border border-hairline/80">
                           {economies.map((ec) => (
                             <div
                               key={ec.name}
@@ -209,7 +209,7 @@ export function StationEconomiesPanel({
                                 width: `${(ec.proportion / totalProp) * 100}%`,
                                 backgroundColor: economyColor(ec.name),
                               }}
-                              className="border-r border-[#090A0D]/70 last:border-r-0"
+                              className="border-r border-hairline/70 last:border-r-0"
                               title={`${ec.name}: ${(ec.proportion * 100).toFixed(0)}%`}
                             />
                           ))}
@@ -218,7 +218,7 @@ export function StationEconomiesPanel({
                           {economies.map((ec) => (
                             <span
                               key={ec.name}
-                              className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] bg-[#161922] border border-[#242936] text-[#E6E8EE]"
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 text-micro bg-surface-elevated border border-hairline text-ink"
                             >
                               <span
                                 className="w-1.5 h-1.5 rounded-full"
@@ -230,8 +230,8 @@ export function StationEconomiesPanel({
                         </div>
                       </div>
                     ) : (
-                      <div className="flex items-center gap-1.5 text-[10px]">
-                        <span className="inline-flex items-center gap-1.5 px-1.5 py-0.5 border border-[#242936] bg-[#161922] text-[#E6E8EE]">
+                      <div className="flex items-center gap-1.5 text-micro">
+                        <span className="inline-flex items-center gap-1.5 px-1.5 py-0.5 border border-hairline bg-surface-elevated text-ink">
                           <span
                             className="w-1.5 h-1.5 rounded-full"
                             style={{
@@ -242,7 +242,7 @@ export function StationEconomiesPanel({
                           />
                           {st.primaryEconomy ?? "Economy Unknown"}
                         </span>
-                        <span className="text-[9px] text-[#5A6275]">
+                        <span className="text-micro text-ink-tertiary">
                           Dock to capture exact split
                         </span>
                       </div>
@@ -254,7 +254,7 @@ export function StationEconomiesPanel({
                         {highlightedServices.map((svc) => (
                           <span
                             key={svc.match}
-                            className="px-1.5 py-0.5 text-[9px] border border-[#3B9EFF]/35 bg-[#3B9EFF]/10 text-[#6CC6FF]"
+                            className="px-1.5 py-0.5 text-micro border border-accent/35 bg-accent/10 text-accent-hi"
                           >
                             {svc.label}
                           </span>

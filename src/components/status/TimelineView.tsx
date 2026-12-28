@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { logSilentError } from "../../lib/diagnostics/errorReporter";
 import {
   ArrowUpDown,
   BookOpen,
@@ -22,21 +23,21 @@ function sigBadge(sig: string): { label: string; dot: string; pill: string } {
   if (sig === "major_era") {
     return {
       label: "MAJOR ERA",
-      dot: "bg-[#F04E5E] shadow-[0_0_8px_rgba(240,78,94,0.7)]",
-      pill: "border-[#D93848]/60 bg-[#D93848]/15 text-[#F04E5E]",
+      dot: "bg-status-warning shadow-[0_0_8px_rgba(240,78,94,0.7)]",
+      pill: "border-status-critical/60 bg-status-critical/15 text-status-warning",
     };
   }
   if (sig === "arc_milestone") {
     return {
       label: "ARC MILESTONE",
-      dot: "bg-[#3B9EFF]",
-      pill: "border-[#3B9EFF]/50 bg-[#3B9EFF]/15 text-[#6CC6FF]",
+      dot: "bg-accent",
+      pill: "border-accent/50 bg-accent/15 text-accent-hi",
     };
   }
   return {
     label: "NOTABLE",
-    dot: "bg-[#4FB39A]",
-    pill: "border-[#4FB39A]/40 bg-[#4FB39A]/10 text-[#4FB39A]",
+    dot: "bg-status-complete",
+    pill: "border-status-complete/40 bg-status-complete/10 text-status-complete",
   };
 }
 
@@ -53,13 +54,19 @@ export function TimelineView() {
   const [loadedSources, setLoadedSources] = useState<CrossRefHit[]>([]);
   const [expandedSourceId, setExpandedSourceId] = useState<string | null>(null);
 
+  const [loadErr, setLoadErr] = useState<string | null>(null);
+
   useEffect(() => {
     void listTimelineEvents()
       .then((rows) => {
         setEvents(rows);
+        setLoadErr(null);
         if (rows.length > 0) setSelectedId(rows[0].eventId);
       })
-      .catch(() => {});
+      .catch((err) => {
+        logSilentError("timeline:listTimelineEvents", err);
+        setLoadErr("Couldn't load timeline events.");
+      });
   }, []);
 
   const eraOptions = useMemo(() => {
@@ -167,39 +174,39 @@ export function TimelineView() {
   };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#07080B]">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-surface-canvas">
       {/* Timeline Header + Era Pills + Significance & Entity Filters */}
-      <header className="border-b border-[#262D3D] bg-[#11141C]/95 px-5 py-3 shrink-0 space-y-2.5">
+      <header className="border-b border-hairline bg-surface-panel/95 px-5 py-3 shrink-0 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-base font-display font-semibold text-[#EEF1F7] flex items-center gap-2.5">
-              <Clock className="w-4 h-4 text-[#6CC6FF] shrink-0" />
+            <h1 className="text-base font-display font-semibold text-ink flex items-center gap-2.5">
+              <Clock className="w-4 h-4 text-accent-hi shrink-0" />
               <span>Galactic History Timeline (2026–3312)</span>
-              <span className="text-[10px] font-mono-tabular uppercase tracking-[0.14em] text-[#656E85]">
+              <span className="text-micro font-mono-tabular uppercase tracking-[0.14em] text-ink-tertiary">
                 · {filtered.length} / {events.length} events
               </span>
             </h1>
-            <p className="text-xs text-[#9AA3B5] mt-0.5">
+            <p className="text-xs text-ink-secondary mt-0.5">
               Chronological spine from World War III to HIP 88323 Trailblazers, linked to primary Codex, Beacon, and GalNet records.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-xs">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[#656E85] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-ink-tertiary absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Filter year, event, or summary..."
-                className="w-52 sm:w-64 pl-8 pr-2.5 py-1.5 bg-[#090A0D] border border-[#242936] text-xs text-[#E6E8EE] placeholder:text-[#5A6275] focus:outline-none focus:border-[#3B9EFF]"
+                className="w-52 sm:w-64 pl-8 pr-2.5 py-1.5 bg-surface-canvas border border-hairline text-xs text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-accent"
               />
             </div>
 
             <select
               value={sigFilter}
               onChange={(e) => setSigFilter(e.target.value as SigFilter)}
-              className="px-2.5 py-1.5 bg-[#090A0D] border border-[#242936] text-[11px] text-[#E6E8EE] focus:outline-none focus:border-[#3B9EFF]"
+              className="px-2.5 py-1.5 bg-surface-canvas border border-hairline text-caption text-ink focus:outline-none focus:border-accent"
             >
               <option value="all">Depth: All Events</option>
               <option value="arc_milestone">Depth: Major + Arc Milestones</option>
@@ -209,7 +216,7 @@ export function TimelineView() {
             <button
               type="button"
               onClick={() => setNewestFirst((v) => !v)}
-              className="px-2.5 py-1.5 border border-[#242936] bg-[#090A0D] text-[10px] uppercase text-[#8B93A7] hover:text-[#6CC6FF] hover:border-[#3B9EFF] inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-2.5 py-1.5 border border-hairline bg-surface-canvas text-micro uppercase text-ink-secondary hover:text-accent-hi hover:border-accent inline-flex items-center gap-1.5 cursor-pointer"
             >
               <ArrowUpDown className="w-3 h-3" />
               <span>{newestFirst ? "3312 → 2026" : "2026 → 3312"}</span>
@@ -218,7 +225,7 @@ export function TimelineView() {
         </div>
 
         {/* Era Jump Pills + Active Entity Filter */}
-        <div className="flex flex-wrap items-center gap-1.5 font-mono-tabular text-[10px] uppercase">
+        <div className="flex flex-wrap items-center gap-1.5 font-mono-tabular text-micro uppercase">
           {eraOptions.map(([era, count]) => {
             const isActive = activeEra === era;
             return (
@@ -228,12 +235,12 @@ export function TimelineView() {
                 onClick={() => setActiveEra(era)}
                 className={`px-2.5 py-1 border transition-colors cursor-pointer ${
                   isActive
-                    ? "border-[#3B9EFF] bg-[#3B9EFF]/18 text-[#EDF2FA]"
-                    : "border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#EDF2FA] hover:border-[#32394B]"
+                    ? "border-accent bg-accent/18 text-ink"
+                    : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink hover:border-line-strong"
                 }`}
               >
                 <span>{era}</span>
-                <span className="ml-1.5 text-[#5A6275]">{count}</span>
+                <span className="ml-1.5 text-ink-tertiary">{count}</span>
               </button>
             );
           })}
@@ -242,7 +249,7 @@ export function TimelineView() {
             <button
               type="button"
               onClick={() => setEntityFilter(null)}
-              className="ml-auto px-2.5 py-1 border border-[#4FB39A] bg-[#4FB39A]/15 text-[#4FB39A] inline-flex items-center gap-1.5 cursor-pointer"
+              className="ml-auto px-2.5 py-1 border border-status-complete bg-status-complete/15 text-status-complete inline-flex items-center gap-1.5 cursor-pointer"
             >
               <span>ENTITY: {entityFilter}</span>
               <X className="w-3 h-3" />
@@ -254,10 +261,14 @@ export function TimelineView() {
       {/* 3-Column Chronological Spine / Story Card / Related Rail */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
         {/* Left Vertical Timeline Spine */}
-        <aside className="w-72 sm:w-80 xl:w-96 border-r border-[#242936] bg-[#0B0D12]/90 overflow-y-auto shrink-0 divide-y divide-[#1A202D]">
+        <aside className="w-72 sm:w-80 xl:w-96 border-r border-hairline bg-surface-inset/90 overflow-y-auto shrink-0 divide-y divide-hairline">
           {filtered.length === 0 ? (
-            <div className="p-5 text-xs font-mono-tabular text-[#5A6275]">
-              No timeline events match your current filters.
+            <div
+              className={`p-5 text-xs font-mono-tabular ${loadErr && events.length === 0 ? "text-status-warning" : "text-ink-tertiary"}`}
+            >
+              {loadErr && events.length === 0
+                ? loadErr
+                : "No timeline events match your current filters."}
             </div>
           ) : (
             filtered.map((ev) => {
@@ -270,23 +281,23 @@ export function TimelineView() {
                   onClick={() => setSelectedId(ev.eventId)}
                   className={`w-full text-left px-4 py-2.5 transition-colors cursor-pointer flex items-start gap-3 ${
                     isSelected
-                      ? "bg-[#3B9EFF]/14 border-l-2 border-[#3B9EFF]"
-                      : "hover:bg-[#131722]/70 border-l-2 border-transparent"
+                      ? "bg-accent/14 border-l-2 border-accent"
+                      : "hover:bg-surface-panel/70 border-l-2 border-transparent"
                   }`}
                 >
                   <div className="pt-1.5 shrink-0">
                     <span className={`block w-2 h-2 rounded-full ${sb.dot}`} />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono-tabular uppercase">
-                      <span className="text-[#6CC6FF] font-semibold">
+                    <div className="flex items-center justify-between gap-2 text-micro font-mono-tabular uppercase">
+                      <span className="text-accent-hi font-semibold">
                         {ev.dateLabel}
                       </span>
-                      <span className="text-[#5A6275] text-[9px] truncate">
+                      <span className="text-ink-tertiary text-micro truncate">
                         {sb.label}
                       </span>
                     </div>
-                    <div className="text-xs font-medium text-[#EDF2FA] mt-0.5 line-clamp-2">
+                    <div className="text-xs font-medium text-ink mt-0.5 line-clamp-2">
                       {ev.title}
                     </div>
                   </div>
@@ -302,9 +313,9 @@ export function TimelineView() {
           <section className="flex-1 min-w-0 xl:overflow-y-auto p-5 lg:p-6 space-y-4">
             {active ? (
               <>
-                <article className="flex flex-col bg-[#101218]/92 border border-[#2B3345] shadow-[0_12px_36px_rgba(0,0,0,0.45)]">
-                  <div className="px-5 py-3 border-b border-[#242936] bg-[#141822]/90 flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-[10px] uppercase tracking-[0.16em]">
-                    <span className="text-[#6CC6FF]">{active.era}</span>
+                <article className="flex flex-col bg-surface-panel/92 border border-line-strong shadow-[0_12px_36px_rgba(0,0,0,0.45)]">
+                  <div className="px-5 py-3 border-b border-hairline bg-surface-elevated/90 flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-micro uppercase tracking-[0.16em]">
+                    <span className="text-accent-hi">{active.era}</span>
                     <div className="flex items-center gap-1.5">
                       <span
                         className={`px-2 py-0.5 border ${sigBadge(active.significance).pill}`}
@@ -315,34 +326,34 @@ export function TimelineView() {
                         type="button"
                         onClick={() => stepEvent(-1)}
                         title="Previous event"
-                        className="p-1 border border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#EDF2FA] hover:border-[#3B9EFF] cursor-pointer"
+                        className="p-1 border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink hover:border-accent cursor-pointer"
                       >
                         <ChevronLeft className="w-3.5 h-3.5" />
                       </button>
-                      <span className="text-[10px] text-[#5A6275] px-1">
+                      <span className="text-micro text-ink-tertiary px-1">
                         {activeIdx + 1}/{filtered.length}
                       </span>
                       <button
                         type="button"
                         onClick={() => stepEvent(1)}
                         title="Next event"
-                        className="p-1 border border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#EDF2FA] hover:border-[#3B9EFF] cursor-pointer"
+                        className="p-1 border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink hover:border-accent cursor-pointer"
                       >
                         <ChevronRight className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
 
-                  <div className="px-6 py-5 border-b border-[#242936]/80 space-y-1">
-                    <div className="text-xs font-mono-tabular text-[#4FB39A] uppercase tracking-[0.16em]">
+                  <div className="px-6 py-5 border-b border-hairline/80 space-y-1">
+                    <div className="text-xs font-mono-tabular text-status-complete uppercase tracking-[0.16em]">
                       {active.dateLabel}
                     </div>
-                    <h2 className="text-xl font-display font-semibold text-[#EDF2FA] tracking-wide">
+                    <h2 className="text-xl font-display font-semibold text-ink tracking-wide">
                       {active.title}
                     </h2>
                   </div>
 
-                  <div className="p-6 text-[13.5px] leading-7 text-[#D4DAE6]">
+                  <div className="p-6 text-body leading-7 text-ink">
                     {active.summary}
                   </div>
 
@@ -351,13 +362,13 @@ export function TimelineView() {
                     active.entities.orgs.length > 0 ||
                     active.entities.systems.length > 0 ||
                     active.entities.artifacts.length > 0) && (
-                    <div className="px-6 pb-5 pt-3 border-t border-[#242936]/70 flex flex-wrap gap-2 font-mono-tabular text-[10px]">
+                    <div className="px-6 pb-5 pt-3 border-t border-hairline/70 flex flex-wrap gap-2 font-mono-tabular text-micro">
                       {active.entities.persons.map((p) => (
                         <button
                           key={`p-${p}`}
                           type="button"
                           onClick={() => setEntityFilter(p)}
-                          className="px-2 py-0.5 border border-[#6CC6FF]/40 bg-[#3B9EFF]/10 text-[#6CC6FF] hover:border-[#6CC6FF] inline-flex items-center gap-1 cursor-pointer"
+                          className="px-2 py-0.5 border border-accent-hi/40 bg-accent/10 text-accent-hi hover:border-accent-hi inline-flex items-center gap-1 cursor-pointer"
                         >
                           <User className="w-3 h-3" />
                           <span>{p}</span>
@@ -368,7 +379,7 @@ export function TimelineView() {
                           key={`o-${o}`}
                           type="button"
                           onClick={() => setEntityFilter(o)}
-                          className="px-2 py-0.5 border border-[#D99B38]/40 bg-[#D99B38]/10 text-[#F0B44C] hover:border-[#F0B44C] inline-flex items-center gap-1 cursor-pointer"
+                          className="px-2 py-0.5 border border-status-active/40 bg-status-active/10 text-status-active hover:border-status-active inline-flex items-center gap-1 cursor-pointer"
                         >
                           <Building2 className="w-3 h-3" />
                           <span>{o}</span>
@@ -379,7 +390,7 @@ export function TimelineView() {
                           key={`s-${s}`}
                           type="button"
                           onClick={() => setEntityFilter(s)}
-                          className="px-2 py-0.5 border border-[#4FB39A]/40 bg-[#4FB39A]/10 text-[#4FB39A] hover:border-[#4FB39A] inline-flex items-center gap-1 cursor-pointer"
+                          className="px-2 py-0.5 border border-status-complete/40 bg-status-complete/10 text-status-complete hover:border-status-complete inline-flex items-center gap-1 cursor-pointer"
                         >
                           <Compass className="w-3 h-3" />
                           <span>{s}</span>
@@ -390,7 +401,7 @@ export function TimelineView() {
                           key={`a-${a}`}
                           type="button"
                           onClick={() => setEntityFilter(a)}
-                          className="px-2 py-0.5 border border-[#C084FC]/40 bg-[#C084FC]/10 text-[#C084FC] hover:border-[#C084FC] inline-flex items-center gap-1 cursor-pointer"
+                          className="px-2 py-0.5 border border-accent-hi/40 bg-accent-hi/10 text-accent-hi hover:border-accent-hi inline-flex items-center gap-1 cursor-pointer"
                         >
                           <Box className="w-3 h-3" />
                           <span>{a}</span>
@@ -403,8 +414,8 @@ export function TimelineView() {
                 {/* Primary Source Proof Records (Expandable Verbatim Text) */}
                 {loadedSources.length > 0 && (
                   <div className="space-y-2.5">
-                    <div className="text-[10px] font-mono-tabular uppercase tracking-[0.16em] text-[#8B93A7] flex items-center gap-1.5">
-                      <BookOpen className="w-3.5 h-3.5 text-[#6CC6FF]" />
+                    <div className="text-micro font-mono-tabular uppercase tracking-[0.16em] text-ink-secondary flex items-center gap-1.5">
+                      <BookOpen className="w-3.5 h-3.5 text-accent-hi" />
                       <span>Primary Archive Sources ({loadedSources.length})</span>
                     </div>
                     {loadedSources.map((src) => {
@@ -412,27 +423,27 @@ export function TimelineView() {
                       return (
                         <div
                           key={src.id}
-                          className="border border-[#242936] bg-[#101218]/92"
+                          className="border border-hairline bg-surface-panel/92"
                         >
                           <button
                             type="button"
                             onClick={() =>
                               setExpandedSourceId(open ? null : src.id)
                             }
-                            className="w-full px-4 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[#161922] cursor-pointer font-mono-tabular text-[11px]"
+                            className="w-full px-4 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-surface-hover cursor-pointer font-mono-tabular text-caption"
                           >
                             <span className="inline-flex items-center gap-2 min-w-0">
-                              <FileText className="w-3.5 h-3.5 text-[#6CC6FF] shrink-0" />
-                              <span className="text-[#EDF2FA] truncate">
+                              <FileText className="w-3.5 h-3.5 text-accent-hi shrink-0" />
+                              <span className="text-ink truncate">
                                 {src.title}
                               </span>
                             </span>
-                            <span className="text-[10px] text-[#5A6275] uppercase shrink-0">
+                            <span className="text-micro text-ink-tertiary uppercase shrink-0">
                               {src.source} · {open ? "HIDE" : "READ"}
                             </span>
                           </button>
                           {open && (
-                            <div className="px-5 py-4 border-t border-[#242936] text-[12.5px] leading-6 text-[#C5CCD9] whitespace-pre-wrap">
+                            <div className="px-5 py-4 border-t border-hairline text-body-sm leading-6 text-ink whitespace-pre-wrap">
                               {src.source === "beacon"
                                 ? src.body.replace(/\s*\/\s*/g, "\n\n")
                                 : src.body}
@@ -445,42 +456,42 @@ export function TimelineView() {
                 )}
               </>
             ) : (
-              <div className="p-6 border border-[#242936] bg-[#101218]/90 text-xs font-mono-tabular text-[#8B93A7]">
+              <div className="p-6 border border-hairline bg-surface-panel/90 text-xs font-mono-tabular text-ink-secondary">
                 Select an event on the timeline spine to inspect its details and primary sources.
               </div>
             )}
           </section>
 
           {/* Right Related Events Rail */}
-          <aside className="xl:w-80 2xl:w-96 border-t xl:border-t-0 xl:border-l border-[#242936] bg-[#0B0D12]/90 p-4 space-y-4 shrink-0 xl:overflow-y-auto font-mono-tabular">
+          <aside className="xl:w-80 2xl:w-96 border-t xl:border-t-0 xl:border-l border-hairline bg-surface-inset/90 p-4 space-y-4 shrink-0 xl:overflow-y-auto font-mono-tabular">
             {active && (
               <>
-                <div className="border border-[#242936] bg-[#101218] p-3.5 space-y-2 text-[11px]">
-                  <div className="text-[10px] uppercase tracking-[0.14em] text-[#EDF2FA]">
+                <div className="border border-hairline bg-surface-panel p-3.5 space-y-2 text-caption">
+                  <div className="text-micro uppercase tracking-[0.14em] text-ink">
                     Event Dossier
                   </div>
-                  <div className="flex justify-between gap-2 text-[#8B93A7]">
+                  <div className="flex justify-between gap-2 text-ink-secondary">
                     <span>Year</span>
-                    <span className="text-[#6CC6FF]">{active.yearStart}</span>
+                    <span className="text-accent-hi">{active.yearStart}</span>
                   </div>
-                  <div className="flex justify-between gap-2 text-[#8B93A7]">
+                  <div className="flex justify-between gap-2 text-ink-secondary">
                     <span>Significance</span>
-                    <span className="text-[#E6E8EE] uppercase">
+                    <span className="text-ink uppercase">
                       {active.significance.replace("_", " ")}
                     </span>
                   </div>
-                  <div className="flex justify-between gap-2 text-[#8B93A7]">
+                  <div className="flex justify-between gap-2 text-ink-secondary">
                     <span>Linked Sources</span>
-                    <span className="text-[#4FB39A]">{loadedSources.length}</span>
+                    <span className="text-status-complete">{loadedSources.length}</span>
                   </div>
-                  <div className="text-[10px] text-[#5A6275] pt-1 border-t border-[#242936]/70">
+                  <div className="text-micro text-ink-tertiary pt-1 border-t border-hairline/70">
                     Click any Person, Org, System, or Artifact pill on the card to isolate its full timeline.
                   </div>
                 </div>
 
                 {relatedEvents.length > 0 && (
-                  <div className="border border-[#242936] bg-[#101218] p-3.5 space-y-2">
-                    <div className="text-[10px] uppercase tracking-[0.14em] text-[#4FB39A]">
+                  <div className="border border-hairline bg-surface-panel p-3.5 space-y-2">
+                    <div className="text-micro uppercase tracking-[0.14em] text-status-complete">
                       Connected Across Time ({relatedEvents.length})
                     </div>
                     <div className="space-y-1.5">
@@ -492,12 +503,12 @@ export function TimelineView() {
                             setActiveEra("ALL");
                             setSelectedId(ev.eventId);
                           }}
-                          className="w-full text-left p-2 border border-[#242936] bg-[#090A0D] hover:border-[#3B9EFF] cursor-pointer"
+                          className="w-full text-left p-2 border border-hairline bg-surface-canvas hover:border-accent cursor-pointer"
                         >
-                          <div className="text-[10px] text-[#6CC6FF]">
+                          <div className="text-micro text-accent-hi">
                             {ev.dateLabel}
                           </div>
-                          <div className="text-[11px] text-[#EDF2FA] line-clamp-2 mt-0.5">
+                          <div className="text-caption text-ink line-clamp-2 mt-0.5">
                             {ev.title}
                           </div>
                         </button>

@@ -99,10 +99,7 @@ pub async fn run_pkce_login(client_id: &str) -> Result<FrontierTokens, String> {
     .await
     .map_err(|e| format!("callback join: {e}"))??;
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(|e| format!("http client: {e}"))?;
+    let client = crate::shared_http_client();
 
     let resp = client
         .post(CAPI_TOKEN_URL)
@@ -159,10 +156,7 @@ async fn ensure_fresh_access_token(tokens: &FrontierTokens) -> Result<FrontierTo
         return Err("Frontier cAPI token expired and no refresh token is available; re-link Frontier Auth.".to_string());
     };
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(|e| format!("http client: {e}"))?;
+    let client = crate::shared_http_client();
 
     let resp = client
         .post(CAPI_TOKEN_URL)
@@ -364,11 +358,7 @@ pub async fn fetch_fleetcarrier_capi(
         .ok_or_else(|| "Frontier cAPI is not linked yet. Connect Frontier Auth first.".to_string())?;
     let fresh = ensure_fresh_access_token(&stored).await?;
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .user_agent("AI-Relic-YTEC/0.1")
-        .build()
-        .map_err(|e| format!("http client: {e}"))?;
+    let client = crate::shared_http_client();
 
     let resp = client
         .get(CAPI_FLEETCARRIER_URL)

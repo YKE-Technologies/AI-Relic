@@ -10,6 +10,10 @@ use std::path::Path;
 // Official Frontier Status.json Flags bitmask
 pub const FLAG_DOCKED: u64 = 1 << 0;
 pub const FLAG_LANDED: u64 = 1 << 1;
+/// Plan 35 M35.3a — Landing Gear Down.
+pub const FLAG_LANDING_GEAR_DOWN: u64 = 1 << 2;
+/// Plan 35 M35.3a — Cargo Scoop Deployed.
+pub const FLAG_CARGO_SCOOP_DEPLOYED: u64 = 1 << 9;
 pub const FLAG_SUPERCRUISE: u64 = 1 << 4;
 pub const FLAG_FSD_MASS_LOCKED: u64 = 1 << 16;
 pub const FLAG_FSD_CHARGING: u64 = 1 << 17;
@@ -41,6 +45,8 @@ pub struct PilotKinematicAnchor {
     pub handle: Option<String>,
     pub ship_type: Option<String>,
     pub is_self: bool,
+    #[serde(default)]
+    pub system_address: Option<i64>,
     pub in_hip88323: bool,
     /// "docked" | "surface_or_orbital" | "glide" | "normal_space" | "supercruise_transit" | "deep_space_sc" | "offline"
     pub mode: String,
@@ -67,6 +73,83 @@ pub struct LiveTelemetrySnapshot {
     pub remote_anchors: Vec<PilotKinematicAnchor>,
     pub privacy_mode: String,
     pub pace_factor: f64,
+    /// Plan 35 M35.3a — own-ship Status.json flags for the deterministic Layer 1 ship voice.
+    #[serde(default)]
+    pub ship_voice: ShipVoiceFlags,
+    /// Plan 35 M35.3a — recent ship-voice journal events (oldest first).
+    #[serde(default)]
+    pub ship_voice_events: Vec<crate::journal::ship_voice::ShipVoiceJournalEvent>,
+    #[serde(default)]
+    pub ship_voice_seq: u64,
+    /// Plan 49: live cockpit readout from Status.json (local only, never persisted).
+    #[serde(default)]
+    pub cockpit: CockpitStatus,
+}
+
+/// Plan 49: Status.json fields the cockpit strip shows. Every field is optional so a
+/// Status.json written mid-transition (or after the game exits) simply yields nulls.
+///
+/// 'pips' keeps the raw Status.json values, which are half-pips: 8 = 4 pips, 2 = 1 pip,
+/// 1 = half a pip. The UI divides by two for display.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CockpitStatus {
+    pub pips: Option<[u8; 3]>,
+    pub fire_group: Option<i64>,
+    pub gui_focus: Option<i64>,
+    pub legal_state: Option<String>,
+    pub balance: Option<i64>,
+    pub cargo: Option<f64>,
+    /// Status.json timestamp of the payload these values came from.
+    pub status_timestamp: Option<String>,
+}
+
+/// Plan 49: decode the cockpit fields of a Status.json payload. Pure, no DB access.
+pub fn parse_cockpit_status(raw: &Value) -> CockpitStatus {
+    let pips = raw
+        .get("Pips")
+        .and_then(Value::as_array)
+        .filter(|a| a.len() == 3)
+        .and_then(|a| {
+            let mut out = [0u8; 3];
+            for (i, v) in a.iter().enumerate() {
+                let n = v.as_u64().or_else(|| v.as_f64().map(|f| f.round().max(0.0) as u64))?;
+                out[i] = n.min(8) as u8;
+            }
+            Some(out)
+        });
+    CockpitStatus {
+        pips,
+        fire_group: raw.get("FireGroup").and_then(Value::as_i64),
+        gui_focus: raw.get("GuiFocus").and_then(Value::as_i64),
+        legal_state: raw
+            .get("LegalState")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
+        balance: raw.get("Balance").and_then(Value::as_i64),
+        cargo: raw.get("Cargo").and_then(Value::as_f64),
+        status_timestamp: raw
+            .get("timestamp")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+    }
+}
+
+/// Plan 35 M35.3a — decoded Status.json bits used by the Layer 1 ship voice.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShipVoiceFlags {
+    /// True once a real Status.json payload has been decoded.
+    pub status_seen: bool,
+    pub landing_gear_down: bool,
+    pub cargo_scoop_deployed: bool,
+    pub fsd_charging: bool,
+    pub supercruise: bool,
+    pub docked: bool,
+    pub landed: bool,
+    pub glide: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -82,6 +165,9 @@ pub struct LiveTelemetryRuntime {
     pub leg_departed_at_utc: Option<f64>,
     pub privacy_mode: String,
     pub pace_factor: f64,
+    pub ship_voice: ShipVoiceFlags,
+    /// Plan 49: latest cockpit readout (in memory only).
+    pub cockpit: CockpitStatus,
 }
 
 impl LiveTelemetryRuntime {
@@ -107,6 +193,10 @@ impl LiveTelemetryRuntime {
             } else {
                 self.pace_factor
             },
+            ship_voice: self.ship_voice,
+            ship_voice_events: crate::journal::ship_voice::recent_events().0,
+            ship_voice_seq: crate::journal::ship_voice::recent_events().1,
+            cockpit: self.cockpit.clone(),
         }
     }
 
@@ -136,12 +226,41 @@ impl LiveTelemetryRuntime {
         let has_lat_long = (flags & FLAG_HAS_LAT_LONG) != 0;
         let is_glide = (flags2 & FLAG2_GLIDE_MODE) != 0;
 
+        // Plan 35 M35.3a: decode ship-voice flags (own ship, local only).
+        self.ship_voice = ShipVoiceFlags {
+            status_seen: raw.get("Flags").and_then(Value::as_u64).is_some(),
+            landing_gear_down: (flags & FLAG_LANDING_GEAR_DOWN) != 0,
+            cargo_scoop_deployed: (flags & FLAG_CARGO_SCOOP_DEPLOYED) != 0,
+            fsd_charging: (flags & FLAG_FSD_CHARGING) != 0,
+            supercruise: is_supercruise,
+            docked: is_docked,
+            landed: (flags & FLAG_LANDED) != 0,
+            glide: is_glide,
+        };
+
+        // Plan 49: cockpit readout stays in memory; no DB writes for pips or balance.
+        self.cockpit = parse_cockpit_status(raw);
+
         let in_hip = pilot.current_system_address == Some(HIP_88323_ADDRESS)
             || pilot
                 .current_system
                 .as_deref()
                 .map(|s| s.eq_ignore_ascii_case(HIP_88323_NAME))
                 .unwrap_or(false);
+        let current_sys_addr = pilot
+            .current_system_address
+            .or_else(|| {
+                pilot
+                    .current_system
+                    .as_deref()
+                    .and_then(|n| db::find_managed_system_by_name(conn, n))
+            })
+            .or(if in_hip { Some(HIP_88323_ADDRESS) } else { None });
+        let in_managed = in_hip
+            || current_sys_addr
+                .map(|addr| db::is_managed_system(conn, addr))
+                .unwrap_or(false);
+        let query_sys_addr = current_sys_addr.unwrap_or(HIP_88323_ADDRESS);
 
         // Fuel burn rate detection for SCO (Supercruise Overcharge)
         let fuel_main = raw
@@ -181,7 +300,8 @@ impl LiveTelemetryRuntime {
                 .or_else(|| pilot.current_body_name.clone());
             match (lat, lon, body_name) {
                 (Some(latitude_deg), Some(longitude_deg), Some(bname)) => {
-                    let body_id = resolve_body_id_by_name(conn, &bname).or(pilot.current_body_id);
+                    let body_id = resolve_body_id_by_name(conn, query_sys_addr, &bname)
+                        .or(pilot.current_body_id);
                     if let Some(bid) = body_id {
                         self.last_known_body_id = Some(bid);
                     }
@@ -201,7 +321,7 @@ impl LiveTelemetryRuntime {
             None
         };
 
-        // Parse live Destination target (if locked inside HIP 88323)
+        // Parse live Destination target (if locked inside any registered managed colony)
         let dest_obj = raw.get("Destination");
         let dest_sys = dest_obj
             .and_then(|d| d.get("System"))
@@ -213,19 +333,24 @@ impl LiveTelemetryRuntime {
             .map(str::to_string)
             .filter(|s| !s.trim().is_empty());
 
-        let dest_body_id = if dest_sys == Some(HIP_88323_ADDRESS) || (dest_sys.is_none() && in_hip)
-        {
-            resolve_destination_body_id(conn, dest_raw_body, dest_name.as_deref())
+        let dest_in_current = dest_sys == current_sys_addr || (dest_sys.is_none() && in_managed);
+        let dest_body_id = if in_managed && dest_in_current {
+            resolve_destination_body_id(
+                conn,
+                query_sys_addr,
+                pilot.current_system.as_deref(),
+                dest_raw_body,
+                dest_name.as_deref(),
+            )
         } else {
             None
         };
 
-        // Empirically log dynamic surface POIs locked in the Nav Panel (e.g. Irregular Markers, Crash Site, Artificial Structure)
-        // once per distinct lock so AI-Relic tracks whether they persist across multiple days/sessions.
-        if in_hip && dest_sys == Some(HIP_88323_ADDRESS) {
+        // Empirically log dynamic surface POIs locked in the Nav Panel for any managed colony
+        if in_managed && dest_sys == current_sys_addr {
             if let (Some(bid), Some(ref dname)) = (dest_body_id, &dest_name) {
-                if is_dynamic_surface_poi_name(conn, dname) {
-                    let poi_dedup = format!("{bid}::{}", dname.to_ascii_lowercase());
+                if is_dynamic_surface_poi_name(conn, query_sys_addr, pilot.current_system.as_deref(), dname) {
+                    let poi_dedup = format!("{query_sys_addr}::{bid}::{}", dname.to_ascii_lowercase());
                     if self.last_logged_poi_key.as_deref() != Some(poi_dedup.as_str()) {
                         let (lat, lon) = match &lat_lon_alt {
                             Some(l) if l.body_id == Some(bid) => {
@@ -233,8 +358,9 @@ impl LiveTelemetryRuntime {
                             }
                             _ => (None, None),
                         };
-                        let _ = db::record_surface_poi(
+                        let _ = db::record_surface_poi_for_system(
                             conn,
+                            query_sys_addr,
                             bid,
                             dname,
                             "human_poi",
@@ -261,9 +387,19 @@ impl LiveTelemetryRuntime {
             .or(pilot.current_body_id)
             .or(Some(1)); // Star A arrival fallback inside HIP 88323
 
-        // Determine honest 3-tier flight mode & confidence
-        let (mode, confidence) = if !in_hip {
-            ("offline".to_string(), "sector_only".to_string())
+        // Determine honest 3-tier flight mode & confidence across any managed colony (and basic status elsewhere)
+        let (mode, confidence) = if !in_managed {
+            if is_docked || pilot.docked {
+                ("docked".to_string(), "exact".to_string())
+            } else if is_glide && lat_lon_alt.is_some() {
+                ("glide".to_string(), "exact".to_string())
+            } else if lat_lon_alt.is_some() {
+                ("surface_or_orbital".to_string(), "exact".to_string())
+            } else if is_supercruise {
+                ("deep_space_sc".to_string(), "sector_only".to_string())
+            } else {
+                ("offline".to_string(), "sector_only".to_string())
+            }
         } else if is_docked || pilot.docked {
             ("docked".to_string(), "exact".to_string())
         } else if is_glide && lat_lon_alt.is_some() {
@@ -307,6 +443,7 @@ impl LiveTelemetryRuntime {
             handle: profile.handle.clone(),
             ship_type: pilot.ship_type.clone(),
             is_self: true,
+            system_address: current_sys_addr,
             in_hip88323: in_hip,
             mode,
             confidence,
@@ -342,6 +479,7 @@ impl LiveTelemetryRuntime {
                 .as_deref()
                 .map(|s| s.eq_ignore_ascii_case(HIP_88323_NAME))
                 .unwrap_or(false);
+        let has_sys = in_hip || pilot.current_system_address.is_some();
         let now_rfc = pilot
             .updated_at
             .clone()
@@ -351,7 +489,7 @@ impl LiveTelemetryRuntime {
             .unwrap_or_else(|_| Utc::now().timestamp_millis() as f64 / 1000.0);
 
         self.last_known_body_id = pilot.current_body_id;
-        let mode = if !in_hip {
+        let mode = if !has_sys {
             "offline"
         } else if pilot.docked {
             "docked"
@@ -368,6 +506,7 @@ impl LiveTelemetryRuntime {
             handle: profile.handle.clone(),
             ship_type: pilot.ship_type.clone(),
             is_self: true,
+            system_address: pilot.current_system_address.or(if in_hip { Some(HIP_88323_ADDRESS) } else { None }),
             in_hip88323: in_hip,
             mode: mode.to_string(),
             confidence: if in_hip { "exact" } else { "sector_only" }.to_string(),
@@ -408,14 +547,18 @@ pub fn read_status_json_file(dir: &Path) -> Option<Value> {
     serde_json::from_str::<Value>(trimmed).ok()
 }
 
-pub fn resolve_body_id_by_name(conn: &Connection, body_name: &str) -> Option<i64> {
+pub fn resolve_body_id_by_name(
+    conn: &Connection,
+    system_address: i64,
+    body_name: &str,
+) -> Option<i64> {
     let clean = body_name.trim();
     if clean.is_empty() {
         return None;
     }
     conn.query_row(
-        "SELECT body_id FROM system_bodies WHERE LOWER(name) = LOWER(?1) LIMIT 1",
-        params![clean],
+        "SELECT body_id FROM system_bodies WHERE system_address = ?1 AND LOWER(name) = LOWER(?2) LIMIT 1",
+        params![system_address, clean],
         |r| r.get::<_, i64>(0),
     )
     .optional()
@@ -425,15 +568,17 @@ pub fn resolve_body_id_by_name(conn: &Connection, body_name: &str) -> Option<i64
 
 pub fn resolve_destination_body_id(
     conn: &Connection,
+    system_address: i64,
+    system_name: Option<&str>,
     raw_body: Option<i64>,
     dest_name: Option<&str>,
 ) -> Option<i64> {
     if let Some(bid) = raw_body {
-        if bid > 0 {
+        if bid >= 0 {
             let exists = conn
                 .query_row(
-                    "SELECT body_id FROM system_bodies WHERE body_id = ?1",
-                    params![bid],
+                    "SELECT body_id FROM system_bodies WHERE system_address = ?1 AND body_id = ?2",
+                    params![system_address, bid],
                     |r| r.get::<_, i64>(0),
                 )
                 .optional()
@@ -450,15 +595,15 @@ pub fn resolve_destination_body_id(
         return None;
     }
 
-    if let Some(bid) = resolve_body_id_by_name(conn, name) {
+    if let Some(bid) = resolve_body_id_by_name(conn, system_address, name) {
         return Some(bid);
     }
 
-    // Check active construction depots by station_name
+    // Check active construction depots in this system by station_name
     if let Some(bid) = conn
         .query_row(
-            "SELECT body_id FROM active_depots WHERE LOWER(station_name) = LOWER(?1) AND body_id IS NOT NULL LIMIT 1",
-            params![name],
+            "SELECT body_id FROM active_depots WHERE system_address = ?1 AND LOWER(station_name) = LOWER(?2) AND body_id IS NOT NULL LIMIT 1",
+            params![system_address, name],
             |r| r.get::<_, i64>(0),
         )
         .optional()
@@ -468,11 +613,11 @@ pub fn resolve_destination_body_id(
         return Some(bid);
     }
 
-    // Check staged HIP 88323 carriers by callsign or name
+    // Check permanent stations in this system by name
     if let Some(bid) = conn
         .query_row(
-            "SELECT parked_body_id FROM fleet_carriers WHERE parked_body_id IS NOT NULL AND (LOWER(callsign) = LOWER(?1) OR LOWER(COALESCE(name, '')) = LOWER(?1) OR LOWER(?1) LIKE '%' || LOWER(callsign) || '%') LIMIT 1",
-            params![name],
+            "SELECT body_id FROM system_stations WHERE system_address = ?1 AND LOWER(name) = LOWER(?2) AND body_id IS NOT NULL LIMIT 1",
+            params![system_address, name],
             |r| r.get::<_, i64>(0),
         )
         .optional()
@@ -480,35 +625,59 @@ pub fn resolve_destination_body_id(
         .flatten()
     {
         return Some(bid);
+    }
+
+    // Check staged carriers in this system by callsign or name
+    if let Some(sys_n) = system_name.filter(|s| !s.trim().is_empty()) {
+        if let Some(bid) = conn
+            .query_row(
+                "SELECT parked_body_id FROM fleet_carriers WHERE LOWER(COALESCE(current_system, '')) = LOWER(?1) AND parked_body_id IS NOT NULL AND (LOWER(callsign) = LOWER(?2) OR LOWER(COALESCE(name, '')) = LOWER(?2) OR LOWER(?2) LIKE '%' || LOWER(callsign) || '%') LIMIT 1",
+                params![sys_n, name],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
+        {
+            return Some(bid);
+        }
     }
 
     // Fallback: match Star A if destination is root system or primary star
-    if name.eq_ignore_ascii_case(HIP_88323_NAME) {
+    if system_address == HIP_88323_ADDRESS && name.eq_ignore_ascii_case(HIP_88323_NAME) {
         return Some(1);
     }
     None
 }
 
-/// Returns true when a locked HIP 88323 `Destination.Name` is a surface/dynamic POI rather than
+/// Returns true when a locked managed-colony `Destination.Name` is a surface/dynamic POI rather than
 /// a body, permanent station, active construction depot, or Fleet Carrier.
-fn is_dynamic_surface_poi_name(conn: &Connection, name: &str) -> bool {
+fn is_dynamic_surface_poi_name(
+    conn: &Connection,
+    system_address: i64,
+    system_name: Option<&str>,
+    name: &str,
+) -> bool {
     let clean = name.trim();
     if clean.is_empty()
         || clean.starts_with('$')
         || clean.eq_ignore_ascii_case(HIP_88323_NAME)
+        || system_name
+            .map(|sn| clean.eq_ignore_ascii_case(sn))
+            .unwrap_or(false)
         || clean.to_ascii_lowercase().contains("construction site")
         || clean.to_ascii_lowercase().contains("resource extraction")
         || clean.to_ascii_lowercase().contains("nav beacon")
     {
         return false;
     }
-    if resolve_body_id_by_name(conn, clean).is_some() {
+    if resolve_body_id_by_name(conn, system_address, clean).is_some() {
         return false;
     }
     let known_station: bool = conn
         .query_row(
-            "SELECT 1 FROM system_stations WHERE LOWER(name) = LOWER(?1) LIMIT 1",
-            params![clean],
+            "SELECT 1 FROM system_stations WHERE system_address = ?1 AND LOWER(name) = LOWER(?2) LIMIT 1",
+            params![system_address, clean],
             |_| Ok(true),
         )
         .optional()
@@ -520,8 +689,8 @@ fn is_dynamic_surface_poi_name(conn: &Connection, name: &str) -> bool {
     }
     let known_depot: bool = conn
         .query_row(
-            "SELECT 1 FROM active_depots WHERE LOWER(station_name) = LOWER(?1) LIMIT 1",
-            params![clean],
+            "SELECT 1 FROM active_depots WHERE system_address = ?1 AND LOWER(station_name) = LOWER(?2) LIMIT 1",
+            params![system_address, clean],
             |_| Ok(true),
         )
         .optional()
@@ -663,5 +832,39 @@ mod tests {
         let red = redact_anchor_for_publish(&docked_only).unwrap();
         assert_eq!(red.confidence, "sector_only");
         assert!(red.dest_body_id.is_none());
+    }
+    // Plan 49: cockpit fields from Status.json.
+    #[test]
+    fn cockpit_status_reads_pips_legal_state_balance_and_leaves_missing_null() {
+        let full = json!({
+            "timestamp": "2026-12-20T10:00:00Z",
+            "event": "Status",
+            "Flags": 0,
+            "Pips": [2, 8, 2],
+            "FireGroup": 1,
+            "GuiFocus": 0,
+            "Fuel": { "FuelMain": 20.0, "FuelReservoir": 0.5 },
+            "Cargo": 312.0,
+            "LegalState": "Clean",
+            "Balance": 145988673
+        });
+        let c = parse_cockpit_status(&full);
+        assert_eq!(c.pips, Some([2, 8, 2]));
+        assert_eq!(c.fire_group, Some(1));
+        assert_eq!(c.gui_focus, Some(0));
+        assert_eq!(c.legal_state.as_deref(), Some("Clean"));
+        assert_eq!(c.balance, Some(145988673));
+        assert_eq!(c.cargo, Some(312.0));
+
+        // Half pips are kept raw (odd values).
+        let half = parse_cockpit_status(&json!({ "Pips": [1, 3, 8] }));
+        assert_eq!(half.pips, Some([1, 3, 8]));
+
+        // Game-closed stub: only Flags. Everything stays null.
+        let stub = parse_cockpit_status(&json!({ "timestamp": "2026-12-28T08:22:08Z", "event": "Status", "Flags": 0 }));
+        assert_eq!(stub, CockpitStatus { status_timestamp: Some("2026-12-28T08:22:08Z".to_string()), ..Default::default() });
+
+        // Malformed pips are ignored rather than guessed.
+        assert_eq!(parse_cockpit_status(&json!({ "Pips": [2, 8] })).pips, None);
     }
 }

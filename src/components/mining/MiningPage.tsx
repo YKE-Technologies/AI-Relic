@@ -9,16 +9,25 @@ import {
   RotateCcw,
   Search,
   Sparkles,
+  Wrench,
 } from "lucide-react";
 import {
   getMiningSnapshot,
   resetMiningSession,
   type MiningSnapshot,
 } from "../../lib/ipc";
-import { reportActiveSubTab } from "../../lib/telemetry/appContext";
+import { useBridgeSubTab } from "../../lib/bridge/useBridgeSubTab";
+import { usePersistedSubTab } from "../../lib/shell/subTabMemory";
 import { useAppStore } from "../../store/appStore";
+import { EngineeringBenchTab } from "./EngineeringBenchTab";
 
-type MiningSubTab = "active" | "sites" | "materials";
+type MiningSubTab = "active" | "sites" | "materials" | "engineering";
+const MINING_TABS: readonly MiningSubTab[] = [
+  "active",
+  "sites",
+  "materials",
+  "engineering",
+];
 
 const MATERIAL_CATEGORIES = [
   { id: "all", label: "All" },
@@ -32,11 +41,16 @@ const MATERIAL_CATEGORIES = [
 
 export function MiningPage() {
   const snapshot = useAppStore((s) => s.snapshot);
+  const activeSystemName = snapshot?.systemName || "HIP 88323";
   const setActiveView = useAppStore((s) => s.setActiveView);
   const setSelectedBodyId = useAppStore((s) => s.setSelectedBodyId);
   const requestCameraFocus = useAppStore((s) => s.requestCameraFocus);
 
-  const [subTab, setSubTab] = useState<MiningSubTab>("active");
+  const [subTab, setSubTab] = usePersistedSubTab<MiningSubTab>(
+    "mining",
+    "active",
+    MINING_TABS
+  );
   const [mining, setMining] = useState<MiningSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -47,15 +61,15 @@ export function MiningPage() {
   const [matCat, setMatCat] = useState<string>("all");
   const [matSearch, setMatSearch] = useState("");
 
-  useEffect(() => {
-    reportActiveSubTab("mining", subTab);
-  }, [subTab]);
+  useBridgeSubTab("mining", MINING_TABS, subTab, setSubTab);
 
   const loadMining = useCallback(async () => {
     setLoading(true);
     try {
       const data = await getMiningSnapshot();
       setMining(data);
+    } catch (err) {
+      console.error("Failed to load mining snapshot", err);
     } finally {
       setLoading(false);
     }
@@ -144,32 +158,32 @@ export function MiningPage() {
   };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#07080B]">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-surface-canvas">
       {/* Page Header + Sub-Tab Bar */}
-      <header className="border-b border-[#262D3D] bg-[#11141C]/95 px-5 lg:px-7 pt-3.5 shrink-0">
+      <header className="border-b border-hairline bg-surface-panel/95 px-5 lg:px-7 pt-3.5 shrink-0">
         <div className="max-w-[1680px] mx-auto w-full space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
-              <h1 className="text-base font-display font-semibold text-[#EEF1F7] flex items-center gap-2.5 flex-wrap">
-                <Pickaxe className="w-4 h-4 text-[#D99B38] shrink-0" />
-                <span>HIP 88323 Mining &amp; Extraction</span>
+              <h1 className="text-base font-display font-semibold text-ink flex items-center gap-2.5 flex-wrap">
+                <Pickaxe className="w-4 h-4 text-status-active shrink-0" />
+                <span>{activeSystemName} Mining &amp; Extraction</span>
                 {isRhinoActive && (
-                  <span className="px-2 py-0.5 text-[10px] font-mono-tabular uppercase border border-[#4FB39A]/60 bg-[#4FB39A]/15 text-[#4FB39A]">
+                  <span className="px-2 py-0.5 text-micro font-mono-tabular uppercase border border-status-complete/60 bg-status-complete/15 text-status-complete">
                     Rhino Surface Mode
                     {mining?.activeBody ? ` · ${mining.activeBody}` : ""}
                   </span>
                 )}
               </h1>
-              <p className="text-xs text-[#9AA3B8] mt-0.5">
-                Rhino planetary mining, ring extraction hotspots, and engineering materials linked to HIP 88323 depots.
+              <p className="text-xs text-ink-secondary mt-0.5">
+                Rhino planetary mining, ring extraction hotspots, and engineering materials linked to {activeSystemName} depots.
               </p>
             </div>
 
-            <div className="flex items-center gap-2 font-mono-tabular text-[10px]">
+            <div className="flex items-center gap-2 font-mono-tabular text-micro">
               <button
                 type="button"
                 onClick={() => void handleResetSession()}
-                className="px-2.5 py-1 border border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#F5C97B] hover:border-[#D99B38]/60 inline-flex items-center gap-1.5 uppercase cursor-pointer"
+                className="px-2.5 py-1 border border-hairline bg-surface-canvas text-ink-secondary hover:text-status-active hover:border-status-active/60 inline-flex items-center gap-1.5 uppercase cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" />
                 <span>New Session</span>
@@ -178,7 +192,7 @@ export function MiningPage() {
                 type="button"
                 disabled={loading}
                 onClick={() => void loadMining()}
-                className="px-2.5 py-1 border border-[#242936] bg-[#090A0D] text-[#E6E8EE] hover:border-[#3B9EFF]/60 inline-flex items-center gap-1.5 uppercase cursor-pointer disabled:opacity-50"
+                className="px-2.5 py-1 border border-hairline bg-surface-canvas text-ink hover:border-accent/60 inline-flex items-center gap-1.5 uppercase cursor-pointer disabled:opacity-50"
               >
                 <RefreshCw className={`w-3 h-3 ${loading ? "animate-spin" : ""}`} />
                 <span>Refresh</span>
@@ -186,12 +200,13 @@ export function MiningPage() {
             </div>
           </div>
 
-          <nav className="flex items-center gap-1 font-mono-tabular text-[11px]">
+          <nav className="flex items-center gap-1 font-mono-tabular text-caption">
             {(
               [
                 { id: "active", label: "Active Run", Icon: Pickaxe },
-                { id: "sites", label: "HIP 88323 Sites", Icon: Compass },
+                { id: "sites", label: `${activeSystemName} Sites`, Icon: Compass },
                 { id: "materials", label: "Materials & Locker", Icon: Boxes },
+                { id: "engineering", label: "Engineering", Icon: Wrench },
               ] as const
             ).map(({ id, label, Icon }) => {
               const active = subTab === id;
@@ -202,13 +217,13 @@ export function MiningPage() {
                   onClick={() => setSubTab(id)}
                   className={`px-3 py-1.5 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors border-b-2 ${
                     active
-                      ? "border-[#D99B38] bg-[#D99B38]/12 text-[#EDF2FA]"
-                      : "border-transparent text-[#8B93A7] hover:text-[#E6E8EE] hover:bg-[#161922]/60"
+                      ? "border-status-active bg-status-active/12 text-ink"
+                      : "border-transparent text-ink-secondary hover:text-ink hover:bg-surface-elevated/60"
                   }`}
                 >
                   <Icon
                     className={`w-3.5 h-3.5 ${
-                      active ? "text-[#F5C97B]" : "text-[#8B93A7]"
+                      active ? "text-status-active" : "text-ink-secondary"
                     }`}
                   />
                   <span>{label}</span>
@@ -226,50 +241,50 @@ export function MiningPage() {
             <>
               {/* 4-Card KPI Strip */}
               <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                <div className="relic-kpi border-t-2 border-t-[#D99B38] px-4 py-3.5 space-y-1">
-                  <div className="text-[11px] font-display text-[#9AA3B8]">
+                <div className="relic-kpi border-t-2 border-t-status-active px-4 py-3.5 space-y-1">
+                  <div className="text-caption font-display text-ink-secondary">
                     Session Refined Yield
                   </div>
-                  <div className="text-2xl font-mono-tabular font-semibold text-[#F5C97B]">
+                  <div className="text-2xl font-mono-tabular font-semibold text-status-active">
                     {(mining?.totalRefinedTons ?? 0).toLocaleString()} t
                   </div>
-                  <div className="text-[11px] text-[#656E85]">
+                  <div className="text-caption text-ink-tertiary">
                     {mining?.sessionRefined.length ?? 0} mineral types refined
                   </div>
                 </div>
 
-                <div className="relic-kpi border-t-2 border-t-[#3B9EFF] px-4 py-3.5 space-y-1">
-                  <div className="text-[11px] font-display text-[#9AA3B8]">
+                <div className="relic-kpi border-t-2 border-t-accent px-4 py-3.5 space-y-1">
+                  <div className="text-caption font-display text-ink-secondary">
                     Extraction Rate
                   </div>
-                  <div className="text-2xl font-mono-tabular font-semibold text-[#6CC6FF]">
+                  <div className="text-2xl font-mono-tabular font-semibold text-accent-hi">
                     {(mining?.tonsPerHour ?? 0).toFixed(1)} t/hr
                   </div>
-                  <div className="text-[11px] text-[#656E85]">
+                  <div className="text-caption text-ink-tertiary">
                     {mining?.coresCracked ?? 0} asteroid cores cracked
                   </div>
                 </div>
 
-                <div className="relic-kpi border-t-2 border-t-[#4FB39A] px-4 py-3.5 space-y-1">
-                  <div className="text-[11px] font-display text-[#9AA3B8]">
+                <div className="relic-kpi border-t-2 border-t-status-complete px-4 py-3.5 space-y-1">
+                  <div className="text-caption font-display text-ink-secondary">
                     Raw Elements Collected
                   </div>
-                  <div className="text-2xl font-mono-tabular font-semibold text-[#4FB39A]">
+                  <div className="text-2xl font-mono-tabular font-semibold text-status-complete">
                     {(mining?.totalRawCollected ?? 0).toLocaleString()}
                   </div>
-                  <div className="text-[11px] text-[#656E85]">
+                  <div className="text-caption text-ink-tertiary">
                     {mining?.sessionRaw.length ?? 0} surface raw materials
                   </div>
                 </div>
 
-                <div className="relic-kpi border-t-2 border-t-[#3A445B] px-4 py-3.5 space-y-1">
-                  <div className="text-[11px] font-display text-[#9AA3B8]">
+                <div className="relic-kpi border-t-2 border-t-line-strong px-4 py-3.5 space-y-1">
+                  <div className="text-caption font-display text-ink-secondary">
                     Active Ship Cargo Hold
                   </div>
-                  <div className="text-2xl font-mono-tabular font-semibold text-[#EEF1F7]">
+                  <div className="text-2xl font-mono-tabular font-semibold text-ink">
                     {cargoCount.toLocaleString()}
                     {cargoCap > 0 ? (
-                      <span className="text-xs font-normal text-[#8B93A7]">
+                      <span className="text-xs font-normal text-ink-secondary">
                         {" "}
                         / {cargoCap.toLocaleString()} t
                       </span>
@@ -277,7 +292,7 @@ export function MiningPage() {
                       " t"
                     )}
                   </div>
-                  <div className="text-[11px] text-[#656E85] truncate">
+                  <div className="text-caption text-ink-tertiary truncate">
                     {snapshot?.pilot.shipType ?? "Ship telemetry synced via journal"}
                   </div>
                 </div>
@@ -286,23 +301,23 @@ export function MiningPage() {
               {/* Two-Pane Active Yield Board */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
                 {/* Refined Commodities */}
-                <section className="relic-panel p-4 space-y-3">
+                <section className="relic-panel relic-hud-frame p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-[#EDF2FA]">
-                      <Gem className="w-4 h-4 text-[#F5C97B]" />
+                    <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-ink">
+                      <Gem className="w-4 h-4 text-status-active" />
                       <span>Refined Minerals &amp; Ores</span>
                     </div>
-                    <span className="text-[10px] font-mono-tabular text-[#8B93A7]">
+                    <span className="text-micro font-mono-tabular text-ink-secondary">
                       {mining?.sessionRefined.length ?? 0} types
                     </span>
                   </div>
 
                   {!mining || mining.sessionRefined.length === 0 ? (
-                    <div className="p-4 bg-[#090A0D] border border-[#242936] text-xs text-[#8B93A7]">
+                    <div className="p-4 bg-surface-canvas border border-hairline text-xs text-ink-secondary">
                       No refined minerals logged in this session yet. Deploy the Rhino SRV or refine ore in a ring and yields will populate live from your journal.
                     </div>
                   ) : (
-                    <div className="divide-y divide-[#242936]/70 border border-[#242936] bg-[#090A0D]">
+                    <div className="divide-y divide-hairline/70 border border-hairline bg-surface-canvas">
                       {mining.sessionRefined.map((item) => {
                         const depotNeed = depotNeededMap.get(item.symbol.toLowerCase()) ?? 0;
                         return (
@@ -311,16 +326,16 @@ export function MiningPage() {
                             className="px-3 py-2 flex items-center justify-between gap-2 font-mono-tabular text-xs"
                           >
                             <div className="flex items-center gap-2 min-w-0">
-                              <span className="text-[#EDF2FA] truncate">
+                              <span className="text-ink truncate">
                                 {item.displayName}
                               </span>
                               {depotNeed > 0 && (
-                                <span className="px-1.5 py-0.5 text-[9px] uppercase border border-[#4FB39A]/50 bg-[#4FB39A]/15 text-[#4FB39A] shrink-0">
+                                <span className="px-1.5 py-0.5 text-micro uppercase border border-status-complete/50 bg-status-complete/15 text-status-complete shrink-0">
                                   Depot Need {depotNeed.toLocaleString()} t
                                 </span>
                               )}
                             </div>
-                            <span className="text-[#F5C97B] font-semibold shrink-0">
+                            <span className="text-status-active font-semibold shrink-0">
                               {item.qty.toLocaleString()} t
                             </span>
                           </div>
@@ -332,19 +347,19 @@ export function MiningPage() {
 
                 {/* Raw Materials + Prospector Feed */}
                 <div className="space-y-4">
-                  <section className="relic-panel p-4 space-y-3">
+                  <section className="relic-panel relic-hud-frame p-4 space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-[#EDF2FA]">
-                        <Sparkles className="w-4 h-4 text-[#4FB39A]" />
+                      <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-ink">
+                        <Sparkles className="w-4 h-4 text-status-complete" />
                         <span>Surface Raw Materials Collected</span>
                       </div>
-                      <span className="text-[10px] font-mono-tabular text-[#8B93A7]">
+                      <span className="text-micro font-mono-tabular text-ink-secondary">
                         {mining?.totalRawCollected ?? 0} total
                       </span>
                     </div>
 
                     {!mining || mining.sessionRaw.length === 0 ? (
-                      <div className="p-3.5 bg-[#090A0D] border border-[#242936] text-xs text-[#8B93A7]">
+                      <div className="p-3.5 bg-surface-canvas border border-hairline text-xs text-ink-secondary">
                         Raw elements collected via Rhino or SRV (`MaterialCollected`) appear here automatically.
                       </div>
                     ) : (
@@ -352,12 +367,12 @@ export function MiningPage() {
                         {mining.sessionRaw.map((m) => (
                           <div
                             key={m.symbol}
-                            className="px-2.5 py-1.5 bg-[#090A0D] border border-[#242936] flex items-center justify-between gap-2 font-mono-tabular text-[11px]"
+                            className="px-2.5 py-1.5 bg-surface-canvas border border-hairline flex items-center justify-between gap-2 font-mono-tabular text-caption"
                           >
-                            <span className="text-[#C8D0E0] capitalize truncate">
+                            <span className="text-ink capitalize truncate">
                               {m.displayName}
                             </span>
-                            <span className="text-[#4FB39A] font-semibold shrink-0">
+                            <span className="text-status-complete font-semibold shrink-0">
                               +{m.qty}
                             </span>
                           </div>
@@ -367,31 +382,31 @@ export function MiningPage() {
                   </section>
 
                   {(mining?.recentProspects.length ?? 0) > 0 && (
-                    <section className="relic-panel p-4 space-y-2.5">
-                      <div className="text-xs font-mono-tabular uppercase tracking-[0.14em] text-[#EDF2FA]">
+                    <section className="relic-panel relic-hud-frame p-4 space-y-2.5">
+                      <div className="text-xs font-mono-tabular uppercase tracking-[0.14em] text-ink">
                         Recent Prospected Asteroids
                       </div>
                       <div className="space-y-1.5 max-h-60 overflow-y-auto">
                         {mining!.recentProspects.slice(0, 10).map((p) => (
                           <div
                             key={p.id}
-                            className="p-2 bg-[#090A0D] border border-[#242936] font-mono-tabular text-[10px] space-y-1"
+                            className="p-2 bg-surface-canvas border border-hairline font-mono-tabular text-micro space-y-1"
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-[#8B93A7]">
+                              <span className="text-ink-secondary">
                                 {p.content ?? "Asteroid"}
                               </span>
                               {p.motherlode && (
-                                <span className="px-1.5 py-0.25 border border-[#D99B38]/60 bg-[#D99B38]/15 text-[#F5C97B] uppercase">
+                                <span className="px-1.5 py-0.25 border border-status-active/60 bg-status-active/15 text-status-active uppercase">
                                   Core: {p.motherlode}
                                 </span>
                               )}
                             </div>
-                            <div className="flex flex-wrap gap-2 text-[#C8D0E0]">
+                            <div className="flex flex-wrap gap-2 text-ink">
                               {p.materials.map((m, idx) => (
                                 <span key={idx}>
                                   {m.name}{" "}
-                                  <strong className="text-[#6CC6FF]">
+                                  <strong className="text-accent-hi">
                                     {m.proportion.toFixed(1)}%
                                   </strong>
                                 </span>
@@ -410,12 +425,12 @@ export function MiningPage() {
           {subTab === "sites" && (
             <div className="space-y-4">
               {/* Ringed Worlds */}
-              <section className="relic-panel p-4 space-y-3">
+              <section className="relic-panel relic-hud-frame p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="text-xs font-mono-tabular uppercase tracking-[0.14em] text-[#EDF2FA]">
-                    HIP 88323 Ring Systems ({ringedBodies.length})
+                  <div className="text-xs font-mono-tabular uppercase tracking-[0.14em] text-ink">
+                    {activeSystemName} Ring Systems ({ringedBodies.length})
                   </div>
-                  <span className="text-[10px] font-mono-tabular text-[#8B93A7]">
+                  <span className="text-micro font-mono-tabular text-ink-secondary">
                     DSS Ring Hotspots auto-captured via SAASignalsFound
                   </span>
                 </div>
@@ -424,22 +439,22 @@ export function MiningPage() {
                   {ringedBodies.map((b) => (
                     <div
                       key={b.bodyId}
-                      className="p-3 bg-[#090A0D] border border-[#242936] space-y-2 font-mono-tabular"
+                      className="p-3 bg-surface-canvas border border-hairline space-y-2 font-mono-tabular"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-[#EDF2FA]">
+                        <span className="text-xs font-semibold text-ink">
                           {b.name}
                         </span>
                         <button
                           type="button"
                           onClick={() => focusBodyIn3D(b.bodyId)}
-                          className="px-2 py-0.5 text-[10px] border border-[#3B9EFF]/50 bg-[#3B9EFF]/10 text-[#6CC6FF] hover:bg-[#3B9EFF]/20 inline-flex items-center gap-1 cursor-pointer"
+                          className="px-2 py-0.5 text-micro border border-accent/50 bg-accent/10 text-accent-hi hover:bg-accent/20 inline-flex items-center gap-1 cursor-pointer"
                         >
                           <Crosshair className="w-3 h-3" />
                           <span>3D</span>
                         </button>
                       </div>
-                      <div className="text-[10px] text-[#8B93A7]">
+                      <div className="text-micro text-ink-secondary">
                         {b.subType ?? b.bodyType} ·{" "}
                         {b.distanceToArrivalLs != null
                           ? `${Math.round(b.distanceToArrivalLs).toLocaleString()} LS`
@@ -449,28 +464,28 @@ export function MiningPage() {
                         {b.rings.map((r, i) => (
                           <div
                             key={i}
-                            className="text-[10px] text-[#C8D0E0] flex items-center justify-between gap-2"
+                            className="text-micro text-ink flex items-center justify-between gap-2"
                           >
                             <span className="truncate">{r.name}</span>
-                            <span className="text-[#6CC6FF] shrink-0">
+                            <span className="text-accent-hi shrink-0">
                               {r.ringType.replace(/^eRingClass_/, "")}
                             </span>
                           </div>
                         ))}
                       </div>
                       {(b.ringHotspots?.length ?? 0) > 0 ? (
-                        <div className="pt-1 border-t border-[#242936] flex flex-wrap gap-1">
+                        <div className="pt-1 border-t border-hairline flex flex-wrap gap-1">
                           {b.ringHotspots!.map((h, i) => (
                             <span
                               key={i}
-                              className="px-1.5 py-0.5 text-[9px] border border-[#D99B38]/50 bg-[#D99B38]/12 text-[#F5C97B]"
+                              className="px-1.5 py-0.5 text-micro border border-status-active/50 bg-status-active/12 text-status-active"
                             >
                               {h.name} ×{h.count}
                             </span>
                           ))}
                         </div>
                       ) : (
-                        <div className="pt-1 border-t border-[#242936] text-[10px] text-[#5A6275]">
+                        <div className="pt-1 border-t border-hairline text-micro text-ink-tertiary">
                           No DSS ring hotspots logged yet.
                         </div>
                       )}
@@ -480,20 +495,20 @@ export function MiningPage() {
               </section>
 
               {/* Landable Rhino Planetary Sites */}
-              <section className="relic-panel p-4 space-y-3">
+              <section className="relic-panel relic-hud-frame p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="text-xs font-mono-tabular uppercase tracking-[0.14em] text-[#EDF2FA]">
+                  <div className="text-xs font-mono-tabular uppercase tracking-[0.14em] text-ink">
                     Landable Rhino Surface Worlds ({landableBodies.length})
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-[10px]">
+                  <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-micro">
                     <div className="relative">
-                      <Search className="w-3 h-3 text-[#5A6275] absolute left-2 top-1/2 -translate-y-1/2" />
+                      <Search className="w-3 h-3 text-ink-tertiary absolute left-2 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
                         value={siteSearch}
                         onChange={(e) => setSiteSearch(e.target.value)}
                         placeholder="Filter body or element..."
-                        className="pl-6 pr-2.5 py-1 bg-[#090A0D] border border-[#242936] text-[#E6E8EE] placeholder:text-[#5A6275] w-48 focus:outline-none focus:border-[#3B9EFF]"
+                        className="pl-6 pr-2.5 py-1 bg-surface-canvas border border-hairline text-ink placeholder:text-ink-tertiary w-48 focus:outline-none focus:border-accent"
                       />
                     </div>
                     <button
@@ -501,8 +516,8 @@ export function MiningPage() {
                       onClick={() => setOnlyLowG((v) => !v)}
                       className={`px-2 py-1 border uppercase cursor-pointer ${
                         onlyLowG
-                          ? "border-[#4FB39A] bg-[#4FB39A]/15 text-[#4FB39A]"
-                          : "border-[#242936] bg-[#090A0D] text-[#8B93A7]"
+                          ? "border-status-complete bg-status-complete/15 text-status-complete"
+                          : "border-hairline bg-surface-canvas text-ink-secondary"
                       }`}
                     >
                       &lt;= 1.0G
@@ -512,8 +527,8 @@ export function MiningPage() {
                       onClick={() => setOnlyVolcanic((v) => !v)}
                       className={`px-2 py-1 border uppercase cursor-pointer ${
                         onlyVolcanic
-                          ? "border-[#D93848] bg-[#D93848]/15 text-[#FF8A95]"
-                          : "border-[#242936] bg-[#090A0D] text-[#8B93A7]"
+                          ? "border-status-critical bg-status-critical/15 text-status-critical"
+                          : "border-hairline bg-surface-canvas text-ink-secondary"
                       }`}
                     >
                       Volcanic
@@ -525,21 +540,21 @@ export function MiningPage() {
                   {landableBodies.map((b) => (
                     <div
                       key={b.bodyId}
-                      className="p-3 bg-[#090A0D] border border-[#242936] space-y-1.5 font-mono-tabular"
+                      className="p-3 bg-surface-canvas border border-hairline space-y-1.5 font-mono-tabular"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-[#EDF2FA] truncate">
+                        <span className="text-xs font-semibold text-ink truncate">
                           {b.name}
                         </span>
                         <button
                           type="button"
                           onClick={() => openBodyInPlanetary(b.bodyId)}
-                          className="px-2 py-0.5 text-[9.5px] border border-[#4FB39A]/50 bg-[#4FB39A]/10 text-[#4FB39A] hover:bg-[#4FB39A]/20 cursor-pointer shrink-0"
+                          className="px-2 py-0.5 text-micro border border-status-complete/50 bg-status-complete/10 text-status-complete hover:bg-status-complete/20 cursor-pointer shrink-0"
                         >
                           Planetary Map
                         </button>
                       </div>
-                      <div className="text-[10px] text-[#8B93A7]">
+                      <div className="text-micro text-ink-secondary">
                         {b.gravityG != null ? `${b.gravityG.toFixed(2)}G` : "--"} ·{" "}
                         {b.distanceToArrivalLs != null
                           ? `${Math.round(b.distanceToArrivalLs).toLocaleString()} LS`
@@ -557,7 +572,7 @@ export function MiningPage() {
                             .map((m) => (
                               <span
                                 key={m.name}
-                                className="px-1.5 py-0.25 text-[9px] border border-[#242936] bg-[#101218] text-[#C8D0E0]"
+                                className="px-1.5 py-0.25 text-micro border border-hairline bg-surface-panel text-ink"
                               >
                                 {m.name} {m.percent.toFixed(1)}%
                               </span>
@@ -572,9 +587,9 @@ export function MiningPage() {
           )}
 
           {subTab === "materials" && (
-            <section className="relic-panel p-4 space-y-3">
+            <section className="relic-panel relic-hud-frame p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-1 font-mono-tabular text-[10px]">
+                <div className="flex flex-wrap items-center gap-1 font-mono-tabular text-micro">
                   {MATERIAL_CATEGORIES.map((c) => (
                     <button
                       key={c.id}
@@ -582,8 +597,8 @@ export function MiningPage() {
                       onClick={() => setMatCat(c.id)}
                       className={`px-2.5 py-1 border uppercase cursor-pointer ${
                         matCat === c.id
-                          ? "border-[#3B9EFF] bg-[#3B9EFF]/15 text-[#6CC6FF]"
-                          : "border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#E6E8EE]"
+                          ? "border-accent bg-accent/15 text-accent-hi"
+                          : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
                       }`}
                     >
                       {c.label}
@@ -591,20 +606,20 @@ export function MiningPage() {
                   ))}
                 </div>
 
-                <div className="relative font-mono-tabular text-[10px]">
-                  <Search className="w-3 h-3 text-[#5A6275] absolute left-2 top-1/2 -translate-y-1/2" />
+                <div className="relative font-mono-tabular text-micro">
+                  <Search className="w-3 h-3 text-ink-tertiary absolute left-2 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={matSearch}
                     onChange={(e) => setMatSearch(e.target.value)}
                     placeholder="Search material or locker item..."
-                    className="pl-6 pr-2.5 py-1 bg-[#090A0D] border border-[#242936] text-[#E6E8EE] placeholder:text-[#5A6275] w-56 focus:outline-none focus:border-[#3B9EFF]"
+                    className="pl-6 pr-2.5 py-1 bg-surface-canvas border border-hairline text-ink placeholder:text-ink-tertiary w-56 focus:outline-none focus:border-accent"
                   />
                 </div>
               </div>
 
               {filteredMaterials.length === 0 ? (
-                <div className="p-4 bg-[#090A0D] border border-[#242936] text-xs text-[#8B93A7]">
+                <div className="p-4 bg-surface-canvas border border-hairline text-xs text-ink-secondary">
                   No cached materials match this filter yet. Run a Full Re-Import in Settings -&gt; Journals &amp; Status or launch Elite Dangerous once to sync your Materials and ShipLocker inventory.
                 </div>
               ) : (
@@ -612,17 +627,17 @@ export function MiningPage() {
                   {filteredMaterials.map((m) => (
                     <div
                       key={`${m.category}:${m.symbol}`}
-                      className="px-3 py-2 bg-[#090A0D] border border-[#242936] flex items-center justify-between gap-2 font-mono-tabular text-[11px]"
+                      className="px-3 py-2 bg-surface-canvas border border-hairline flex items-center justify-between gap-2 font-mono-tabular text-caption"
                     >
                       <div className="min-w-0">
-                        <div className="text-[#E6E8EE] capitalize truncate">
+                        <div className="text-ink capitalize truncate">
                           {m.displayName}
                         </div>
-                        <div className="text-[9px] text-[#5A6275] uppercase">
+                        <div className="text-micro text-ink-tertiary uppercase">
                           {m.category.replace("_", " ")}
                         </div>
                       </div>
-                      <span className="text-[#6CC6FF] font-semibold shrink-0">
+                      <span className="text-accent-hi font-semibold shrink-0">
                         {m.count}
                       </span>
                     </div>
@@ -631,6 +646,9 @@ export function MiningPage() {
               )}
             </section>
           )}
+
+          {/* Plan 47: Engineering Bench */}
+          {subTab === "engineering" && <EngineeringBenchTab />}
         </div>
       </div>
     </div>

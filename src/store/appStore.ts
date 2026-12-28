@@ -1,5 +1,10 @@
 import { create } from "zustand";
 import {
+  dismissFirstRunGuide,
+  isFirstRunGuideDismissed,
+  resetFirstRunGuideDismissed,
+} from "../components/shell/FirstRunGuideCard";
+import {
   getAiCoreStatus,
   getAuthStatus,
   getJournalStatus,
@@ -8,15 +13,35 @@ import {
   getTrailblazersCatalog,
   importLocalJournals,
   persistActiveLayer,
+  setActiveSystem,
   setJournalPath,
   setTelemetryPrivacy as ipcSetTelemetryPrivacy,
   syncLivePresence as ipcSyncLivePresence,
+  type SystemImportProgressEvent,
 } from "../lib/ipc";
 import type { TrailblazersCatalog } from "../lib/trailblazers/planner";
+import {
+  HIP_88323_ADDRESS as PLANNED_NAMES_HIP,
+  sanitizePlannedName,
+  type AssetPlannedName,
+} from "../lib/construction/plannedNames";
+import {
+  deletePlannedName as persistDeletePlannedName,
+  listPlannedNames,
+  upsertPlannedName as persistUpsertPlannedName,
+} from "../lib/construction/plannedNamesStorage";
+import { redirectViewForAiState, resolveAiEnabled } from "../lib/ai/zeroAiMode";
+import {
+  clearPersistedChatEntries,
+  loadPersistedChatEntries,
+  savePersistedChatEntries,
+} from "../lib/relic/conversationMemory";
 import type {
   AiCoreStatus,
   AuthStatusBundle,
   DataLayer,
+  DisplayInfo,
+  DisplayProfile,
   FusionThermalMode,
   JournalStatus,
   LiveTelemetrySnapshot,
@@ -26,6 +51,43 @@ import type {
   SystemSnapshot,
   TelemetryPrivacyMode,
 } from "../lib/types";
+import {
+  clampUiZoom,
+  loadDisplayProfiles,
+  resetAllDisplayProfiles,
+  displayProfileKeysForDisplay,
+  resetDisplayProfileKeys,
+  resolveDisplayProfile,
+  saveDisplayProfile,
+  stepUiZoom,
+  suggestedDisplayProfile,
+} from "../lib/uiPrefs";
+import {
+  applyImportProgress,
+  beginTransition,
+  endTransition,
+  IDLE_SYSTEM_TRANSITION,
+  markTransitionPhase,
+  TRANSITION_IMPORT_SAFETY_TIMEOUT_MS,
+  TRANSITION_SAFETY_TIMEOUT_MS,
+  transitionForAddressChange,
+  type SystemTransition,
+  type SystemTransitionPhase,
+} from "../lib/map3d/systemTransition";
+import {
+  computeEnterBody,
+  computeStepUpTarget,
+  createInitialMapNavState,
+  isMapView,
+  savePreferredSystemMap,
+  saveZoomOutStepUpPref,
+  type MapNavState,
+  type PreferredSystemMap,
+} from "../lib/galaxy/mapNav";
+import type { GalaxyCameraState } from "../lib/galaxy/types";
+import { useToastStore } from "./toastStore";
+
+export type { SystemTransition, SystemTransitionPhase, MapNavState, PreferredSystemMap };
 
 export type MapProjectionMode = "compressed" | "true_scale";
 export type MapCameraMode = "perspective" | "isometric";
@@ -51,6 +113,17 @@ export const TIME_SPEED_PRESETS: TimeSpeedPreset[] = [
   { id: "1y", label: "1 YR/S", secondsPerSecond: 31_557_600 },
 ];
 
+export interface PlannedNameInput {
+  assetKey: string;
+  marketId: number | null;
+  bodyId: number | null;
+  assetKind: string;
+  originalName: string;
+  plannedName: string;
+  excluded?: boolean;
+  appliedAt?: string | null;
+}
+
 interface AppStoreState {
   snapshot: SystemSnapshot | null;
   catalog: TrailblazersCatalog | null;
@@ -66,17 +139,43 @@ interface AppStoreState {
   compareBodyId: number;
   loading: boolean;
   error: string | null;
+  /** Plan 37: planned / desired asset names for the active system, keyed by stored asset key. */
+  plannedNames: Record<string, AssetPlannedName>;
+  plannedNamesSystemAddress: number | null;
+
+  /** Plan 38: 3D map star-system switch transition (separate from the generic loading flag). */
+  systemTransition: SystemTransition;
+
+  /** Plan 39: multi-scale map navigation stack (Galaxy -> System -> Body). */
+  mapNav: MapNavState;
+
+  /** Plan 62: opt-in auto-follow of the pilot's in-game star system (OFF by default). */
+  autoFollowInGameSystem: boolean;
+  /** Plan 62: non-blocking inline status when auto-follow skips or fails a system switch. */
+  autoFollowStatus: string | null;
+  /** Plan 62: last pilot currentSystemAddress evaluated so manual selection wins until the next jump. */
+  lastEvaluatedInGameAddress: number | null;
 
   // Shell panel visibility & display scale (persisted in localStorage)
   navCollapsed: boolean;
   inspectorOpen: boolean;
   settingsOpen: boolean;
-  settingsTab: "appearance" | "audio" | "keybinds" | "general" | "cloud" | "ai" | "baseline";
+  settingsTab: "appearance" | "audio" | "keybinds" | "general" | "cloud" | "ai" | "baseline" | "diagnostics";
   signInModalOpen: boolean;
+  firstRunGuideDismissed: boolean;
   uiScale: number;
+  globalUiScale: number;
+  currentDisplay: DisplayInfo | null;
+  knownDisplays: DisplayInfo[];
+  displayProfiles: Record<string, DisplayProfile>;
+  activeDisplayProfile: DisplayProfile;
+  activeDisplayProfileSaved: boolean;
+  /** Stored key the active profile was resolved from (may differ from the current fingerprint via fallback). */
+  activeDisplayProfileMatchedKey: string | null;
   activeCommsRoomId: string;
   activeCommsPeerId: string | null;
   commsUnreadCount: number;
+  commsUnreadByRoom: Record<string, number>;
   commsRealtimeNonce: number;
   relicChatEntries: RelicChatEntry[];
 
@@ -94,20 +193,59 @@ interface AppStoreState {
   gridOpacity: number;
   focusRequest: { preset: CameraFocusPreset; bodyId?: number; nonce: number };
 
+  loadPlannedNames: (systemAddress?: number) => Promise<void>;
+  savePlannedName: (input: PlannedNameInput) => Promise<void>;
+  clearPlannedName: (assetKey: string) => Promise<void>;
+  markPlannedNameApplied: (assetKey: string, applied: boolean) => Promise<void>;
+
   loadSnapshot: (layer?: DataLayer) => Promise<void>;
+  switchManagedSystem: (
+    systemAddress: number,
+    options?: { preserveError?: boolean }
+  ) => Promise<boolean>;
+  setAutoFollowInGameSystem: (enabled: boolean) => void;
+  clearAutoFollowStatus: () => void;
+  maybeFollowInGameSystem: () => Promise<void>;
+  applyAdoptedSnapshot: (snap: SystemSnapshot) => void;
+  beginSystemTransition: (
+    toAddress: number,
+    toName?: string | null,
+    fromAddress?: number | null,
+    seq?: number
+  ) => number;
+  markSystemTransitionPhase: (
+    seq: number,
+    phase: SystemTransitionPhase,
+    error?: string | null
+  ) => void;
+  endSystemTransition: (seq: number) => void;
+  updateSystemImportProgress: (ev: SystemImportProgressEvent) => void;
+  retrySystemSwitch: () => Promise<boolean>;
+  dismissSystemTransition: () => void;
+  enterSystemFromGalaxy: (
+    systemAddress: number,
+    camera?: GalaxyCameraState | null
+  ) => Promise<boolean>;
+  enterBodyFromSystem: (bodyId: number) => void;
+  stepUpMapScale: () => boolean;
+  setLastGalaxyCamera: (camera: GalaxyCameraState | null) => void;
+  setPreferredSystemMap: (view: PreferredSystemMap) => void;
+  setZoomOutStepUpEnabled: (enabled: boolean) => void;
   refreshJournalStatus: () => Promise<void>;
   triggerJournalRescan: (fullReset?: boolean) => Promise<void>;
   updateJournalPath: (path: string) => Promise<void>;
   setActiveView: (view: NavSection) => void;
   setSettingsOpen: (open: boolean) => void;
   setSettingsTab: (
-    tab: "appearance" | "audio" | "keybinds" | "general" | "cloud" | "ai" | "baseline"
+    tab: "appearance" | "audio" | "keybinds" | "general" | "cloud" | "ai" | "baseline" | "diagnostics"
   ) => void;
   openSettingsTab: (
-    tab: "appearance" | "audio" | "keybinds" | "general" | "cloud" | "ai" | "baseline"
+    tab: "appearance" | "audio" | "keybinds" | "general" | "cloud" | "ai" | "baseline" | "diagnostics"
   ) => void;
   toggleSettingsOpen: () => void;
   setSignInModalOpen: (open: boolean) => void;
+  dismissFirstRunGuideCard: () => void;
+  reopenFirstRunGuideCard: () => void;
   setActiveLayer: (layer: DataLayer) => Promise<void>;
   setSelectedBodyId: (bodyId: number | null) => void;
   setCompareBodyId: (bodyId: number) => void;
@@ -115,13 +253,19 @@ interface AppStoreState {
   toggleInspectorOpen: () => void;
   setUiScale: (scale: number) => void;
   stepUiScale: (delta: -1 | 1) => void;
+  setCurrentDisplay: (display: DisplayInfo | null) => void;
+  setKnownDisplays: (displays: DisplayInfo[]) => void;
+  updateCurrentDisplayProfile: (patch: Partial<DisplayProfile>) => void;
+  resetCurrentDisplayProfile: () => void;
+  resetDisplayProfileByKey: (fingerprint: string) => void;
+  resetAllDisplays: () => void;
   setAiCoreStatus: (status: AiCoreStatus) => void;
   appendRelicChatEntry: (entry: RelicChatEntry) => void;
   setRelicChatEntryRating: (entryId: string, rating: RelicTurnRating) => void;
   clearRelicChatEntries: () => void;
   setActiveCommsRoom: (roomId: string, peerId?: string | null) => void;
-  incrementCommsUnread: () => void;
-  clearCommsUnread: () => void;
+  incrementCommsUnread: (roomId?: string) => void;
+  clearCommsUnread: (roomId?: string) => void;
   bumpCommsRealtime: () => void;
   openDirectMessage: (peerUserId: string) => void;
   getThermalMode: () => FusionThermalMode;
@@ -149,6 +293,29 @@ interface AppStoreState {
   requestCameraFocus: (preset: CameraFocusPreset, bodyId?: number) => void;
 }
 
+export const AUTO_FOLLOW_SYSTEM_PREF_KEY = "airelic.navigation.autoFollowSystem.v1";
+
+let activeSwitchSeq = 0;
+let transitionSafetyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearTransitionSafetyTimer(): void {
+  if (transitionSafetyTimer !== null) {
+    clearTimeout(transitionSafetyTimer);
+    transitionSafetyTimer = null;
+  }
+}
+
+function resolveManagedSystemName(
+  snap: SystemSnapshot | null,
+  systemAddress: number
+): string | null {
+  if (snap?.systemAddress === systemAddress) return snap.systemName;
+  return (
+    snap?.managedSystems?.find((m) => m.systemAddress === systemAddress)?.name ??
+    null
+  );
+}
+
 function readBoolPref(key: string, fallback: boolean): boolean {
   try {
     const raw = window.localStorage.getItem(key);
@@ -168,6 +335,13 @@ function writeBoolPref(key: string, value: boolean): void {
   }
 }
 
+/** Plan 27: restores the locally saved Relic chat (if any) so it survives a reload. */
+function restoredRelicEntries(): RelicChatEntry[] {
+  const saved = loadPersistedChatEntries();
+  if (!saved || saved.length === 0) return initialRelicEntries();
+  return saved as RelicChatEntry[];
+}
+
 function initialRelicEntries(): RelicChatEntry[] {
   return [
     {
@@ -180,8 +354,12 @@ function initialRelicEntries(): RelicChatEntry[] {
   ];
 }
 
+let plannedNamesSeq = 0;
+
 export const useAppStore = create<AppStoreState>((set, get) => ({
   snapshot: null,
+  plannedNames: {},
+  plannedNamesSystemAddress: null,
   catalog: null,
   journalStatus: null,
   authStatus: null,
@@ -195,27 +373,49 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   compareBodyId: 3, // HIP 88323 B default pair comparison
   loading: true,
   error: null,
+  systemTransition: IDLE_SYSTEM_TRANSITION,
+  mapNav: createInitialMapNavState(),
+  autoFollowInGameSystem: readBoolPref(AUTO_FOLLOW_SYSTEM_PREF_KEY, false),
+  autoFollowStatus: null,
+  lastEvaluatedInGameAddress: null,
 
   navCollapsed: readBoolPref("relic.ui.navCollapsed", false),
   inspectorOpen: readBoolPref("relic.ui.inspectorOpen", true),
   settingsOpen: false,
   settingsTab: "appearance",
   signInModalOpen: false,
-  uiScale: (() => {
+  firstRunGuideDismissed: isFirstRunGuideDismissed(),
+  ...(() => {
+    let savedGlobal = 1;
     try {
       const raw = window.localStorage.getItem("relic.ui.scale");
       const n = raw ? Number(raw) : 1;
-      if (Number.isFinite(n) && n >= 0.7 && n <= 1.35) return n;
+      if (Number.isFinite(n) && n >= 0.7 && n <= 2.05) {
+        savedGlobal = clampUiZoom(n);
+      }
     } catch {
       // ignore
     }
-    return 1;
+    const profiles =
+      typeof window !== "undefined" ? loadDisplayProfiles() : {};
+    const initialProfile = suggestedDisplayProfile(null, savedGlobal);
+    return {
+      uiScale: savedGlobal,
+      globalUiScale: savedGlobal,
+      currentDisplay: null as DisplayInfo | null,
+      knownDisplays: [] as DisplayInfo[],
+      displayProfiles: profiles,
+      activeDisplayProfile: initialProfile,
+      activeDisplayProfileSaved: false,
+      activeDisplayProfileMatchedKey: null as string | null,
+    };
   })(),
   activeCommsRoomId: "channel:colony-ops",
   activeCommsPeerId: null,
   commsUnreadCount: 0,
+  commsUnreadByRoom: {},
   commsRealtimeNonce: 0,
-  relicChatEntries: initialRelicEntries(),
+  relicChatEntries: restoredRelicEntries(),
 
   epochUtcS: Math.floor(Date.now() / 1000),
   isPlaying: true,
@@ -230,7 +430,88 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   gridOpacity: 0.55,
   focusRequest: { preset: "whole_system", nonce: 0 },
 
+
+  loadPlannedNames: async (systemAddress) => {
+    const addr =
+      systemAddress ?? get().snapshot?.systemAddress ?? PLANNED_NAMES_HIP;
+    const seq = ++plannedNamesSeq;
+    try {
+      const rows = await listPlannedNames(addr);
+      if (seq !== plannedNamesSeq) return;
+      const active = get().snapshot?.systemAddress ?? PLANNED_NAMES_HIP;
+      if (active !== addr) return;
+      const map: Record<string, AssetPlannedName> = {};
+      for (const r of rows) {
+        if (r.systemAddress === addr) map[r.assetKey] = r;
+      }
+      set({ plannedNames: map, plannedNamesSystemAddress: addr });
+    } catch {
+      if (seq !== plannedNamesSeq) return;
+      set({ plannedNames: {}, plannedNamesSystemAddress: addr });
+    }
+  },
+
+  savePlannedName: async (input) => {
+    const clean = sanitizePlannedName(input.plannedName);
+    if (!clean) return;
+    const addr = get().snapshot?.systemAddress ?? PLANNED_NAMES_HIP;
+    const prev = get().plannedNames[input.assetKey];
+    const entry: AssetPlannedName = {
+      systemAddress: addr,
+      assetKey: input.assetKey,
+      marketId: input.marketId,
+      bodyId: input.bodyId,
+      assetKind: input.assetKind,
+      originalName: input.originalName,
+      plannedName: clean,
+      excluded: input.excluded ?? prev?.excluded ?? false,
+      appliedAt: input.appliedAt === undefined ? null : input.appliedAt,
+      updatedAt: new Date().toISOString(),
+    };
+    try {
+      const saved = await persistUpsertPlannedName(entry);
+      if ((get().snapshot?.systemAddress ?? PLANNED_NAMES_HIP) !== addr) return;
+      set((s) => ({ plannedNames: { ...s.plannedNames, [saved.assetKey]: saved } }));
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : String(err) });
+    }
+  },
+
+  clearPlannedName: async (assetKey) => {
+    const addr = get().snapshot?.systemAddress ?? PLANNED_NAMES_HIP;
+    try {
+      await persistDeletePlannedName(addr, assetKey);
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : String(err) });
+      return;
+    }
+    set((s) => {
+      const next = { ...s.plannedNames };
+      delete next[assetKey];
+      return { plannedNames: next };
+    });
+  },
+
+  markPlannedNameApplied: async (assetKey, applied) => {
+    const addr = get().snapshot?.systemAddress ?? PLANNED_NAMES_HIP;
+    const row = get().plannedNames[assetKey];
+    if (!row || row.systemAddress !== addr) return;
+    if (applied === !!row.appliedAt) return;
+    const next: AssetPlannedName = {
+      ...row,
+      appliedAt: applied ? new Date().toISOString() : null,
+    };
+    try {
+      const saved = await persistUpsertPlannedName(next);
+      if ((get().snapshot?.systemAddress ?? PLANNED_NAMES_HIP) !== addr) return;
+      set((s) => ({ plannedNames: { ...s.plannedNames, [assetKey]: saved } }));
+    } catch {
+      // applied state is derived from names; persistence is best-effort
+    }
+  },
+
   loadSnapshot: async (layer) => {
+    const seqBefore = activeSwitchSeq;
     set({ loading: true, error: null });
     try {
       const [snap, jStatus, catalog, authStatus, aiCoreStatus, liveTelemetry] =
@@ -242,20 +523,54 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
           getAiCoreStatus(),
           getLiveTelemetry(),
         ]);
-      set((s) => ({
-        snapshot: snap,
-        catalog,
-        journalStatus: jStatus,
-        authStatus,
-        aiCoreStatus,
-        liveTelemetry,
-        activeLayer: snap.activeLayer,
-        activeView:
-          s.activeView === "relic" && !(aiCoreStatus.enabled || snap.aiCoreEnabled)
-            ? "map3d"
-            : s.activeView,
-        loading: false,
-      }));
+      set((s) => {
+        const staleSnapshot =
+          seqBefore !== activeSwitchSeq ||
+          (s.snapshot != null && snap.systemAddress !== s.snapshot.systemAddress);
+        const nextSnap = staleSnapshot ? s.snapshot : snap;
+        if (staleSnapshot) {
+          return {
+            snapshot: nextSnap,
+            catalog,
+            journalStatus: jStatus,
+            authStatus,
+            aiCoreStatus,
+            liveTelemetry,
+            activeView: redirectViewForAiState(
+              s.activeView,
+              resolveAiEnabled({ aiCoreStatus, snapshot: nextSnap })
+            ),
+            loading: false,
+          };
+        }
+        const physical = snap.bodies.filter((b) => b.bodyType !== "Barycentre");
+        const hasSelected =
+          s.selectedBodyId != null &&
+          physical.some((b) => b.bodyId === s.selectedBodyId);
+        const nextSelected = hasSelected
+          ? s.selectedBodyId
+          : (physical[0]?.bodyId ?? null);
+        const hasCompare = physical.some((b) => b.bodyId === s.compareBodyId);
+        const nextCompare = hasCompare
+          ? s.compareBodyId
+          : (physical[1]?.bodyId ?? physical[0]?.bodyId ?? 1);
+        return {
+          snapshot: snap,
+          catalog,
+          journalStatus: jStatus,
+          authStatus,
+          aiCoreStatus,
+          liveTelemetry,
+          activeLayer: snap.activeLayer,
+          selectedBodyId: nextSelected,
+          compareBodyId: nextCompare,
+          activeView: redirectViewForAiState(
+            s.activeView,
+            resolveAiEnabled({ aiCoreStatus, snapshot: snap })
+          ),
+          loading: false,
+        };
+      });
     } catch (err) {
       set({
         loading: false,
@@ -264,7 +579,382 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     }
   },
 
+  switchManagedSystem: async (systemAddress, options) => {
+    const preserveError = Boolean(options?.preserveError);
+    const seq = ++activeSwitchSeq;
+    const before = get().snapshot;
+    const fromAddress = before?.systemAddress ?? null;
+    // Plan 38: reselecting the already-active system shows no transition.
+    if (fromAddress !== systemAddress) {
+      get().beginSystemTransition(
+        systemAddress,
+        resolveManagedSystemName(before, systemAddress),
+        fromAddress,
+        seq
+      );
+    }
+    if (preserveError) {
+      set({ loading: true });
+    } else {
+      set({ loading: true, error: null, autoFollowStatus: null });
+    }
+    try {
+      const snap = await setActiveSystem(systemAddress);
+      if (seq !== activeSwitchSeq) return false;
+      get().applyAdoptedSnapshot(snap);
+      set({ loading: false, autoFollowStatus: null });
+      const t = get().systemTransition;
+      const importWarning = snap.importWarning?.trim();
+      if (importWarning && t.seq === seq && t.toAddress === systemAddress) {
+        // Plan 39 F2: the switch succeeded on cached bodies, but the Spansh
+        // refresh failed. Show it in SystemSwitchOverlay with Retry / Dismiss.
+        // beginSystemTransition is a no-op path when reselecting the active
+        // system, so start a transition record if none is open for this seq.
+        if (t.phase === "idle") {
+          get().beginSystemTransition(systemAddress, snap.systemName, before?.systemAddress ?? null, seq);
+        }
+        get().markSystemTransitionPhase(seq, "error", importWarning);
+      } else if (t.seq === seq && t.phase === "switching") {
+        get().markSystemTransitionPhase(seq, "building-scene");
+      }
+      return true;
+    } catch (err) {
+      if (seq !== activeSwitchSeq) return false;
+      const message = err instanceof Error ? err.message : String(err);
+      if (preserveError) {
+        set({ loading: false, autoFollowStatus: message });
+      } else {
+        set({ loading: false, error: message });
+      }
+      get().markSystemTransitionPhase(seq, "error", message);
+      return false;
+    }
+  },
+
+  setAutoFollowInGameSystem: (enabled) => {
+    writeBoolPref(AUTO_FOLLOW_SYSTEM_PREF_KEY, enabled);
+    if (!enabled) {
+      set({
+        autoFollowInGameSystem: false,
+        autoFollowStatus: null,
+        lastEvaluatedInGameAddress: null,
+      });
+      return;
+    }
+    set({
+      autoFollowInGameSystem: true,
+      autoFollowStatus: null,
+      lastEvaluatedInGameAddress: null,
+    });
+    void get().maybeFollowInGameSystem();
+  },
+
+  clearAutoFollowStatus: () => set({ autoFollowStatus: null }),
+
+  maybeFollowInGameSystem: async () => {
+    const state = get();
+    if (!state.autoFollowInGameSystem) return;
+    const snap = state.snapshot;
+    if (!snap) return;
+    const inGameAddr = snap.pilot?.currentSystemAddress ?? null;
+    if (inGameAddr === null) return;
+    if (inGameAddr === state.lastEvaluatedInGameAddress) return;
+
+    set({ lastEvaluatedInGameAddress: inGameAddr });
+
+    if (inGameAddr === snap.systemAddress) {
+      if (state.autoFollowStatus !== null) {
+        set({ autoFollowStatus: null });
+      }
+      return;
+    }
+
+    const managed = (snap.managedSystems ?? []).find(
+      (m) => m.systemAddress === inGameAddr
+    );
+    if (!managed) {
+      const name = snap.pilot.currentSystem?.trim() || String(inGameAddr);
+      set({ autoFollowStatus: `Current system ${name} is not managed` });
+      return;
+    }
+
+    if (!managed.hydrated && snap.localOnlyMode) {
+      set({ autoFollowStatus: "Not cached · Local-Only Mode" });
+      return;
+    }
+
+    set({ autoFollowStatus: null });
+    await get().switchManagedSystem(inGameAddr, { preserveError: true });
+  },
+
+  beginSystemTransition: (toAddress, toName, fromAddress, seq) => {
+    const ownedSeq = seq ?? activeSwitchSeq;
+    const state = get();
+    const next = beginTransition(
+      state.systemTransition,
+      ownedSeq,
+      fromAddress === undefined
+        ? (state.snapshot?.systemAddress ?? null)
+        : fromAddress,
+      toAddress,
+      toName ?? resolveManagedSystemName(state.snapshot, toAddress),
+      Date.now()
+    );
+    if (next === state.systemTransition) return next.seq;
+    set({ systemTransition: next });
+    clearTransitionSafetyTimer();
+    transitionSafetyTimer = setTimeout(() => {
+      transitionSafetyTimer = null;
+      const t = get().systemTransition;
+      // Never wedge: if the scene never settled, quietly drop the overlay.
+      if (t.seq === next.seq && t.phase !== "idle" && t.phase !== "error") {
+        set({ systemTransition: endTransition(t, t.seq) });
+      }
+    }, TRANSITION_SAFETY_TIMEOUT_MS);
+    return next.seq;
+  },
+
+  markSystemTransitionPhase: (seq, phase, error = null) => {
+    const t = get().systemTransition;
+    const next = markTransitionPhase(t, seq, phase, error);
+    if (next === t) return;
+    if (next.phase === "idle" || next.phase === "error") {
+      clearTransitionSafetyTimer();
+    }
+    set({ systemTransition: next });
+  },
+
+  endSystemTransition: (seq) => {
+    const t = get().systemTransition;
+    const next = endTransition(t, seq);
+    if (next === t) return;
+    clearTransitionSafetyTimer();
+    set({ systemTransition: next });
+  },
+
+  updateSystemImportProgress: (ev) => {
+    const t = get().systemTransition;
+    const next = applyImportProgress(t, ev.systemAddress, ev.phase, ev.message);
+    if (next === t) return;
+    set({ systemTransition: next });
+    if (next.importing) {
+      clearTransitionSafetyTimer();
+      transitionSafetyTimer = setTimeout(() => {
+        transitionSafetyTimer = null;
+        const cur = get().systemTransition;
+        if (cur.seq === next.seq && cur.phase !== "idle" && cur.phase !== "error") {
+          set({ systemTransition: endTransition(cur, cur.seq) });
+        }
+      }, TRANSITION_IMPORT_SAFETY_TIMEOUT_MS);
+    }
+  },
+
+  retrySystemSwitch: async () => {
+    const t = get().systemTransition;
+    if (t.toAddress == null) return false;
+    const wasGalaxy = get().activeView === "galaxy";
+    const ok = await get().switchManagedSystem(t.toAddress);
+    if (ok && wasGalaxy) {
+      const preferred = get().mapNav.preferredSystemMap;
+      set((s) => ({
+        activeView: preferred,
+        mapNav: {
+          ...s.mapNav,
+          enteredFromGalaxy: true,
+          drillBodyId: null,
+        },
+      }));
+      if (preferred !== "map3d") {
+        const curT = get().systemTransition;
+        if (curT.phase !== "idle" && curT.phase !== "error") {
+          get().endSystemTransition(curT.seq);
+        }
+      }
+    }
+    return ok;
+  },
+
+  dismissSystemTransition: () => {
+    const t = get().systemTransition;
+    if (t.phase === "idle") return;
+    clearTransitionSafetyTimer();
+    set({ systemTransition: { ...IDLE_SYSTEM_TRANSITION, seq: t.seq } });
+  },
+
+  enterSystemFromGalaxy: async (systemAddress, camera) => {
+    const state = get();
+    const snap = state.snapshot;
+    if (camera !== undefined) {
+      set((s) => ({ mapNav: { ...s.mapNav, lastGalaxyCamera: camera } }));
+    }
+    const targetSys = snap?.managedSystems?.find(
+      (m) => m.systemAddress === systemAddress
+    );
+    const isAlreadyActive = snap?.systemAddress === systemAddress;
+    // Plan 39 F1: "cached" means hydrated (backed by local bodies). managed_systems.body_count
+    // is Spansh search metadata from the Plan 22 bulk import and is > 0 for unhydrated rows.
+    const isHydrated = isAlreadyActive || Boolean(targetSys?.hydrated);
+
+    if (snap?.localOnlyMode && !isHydrated) {
+      // Plan 39 F8/F9: double-click, list double-click and Enter reach here too,
+      // so give visible feedback instead of failing silently.
+      useToastStore.getState().pushSimpleToast({
+        severity: "warning",
+        title: "Not cached · Local-Only Mode",
+        detail: (targetSys?.name ?? "This system") + " has no bodies cached locally. Turn off Local-Only Mode to import it from Spansh.",
+        dedupeKey: "galaxy-local-only-uncached:" + systemAddress,
+      });
+      return false;
+    }
+
+    const preferred = get().mapNav.preferredSystemMap;
+    if (isAlreadyActive) {
+      set((s) => ({
+        activeView: preferred,
+        mapNav: {
+          ...s.mapNav,
+          enteredFromGalaxy: true,
+          drillBodyId: null,
+        },
+      }));
+      return true;
+    }
+
+    const ok = await get().switchManagedSystem(systemAddress);
+    if (!ok) {
+      return false;
+    }
+    set((s) => ({
+      activeView: preferred,
+      mapNav: {
+        ...s.mapNav,
+        enteredFromGalaxy: true,
+        drillBodyId: null,
+      },
+    }));
+    if (preferred !== "map3d") {
+      const curT = get().systemTransition;
+      // Keep a cached-fallback import warning (F2) visible with Retry.
+      if (curT.phase !== "idle" && curT.phase !== "error") {
+        get().endSystemTransition(curT.seq);
+      }
+    }
+    return true;
+  },
+
+  enterBodyFromSystem: (bodyId) => {
+    set((s) => {
+      const { nextView, nextMapNav } = computeEnterBody(
+        bodyId,
+        s.activeView,
+        s.mapNav
+      );
+      if (nextMapNav.preferredSystemMap !== s.mapNav.preferredSystemMap) {
+        savePreferredSystemMap(nextMapNav.preferredSystemMap);
+      }
+      return {
+        selectedBodyId: bodyId,
+        activeView: nextView,
+        settingsOpen: false,
+        mapNav: nextMapNav,
+      };
+    });
+  },
+
+  stepUpMapScale: () => {
+    const s = get();
+    const step = computeStepUpTarget(s.activeView, s.mapNav);
+    if (!step) return false;
+    // Plan 39 F3: Body -> System (3D Map) keeps the drilled body selected and
+    // camera-focused. The 3D Map remounts and frames from focusRequest.
+    // Read the body before computeStepUpTarget clears drillBodyId.
+    const stepUpBodyId =
+      s.activeView === "planetary" && step.nextView === "map3d"
+        ? (s.selectedBodyId ?? s.mapNav.drillBodyId)
+        : null;
+    if (stepUpBodyId != null) {
+      set({
+        activeView: step.nextView,
+        settingsOpen: false,
+        mapNav: step.nextMapNav,
+        selectedBodyId: stepUpBodyId,
+        focusRequest: {
+          preset: "selected_body",
+          bodyId: stepUpBodyId,
+          nonce: s.focusRequest.nonce + 1,
+        },
+      });
+      return true;
+    }
+    set({
+      activeView: step.nextView,
+      settingsOpen: false,
+      mapNav: step.nextMapNav,
+    });
+    return true;
+  },
+
+  setLastGalaxyCamera: (camera) =>
+    set((s) => ({ mapNav: { ...s.mapNav, lastGalaxyCamera: camera } })),
+
+  setPreferredSystemMap: (view) => {
+    savePreferredSystemMap(view);
+    set((s) => ({ mapNav: { ...s.mapNav, preferredSystemMap: view } }));
+  },
+
+  setZoomOutStepUpEnabled: (enabled) => {
+    saveZoomOutStepUpPref(enabled);
+    set((s) => ({ mapNav: { ...s.mapNav, zoomOutStepUpEnabled: enabled } }));
+  },
+
+  applyAdoptedSnapshot: (snap) => {
+    const physical = snap.bodies.filter((b) => b.bodyType !== "Barycentre");
+    const firstBodyId = physical[0]?.bodyId ?? null;
+    const secondBodyId = physical[1]?.bodyId ?? firstBodyId ?? 1;
+    const previousAddress = get().snapshot?.systemAddress ?? null;
+    set((s) => ({
+      snapshot: snap,
+      activeLayer: snap.activeLayer,
+      selectedBodyId: firstBodyId,
+      compareBodyId: secondBodyId,
+      followingOwnShip: false,
+      focusRequest: {
+        preset: "whole_system",
+        nonce: s.focusRequest.nonce + 1,
+      },
+      error: null,
+    }));
+    // Plan 38: cover address changes from adoption/import paths and finish the
+    // switching -> building-scene step for store-driven switches.
+    const adopted = transitionForAddressChange(
+      get().systemTransition,
+      activeSwitchSeq,
+      previousAddress,
+      snap.systemAddress,
+      snap.systemName,
+      Date.now()
+    );
+    if (adopted) {
+      const wasIdle = get().systemTransition.phase === "idle";
+      set({ systemTransition: adopted });
+      if (wasIdle) {
+        clearTransitionSafetyTimer();
+        transitionSafetyTimer = setTimeout(() => {
+          transitionSafetyTimer = null;
+          const t = get().systemTransition;
+          if (
+            t.seq === adopted.seq &&
+            t.phase !== "idle" &&
+            t.phase !== "error"
+          ) {
+            set({ systemTransition: endTransition(t, t.seq) });
+          }
+        }, TRANSITION_SAFETY_TIMEOUT_MS);
+      }
+    }
+  },
   refreshJournalStatus: async () => {
+    const seqBefore = activeSwitchSeq;
     try {
       const [snap, jStatus, authStatus, aiCoreStatus] = await Promise.all([
         getSystemSnapshot(get().activeLayer),
@@ -272,36 +962,67 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
         getAuthStatus(),
         getAiCoreStatus(),
       ]);
-      set((s) => ({
-        snapshot: snap,
-        journalStatus: jStatus,
-        authStatus,
-        aiCoreStatus,
-        activeView:
-          s.activeView === "relic" && !(aiCoreStatus.enabled || snap.aiCoreEnabled)
-            ? "map3d"
-            : s.activeView,
-      }));
+      let droppedSnapshot = seqBefore !== activeSwitchSeq;
+      set((s) => {
+        const keepCurrent =
+          s.snapshot != null && snap.systemAddress !== s.snapshot.systemAddress;
+        const staleSnapshot = droppedSnapshot || keepCurrent;
+        droppedSnapshot = staleSnapshot;
+        const nextSnap = staleSnapshot ? s.snapshot : snap;
+        return {
+          snapshot: nextSnap,
+          journalStatus: jStatus,
+          authStatus,
+          aiCoreStatus,
+          activeView: redirectViewForAiState(
+            s.activeView,
+            resolveAiEnabled({ aiCoreStatus, snapshot: nextSnap })
+          ),
+        };
+      });
+      if (!droppedSnapshot) {
+        await get().maybeFollowInGameSystem();
+      }
     } catch (err) {
       set({ error: err instanceof Error ? err.message : String(err) });
     }
   },
 
   triggerJournalRescan: async (fullReset = false) => {
+    const seqBefore = activeSwitchSeq;
     try {
       const jStatus = await importLocalJournals(fullReset);
       const snap = await getSystemSnapshot(get().activeLayer);
-      set({ snapshot: snap, journalStatus: jStatus, error: null });
+      set((s) => {
+        const staleSnapshot =
+          seqBefore !== activeSwitchSeq ||
+          (s.snapshot != null && snap.systemAddress !== s.snapshot.systemAddress);
+        return {
+          snapshot: staleSnapshot ? s.snapshot : snap,
+          journalStatus: jStatus,
+          error: null,
+        };
+      });
     } catch (err) {
       set({ error: err instanceof Error ? err.message : String(err) });
     }
   },
 
   updateJournalPath: async (path) => {
+    const seqBefore = activeSwitchSeq;
     try {
       const jStatus = await setJournalPath(path);
       const snap = await getSystemSnapshot(get().activeLayer);
-      set({ snapshot: snap, journalStatus: jStatus, error: null });
+      set((s) => {
+        const staleSnapshot =
+          seqBefore !== activeSwitchSeq ||
+          (s.snapshot != null && snap.systemAddress !== s.snapshot.systemAddress);
+        return {
+          snapshot: staleSnapshot ? s.snapshot : snap,
+          journalStatus: jStatus,
+          error: null,
+        };
+      });
     } catch (err) {
       set({ error: err instanceof Error ? err.message : String(err) });
     }
@@ -312,16 +1033,76 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       set({ settingsOpen: true });
       return;
     }
-    set((s) => ({
-      activeView: view,
-      settingsOpen: false,
-      commsUnreadCount: view === "comms" ? 0 : s.commsUnreadCount,
-    }));
+    set((s) => {
+      // Plan 35 M35.1: the Nadir tab cannot be opened while Zero-AI Mode is active
+      const target = redirectViewForAiState(
+        view,
+        resolveAiEnabled({ aiCoreStatus: s.aiCoreStatus, snapshot: s.snapshot })
+      );
+      let nextMapNav = s.mapNav;
+      if (target === "map3d" || target === "orrery2d") {
+        if (s.mapNav.preferredSystemMap !== target) {
+          savePreferredSystemMap(target);
+          nextMapNav = { ...s.mapNav, preferredSystemMap: target };
+        }
+      } else if (!isMapView(target)) {
+        if (s.mapNav.enteredFromGalaxy || s.mapNav.drillBodyId !== null) {
+          nextMapNav = {
+            ...s.mapNav,
+            enteredFromGalaxy: false,
+            drillBodyId: null,
+          };
+        }
+      }
+      if (target !== "comms") {
+        return { activeView: target, settingsOpen: false, mapNav: nextMapNav };
+      }
+      const nextByRoom = { ...s.commsUnreadByRoom };
+      if (s.activeCommsRoomId) {
+        delete nextByRoom[s.activeCommsRoomId];
+      }
+      const total = Math.min(
+        99,
+        Object.values(nextByRoom).reduce((acc, n) => acc + n, 0)
+      );
+      return {
+        activeView: target,
+        settingsOpen: false,
+        mapNav: nextMapNav,
+        commsUnreadByRoom: nextByRoom,
+        commsUnreadCount: total,
+      };
+    });
   },
 
-  incrementCommsUnread: () =>
-    set((s) => ({ commsUnreadCount: Math.min(99, s.commsUnreadCount + 1) })),
-  clearCommsUnread: () => set({ commsUnreadCount: 0 }),
+  incrementCommsUnread: (roomId) =>
+    set((s) => {
+      const nextByRoom = { ...s.commsUnreadByRoom };
+      const key = roomId || "__global__";
+      nextByRoom[key] = Math.min(99, (nextByRoom[key] ?? 0) + 1);
+      const total = Math.min(
+        99,
+        Object.values(nextByRoom).reduce((acc, n) => acc + n, 0)
+      );
+      return {
+        commsUnreadCount: total,
+        commsUnreadByRoom: nextByRoom,
+      };
+    }),
+  clearCommsUnread: (roomId) =>
+    set((s) => {
+      if (!roomId) return { commsUnreadCount: 0, commsUnreadByRoom: {} };
+      const nextByRoom = { ...s.commsUnreadByRoom };
+      delete nextByRoom[roomId];
+      const total = Math.min(
+        99,
+        Object.values(nextByRoom).reduce((acc, n) => acc + n, 0)
+      );
+      return {
+        commsUnreadCount: total,
+        commsUnreadByRoom: nextByRoom,
+      };
+    }),
   bumpCommsRealtime: () =>
     set((s) => ({ commsRealtimeNonce: s.commsRealtimeNonce + 1 })),
 
@@ -330,13 +1111,29 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   openSettingsTab: (tab) => set({ settingsOpen: true, settingsTab: tab }),
   toggleSettingsOpen: () => set((s) => ({ settingsOpen: !s.settingsOpen })),
   setSignInModalOpen: (open) => set({ signInModalOpen: open }),
+  dismissFirstRunGuideCard: () => {
+    dismissFirstRunGuide();
+    set({ firstRunGuideDismissed: true });
+  },
+  reopenFirstRunGuideCard: () => {
+    resetFirstRunGuideDismissed();
+    set({ firstRunGuideDismissed: false });
+  },
 
   setActiveLayer: async (layer) => {
+    const seqBefore = activeSwitchSeq;
     set({ activeLayer: layer });
     try {
       await persistActiveLayer(layer);
       const snap = await getSystemSnapshot(layer);
-      set({ snapshot: snap, activeLayer: snap.activeLayer });
+      set((s) => {
+        const staleSnapshot =
+          seqBefore !== activeSwitchSeq ||
+          (s.snapshot != null && snap.systemAddress !== s.snapshot.systemAddress);
+        return staleSnapshot
+          ? { snapshot: s.snapshot }
+          : { snapshot: snap, activeLayer: snap.activeLayer };
+      });
     } catch (err) {
       set({ error: err instanceof Error ? err.message : String(err) });
     }
@@ -348,6 +1145,20 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     set((s) => {
       const next = !s.navCollapsed;
       writeBoolPref("relic.ui.navCollapsed", next);
+      if (s.currentDisplay && s.activeDisplayProfile.navRail !== "auto") {
+        const nextNav = next ? "collapsed" : "expanded";
+        const nextProf: DisplayProfile = {
+          ...s.activeDisplayProfile,
+          navRail: nextNav,
+        };
+        const nextProfiles = saveDisplayProfile(s.currentDisplay.fingerprint, nextProf);
+        return {
+          navCollapsed: next,
+          displayProfiles: nextProfiles,
+          activeDisplayProfile: nextProf,
+          activeDisplayProfileSaved: true,
+        };
+      }
       return { navCollapsed: next };
     }),
   toggleInspectorOpen: () =>
@@ -356,33 +1167,185 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       writeBoolPref("relic.ui.inspectorOpen", next);
       return { inspectorOpen: next };
     }),
-  setUiScale: (scale) => {
-    const clamped = Math.round(Math.min(1.25, Math.max(0.75, scale)) * 100) / 100;
-    try {
-      window.localStorage.setItem("relic.ui.scale", String(clamped));
-    } catch {
-      // ignore
-    }
-    set({ uiScale: clamped });
-  },
-  stepUiScale: (delta) =>
+  setUiScale: (scale) =>
     set((s) => {
-      const steps = [0.75, 0.85, 0.9, 1, 1.1, 1.25];
-      let idx = steps.findIndex((v) => Math.abs(v - s.uiScale) < 0.02);
-      if (idx === -1) {
-        idx = steps.reduce(
-          (best, v, i) =>
-            Math.abs(v - s.uiScale) < Math.abs(steps[best] - s.uiScale) ? i : best,
-          3
-        );
+      const clamped = clampUiZoom(scale);
+      if (s.currentDisplay) {
+        const nextProf: DisplayProfile = {
+          ...s.activeDisplayProfile,
+          zoom: clamped,
+        };
+        const nextProfiles = saveDisplayProfile(s.currentDisplay.fingerprint, nextProf);
+        if (s.currentDisplay.isPrimary) {
+          try {
+            window.localStorage.setItem("relic.ui.scale", String(clamped));
+          } catch {
+            // ignore
+          }
+        }
+        return {
+          uiScale: clamped,
+          globalUiScale: s.currentDisplay.isPrimary ? clamped : s.globalUiScale,
+          displayProfiles: nextProfiles,
+          activeDisplayProfile: nextProf,
+          activeDisplayProfileSaved: true,
+        };
       }
-      const next = steps[Math.min(steps.length - 1, Math.max(0, idx + delta))];
       try {
-        window.localStorage.setItem("relic.ui.scale", String(next));
+        window.localStorage.setItem("relic.ui.scale", String(clamped));
       } catch {
         // ignore
       }
-      return { uiScale: next };
+      return {
+        uiScale: clamped,
+        globalUiScale: clamped,
+        activeDisplayProfile: { ...s.activeDisplayProfile, zoom: clamped },
+      };
+    }),
+  stepUiScale: (delta) => {
+    const cur = get().uiScale;
+    get().setUiScale(stepUiZoom(cur, delta));
+  },
+  setCurrentDisplay: (display) =>
+    set((s) => {
+      const resolved = resolveDisplayProfile(
+        display,
+        s.displayProfiles,
+        s.globalUiScale,
+        s.knownDisplays
+      );
+      return {
+        currentDisplay: display,
+        activeDisplayProfile: resolved.profile,
+        activeDisplayProfileSaved: resolved.isSaved,
+        activeDisplayProfileMatchedKey: resolved.matchedKey,
+        uiScale: resolved.profile.zoom,
+      };
+    }),
+  setKnownDisplays: (displays) =>
+    set((s) => {
+      // Re-resolve so fallback matching sees the connected display list (Plan 30 F1 guard).
+      if (!s.currentDisplay) return { knownDisplays: displays };
+      const resolved = resolveDisplayProfile(
+        s.currentDisplay,
+        s.displayProfiles,
+        s.globalUiScale,
+        displays
+      );
+      return {
+        knownDisplays: displays,
+        activeDisplayProfile: resolved.profile,
+        activeDisplayProfileSaved: resolved.isSaved,
+        activeDisplayProfileMatchedKey: resolved.matchedKey,
+        uiScale: resolved.profile.zoom,
+      };
+    }),
+  updateCurrentDisplayProfile: (patch) =>
+    set((s) => {
+      const nextProf: DisplayProfile = {
+        ...s.activeDisplayProfile,
+        ...patch,
+        zoom: clampUiZoom(patch.zoom ?? s.activeDisplayProfile.zoom),
+      };
+      if (s.currentDisplay) {
+        const nextProfiles = saveDisplayProfile(s.currentDisplay.fingerprint, nextProf);
+        if (s.currentDisplay.isPrimary && patch.zoom != null) {
+          try {
+            window.localStorage.setItem("relic.ui.scale", String(nextProf.zoom));
+          } catch {
+            // ignore
+          }
+        }
+        return {
+          displayProfiles: nextProfiles,
+          activeDisplayProfile: nextProf,
+          activeDisplayProfileSaved: true,
+          uiScale: nextProf.zoom,
+          globalUiScale:
+            s.currentDisplay.isPrimary && patch.zoom != null
+              ? nextProf.zoom
+              : s.globalUiScale,
+        };
+      }
+      return {
+        activeDisplayProfile: nextProf,
+        uiScale: nextProf.zoom,
+      };
+    }),
+  resetCurrentDisplayProfile: () =>
+    set((s) => {
+      if (!s.currentDisplay) return s;
+      // Delete the current fingerprint and every fallback key that resolves to this display (F3).
+      const keys = displayProfileKeysForDisplay(
+        s.currentDisplay,
+        s.displayProfiles,
+        s.knownDisplays
+      );
+      if (s.activeDisplayProfileMatchedKey) keys.push(s.activeDisplayProfileMatchedKey);
+      const nextProfiles = resetDisplayProfileKeys(keys);
+      const resolved = resolveDisplayProfile(
+        s.currentDisplay,
+        nextProfiles,
+        s.globalUiScale,
+        s.knownDisplays
+      );
+      return {
+        displayProfiles: nextProfiles,
+        activeDisplayProfile: resolved.profile,
+        activeDisplayProfileSaved: resolved.isSaved,
+        activeDisplayProfileMatchedKey: resolved.matchedKey,
+        uiScale: resolved.profile.zoom,
+      };
+    }),
+  resetDisplayProfileByKey: (fingerprint) =>
+    set((s) => {
+      // If the key names a connected display, also clear fallback keys applied to it (F3).
+      const target =
+        s.knownDisplays.find((d) => d.fingerprint === fingerprint) ??
+        (s.currentDisplay?.fingerprint === fingerprint ? s.currentDisplay : null);
+      const keys: string[] = [fingerprint];
+      if (target) {
+        keys.push(
+          ...displayProfileKeysForDisplay(target, s.displayProfiles, s.knownDisplays)
+        );
+        if (
+          s.currentDisplay?.fingerprint === target.fingerprint &&
+          s.activeDisplayProfileMatchedKey
+        ) {
+          keys.push(s.activeDisplayProfileMatchedKey);
+        }
+      }
+      const nextProfiles = resetDisplayProfileKeys(keys);
+      const resolved = resolveDisplayProfile(
+        s.currentDisplay,
+        nextProfiles,
+        s.globalUiScale,
+        s.knownDisplays
+      );
+      return {
+        displayProfiles: nextProfiles,
+        activeDisplayProfile: resolved.profile,
+        activeDisplayProfileSaved: resolved.isSaved,
+        activeDisplayProfileMatchedKey: resolved.matchedKey,
+        uiScale: resolved.profile.zoom,
+      };
+    }),
+  resetAllDisplays: () =>
+    set((s) => {
+      const nextProfiles = resetAllDisplayProfiles();
+      const resolved = resolveDisplayProfile(
+        s.currentDisplay,
+        nextProfiles,
+        s.globalUiScale,
+        s.knownDisplays
+      );
+      return {
+        displayProfiles: nextProfiles,
+        activeDisplayProfile: resolved.profile,
+        activeDisplayProfileSaved: resolved.isSaved,
+        activeDisplayProfileMatchedKey: resolved.matchedKey,
+        uiScale: resolved.profile.zoom,
+      };
     }),
   setAiCoreStatus: (aiCoreStatus) =>
     set((s) => ({
@@ -390,28 +1353,52 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       snapshot: s.snapshot
         ? { ...s.snapshot, aiCoreEnabled: aiCoreStatus.enabled }
         : s.snapshot,
-      activeView:
-        s.activeView === "relic" && !aiCoreStatus.enabled ? "map3d" : s.activeView,
+      activeView: redirectViewForAiState(s.activeView, aiCoreStatus.enabled),
     })),
   appendRelicChatEntry: (entry) =>
-    set((s) => ({ relicChatEntries: [...s.relicChatEntries, entry] })),
+    set((s) => {
+      const relicChatEntries = [...s.relicChatEntries, entry];
+      savePersistedChatEntries(relicChatEntries);
+      return { relicChatEntries };
+    }),
   setRelicChatEntryRating: (entryId, rating) =>
-    set((s) => ({
-      relicChatEntries: s.relicChatEntries.map((e) =>
+    set((s) => {
+      const relicChatEntries = s.relicChatEntries.map((e) =>
         e.id === entryId ? { ...e, rating } : e
-      ),
-    })),
-  clearRelicChatEntries: () => set({ relicChatEntries: initialRelicEntries() }),
+      );
+      savePersistedChatEntries(relicChatEntries);
+      return { relicChatEntries };
+    }),
+  clearRelicChatEntries: () => {
+    clearPersistedChatEntries();
+    set({ relicChatEntries: initialRelicEntries() });
+  },
   setActiveCommsRoom: (roomId, peerId = null) =>
-    set({ activeCommsRoomId: roomId, activeCommsPeerId: peerId }),
+    set((s) => {
+      const nextByRoom = { ...s.commsUnreadByRoom };
+      const removed = nextByRoom[roomId] ?? 0;
+      delete nextByRoom[roomId];
+      return {
+        activeCommsRoomId: roomId,
+        activeCommsPeerId: peerId,
+        commsUnreadCount: Math.max(0, s.commsUnreadCount - removed),
+        commsUnreadByRoom: nextByRoom,
+      };
+    }),
   openDirectMessage: (peerUserId) =>
     set((s) => {
       const myId = s.snapshot?.activeProfile?.userId ?? "local:default";
       const pair = [myId, peerUserId].sort();
+      const dmRoom = `dm:${pair[0]}__${pair[1]}`;
+      const nextByRoom = { ...s.commsUnreadByRoom };
+      const removed = nextByRoom[dmRoom] ?? 0;
+      delete nextByRoom[dmRoom];
       return {
         activeView: "comms",
-        activeCommsRoomId: `dm:${pair[0]}__${pair[1]}`,
+        activeCommsRoomId: dmRoom,
         activeCommsPeerId: peerUserId,
+        commsUnreadCount: Math.max(0, s.commsUnreadCount - removed),
+        commsUnreadByRoom: nextByRoom,
       };
     }),
 
@@ -479,3 +1466,16 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       focusRequest: { preset, bodyId, nonce: s.focusRequest.nonce + 1 },
     })),
 }));
+
+// Plan 37: swap the planned-name map whenever a new snapshot lands (load, system
+// switch, adoption, journal refresh). loadPlannedNames drops stale responses and
+// ignores results for a system that is no longer active.
+useAppStore.subscribe((state, prev) => {
+  const addr = state.snapshot?.systemAddress;
+  if (addr == null) return;
+  if (state.snapshot !== prev.snapshot && addr !== state.plannedNamesSystemAddress) {
+    void state.loadPlannedNames(addr);
+  } else if (state.snapshot !== prev.snapshot && prev.snapshot?.systemAddress !== addr) {
+    void state.loadPlannedNames(addr);
+  }
+});

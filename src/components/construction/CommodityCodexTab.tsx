@@ -18,6 +18,7 @@ import type { ActiveDepot, FleetCarrier, UserProfile } from "../../lib/types";
 import { useCollapsibleSet } from "../../lib/useCollapsible";
 import { findBuyable } from "../../lib/construction/dockedMarket";
 import { BuyHereBadge, useDockedMarket } from "./DockedMarketContext";
+import { useAppStore } from "../../store/appStore";
 
 interface CommodityCodexTabProps {
   depots: readonly ActiveDepot[];
@@ -44,6 +45,9 @@ export function CommodityCodexTab({
   onRefresh,
   onOpenSourcing,
 }: CommodityCodexTabProps) {
+  const activeSystemName = useAppStore(
+    (s) => s.snapshot?.systemName || "HIP 88323"
+  );
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<ScopeFilter>("all");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
@@ -158,109 +162,109 @@ export function CommodityCodexTab({
     <div className="space-y-3">
       {/* 4-Card Commodity Codex Command Strip */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 font-mono-tabular">
-        <div className="bg-[#101218] border border-[#3B9EFF]/40 px-3.5 py-3 space-y-1">
-          <div className="text-[9px] uppercase tracking-[0.16em] text-[#6CC6FF]">
+        <div className="bg-surface-panel border border-accent/40 px-3.5 py-3 space-y-1">
+          <div className="text-micro uppercase tracking-[0.16em] text-accent-hi">
             Galactic Commodity Registry
           </div>
           <div className="flex items-baseline justify-between gap-2">
-            <span className="text-xl font-semibold text-[#EDF2FA]">
+            <span className="text-xl font-semibold text-ink">
               {ED_COMMODITY_CATALOG.totalCount}
             </span>
-            <span className="text-[10px] text-[#8B93A7]">
+            <span className="text-micro text-ink-secondary">
               {ED_COMMODITY_CATALOG.categories.length} categories
             </span>
           </div>
-          <div className="text-[10px] text-[#8B93A7]">
+          <div className="text-micro text-ink-secondary">
             {ED_COMMODITY_CATALOG.standardCount} standard ·{" "}
             {ED_COMMODITY_CATALOG.rareCount} rare
           </div>
         </div>
 
         <div
-          className={`bg-[#101218] border px-3.5 py-3 space-y-1 ${
+          className={`bg-surface-panel border px-3.5 py-3 space-y-1 ${
             codexStats.activeDemandItems > 0
-              ? "border-[#D93848]/45"
-              : "border-[#4FB39A]/40"
+              ? "border-status-critical/45"
+              : "border-status-complete/40"
           }`}
         >
           <div
-            className={`text-[9px] uppercase tracking-[0.16em] ${
+            className={`text-micro uppercase tracking-[0.16em] ${
               codexStats.activeDemandItems > 0
-                ? "text-[#F04E5E]"
-                : "text-[#4FB39A]"
+                ? "text-status-warning"
+                : "text-status-complete"
             }`}
           >
-            Active HIP 88323 Demand
+            Active {activeSystemName} Demand
           </div>
           <div className="flex items-baseline justify-between gap-2">
             <span
               className={`text-xl font-semibold ${
                 codexStats.activeDemandItems > 0
-                  ? "text-[#F04E5E]"
-                  : "text-[#4FB39A]"
+                  ? "text-status-warning"
+                  : "text-status-complete"
               }`}
             >
               {codexStats.activeDemandItems}{" "}
-              <span className="text-xs font-normal text-[#8B93A7]">items</span>
+              <span className="text-xs font-normal text-ink-secondary">items</span>
             </span>
-            <span className="text-[10px] text-[#E6E8EE]">
+            <span className="text-micro text-ink">
               {codexStats.totalRemainingTons.toLocaleString()} t
             </span>
           </div>
-          <div className="text-[10px] text-[#8B93A7]">
+          <div className="text-micro text-ink-secondary">
             {codexStats.activeDemandItems > 0
               ? "Click Needed Now below to isolate"
               : "No open depot deficits"}
           </div>
         </div>
 
-        <div className="bg-[#101218] border border-[#4FB39A]/40 px-3.5 py-3 space-y-1">
-          <div className="text-[9px] uppercase tracking-[0.16em] text-[#4FB39A]">
+        <div className="bg-surface-panel border border-status-complete/40 px-3.5 py-3 space-y-1">
+          <div className="text-micro uppercase tracking-[0.16em] text-status-complete">
             Stocked Across YTEC
           </div>
           <div className="flex items-baseline justify-between gap-2">
-            <span className="text-xl font-semibold text-[#6CC6FF]">
+            <span className="text-xl font-semibold text-accent-hi">
               {codexStats.carrierDistinct}{" "}
-              <span className="text-xs font-normal text-[#8B93A7]">on FCs</span>
+              <span className="text-xs font-normal text-ink-secondary">on FCs</span>
             </span>
-            <span className="text-[10px] text-[#4FB39A]">
+            <span className="text-micro text-status-complete">
               {codexStats.shipDistinct} in ship
             </span>
           </div>
-          <div className="text-[10px] text-[#8B93A7]">
+          <div className="text-micro text-ink-secondary">
             Live carrier holds + active ship Cargo.json
           </div>
         </div>
 
-        <div className="bg-[#101218] border border-[#D99B38]/40 px-3.5 py-3 space-y-1">
-          <div className="text-[9px] uppercase tracking-[0.16em] text-[#F5C97B]">
+        <div className="bg-surface-panel border border-status-active/40 px-3.5 py-3 space-y-1">
+          <div className="text-micro uppercase tracking-[0.16em] text-status-active">
             Commander Watchlist
           </div>
           <div className="flex items-baseline justify-between gap-2">
-            <span className="text-xl font-semibold text-[#EDF2FA]">
+            <span className="text-xl font-semibold text-ink">
               {pinnedSet.size}
             </span>
-            <span className="text-[10px] text-[#8B93A7]">
+            <span className="text-micro text-ink-secondary">
               Showing {filtered.length}
             </span>
           </div>
-          <div className="text-[10px] text-[#8B93A7]">
+          <div className="text-micro text-ink-secondary">
             Star any commodity to pin across Hauling
           </div>
         </div>
       </section>
 
       {/* Header & Filter Bar */}
-      <section className="bg-[#101218] border border-[#242936] p-3.5 space-y-2.5">
+      <section className="bg-surface-panel border border-hairline p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-[#EDF2FA]">
-            <Package className="w-3.5 h-3.5 text-[#3B9EFF]" />
+          <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-ink">
+            <Package className="w-3.5 h-3.5 text-accent" />
             <span>
               Complete ED Commodity Registry ({filtered.length} /{" "}
               {ED_COMMODITY_CATALOG.totalCount})
             </span>
           </div>
-          <div className="flex items-center gap-2 font-mono-tabular text-[10px]">
+          <div className="flex items-center gap-2 font-mono-tabular text-micro">
             <button
               type="button"
               onClick={() =>
@@ -268,23 +272,23 @@ export function CommodityCodexTab({
                   ? catCollapse.expandAll()
                   : catCollapse.collapseAll(visibleCatIds)
               }
-              className="px-2 py-0.5 uppercase border border-[#242936] bg-[#090A0D] text-[#6CC6FF] hover:border-[#3B9EFF] cursor-pointer"
+              className="px-2 py-0.5 uppercase border border-hairline bg-surface-canvas text-accent-hi hover:border-accent cursor-pointer"
             >
               {allMin ? "Expand All" : "Minimize All"}
             </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-[11px]">
+        <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-caption">
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search 412 commodities (Steel, CMM, AI Relics, Refinery)..."
-            className="flex-1 min-w-[200px] bg-[#090A0D] border border-[#242936] px-2.5 py-1.5 text-[#E6E8EE] placeholder:text-[#5A6275] focus:outline-none focus:border-[#3B9EFF]"
+            className="flex-1 min-w-[200px] bg-surface-canvas border border-hairline px-2.5 py-1.5 text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-accent"
           />
 
-          <div className="inline-flex border border-[#242936] flex-wrap">
+          <div className="inline-flex border border-hairline flex-wrap">
             {(
               [
                 ["all", "All"],
@@ -299,14 +303,14 @@ export function CommodityCodexTab({
                 key={id}
                 type="button"
                 onClick={() => setScope(id)}
-                className={`px-2.5 py-1.5 text-[10px] uppercase cursor-pointer ${
-                  idx > 0 ? "border-l border-[#242936]" : ""
+                className={`px-2.5 py-1.5 text-micro uppercase cursor-pointer ${
+                  idx > 0 ? "border-l border-hairline" : ""
                 } ${
                   scope === id
                     ? id === "needed"
-                      ? "bg-[#D93848]/20 text-[#FFD4D8]"
-                      : "bg-[#3B9EFF]/20 text-[#EDF2FA]"
-                    : "bg-[#090A0D] text-[#8B93A7] hover:text-[#E6E8EE]"
+                      ? "bg-status-critical/20 text-status-critical"
+                      : "bg-accent/20 text-ink"
+                    : "bg-surface-canvas text-ink-secondary hover:text-ink"
                 }`}
               >
                 {label}
@@ -317,7 +321,7 @@ export function CommodityCodexTab({
           <select
             value={selectedCategory}
             onChange={(e) => setSelectedCategory(e.target.value)}
-            className="bg-[#090A0D] border border-[#242936] px-2.5 py-1.5 text-[#E6E8EE]"
+            className="bg-surface-canvas border border-hairline px-2.5 py-1.5 text-ink"
           >
             <option value="all">All Categories (16)</option>
             {ED_COMMODITY_CATALOG.categories.map((cat) => (
@@ -331,7 +335,7 @@ export function CommodityCodexTab({
 
       {/* Collapsible Category Groups */}
       {grouped.length === 0 ? (
-        <div className="bg-[#101218] border border-[#242936] p-6 text-xs font-mono-tabular text-[#8B93A7]">
+        <div className="bg-surface-panel border border-hairline p-6 text-xs font-mono-tabular text-ink-secondary">
           No commodities match your current filter.
         </div>
       ) : (
@@ -355,57 +359,58 @@ export function CommodityCodexTab({
             return (
               <section
                 key={group.category}
-                className="bg-[#101218] border border-[#242936]"
+                className="bg-surface-panel border border-hairline"
               >
                 <button
                   type="button"
                   onClick={() => catCollapse.toggle(group.category)}
-                  className="w-full px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-[#161922]/60 cursor-pointer"
+                  className="w-full px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-surface-elevated/60 cursor-pointer"
                 >
                   <div className="flex items-center gap-2 font-mono-tabular text-xs uppercase tracking-[0.14em] flex-wrap">
                     {min ? (
-                      <ChevronRight className="w-3.5 h-3.5 text-[#8B93A7]" />
+                      <ChevronRight className="w-3.5 h-3.5 text-ink-secondary" />
                     ) : (
-                      <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7]" />
+                      <ChevronDown className="w-3.5 h-3.5 text-ink-secondary" />
                     )}
                     <span
                       className="w-2 h-2 rounded-full shrink-0"
                       style={{ backgroundColor: accent }}
                     />
-                    <span className="text-[#EDF2FA]">
+                    <span className="text-ink">
                       {group.category} ({group.items.length})
                     </span>
                     {activeNeedCount > 0 && (
-                      <span className="px-1.5 py-0.5 text-[9px] bg-[#D93848]/15 border border-[#D93848]/45 text-[#FF8A95]">
+                      <span className="px-1.5 py-0.5 text-micro bg-status-critical/15 border border-status-critical/45 text-status-critical">
                         {activeNeedCount} NEEDED · {catNeedTons.toLocaleString()} t
                       </span>
                     )}
                     {catShipTons > 0 && (
-                      <span className="px-1.5 py-0.5 text-[9px] bg-[#4FB39A]/15 border border-[#4FB39A]/45 text-[#4FB39A]">
+                      <span className="px-1.5 py-0.5 text-micro bg-status-complete/15 border border-status-complete/45 text-status-complete">
                         SHIP +{catShipTons.toLocaleString()} t
                       </span>
                     )}
                   </div>
-                  <span className="text-[10px] font-mono-tabular text-[#8B93A7]">
+                  <span className="text-micro font-mono-tabular text-ink-secondary">
                     {min ? "EXPAND" : "HIDE"}
                   </span>
                 </button>
 
                 {!min && (
-                  <div className="border-t border-[#242936] overflow-x-auto">
-                    <table className="w-full text-left border-collapse font-mono-tabular text-[11px]">
-                      <thead className="text-[10px] text-[#8B93A7] uppercase border-b border-[#242936] bg-[#090A0D]/60">
-                        <tr>
-                          <th className="py-1 pl-3.5 pr-2 w-10">Pin</th>
-                          <th className="py-1 px-2">Commodity</th>
-                          <th className="py-1 px-2 w-56">Producing Economy</th>
-                          <th className="py-1 px-2 text-right w-28">HIP 88323 Need</th>
-                          <th className="py-1 px-2 text-right w-28">YTEC Carriers</th>
-                          <th className="py-1 px-2 text-right w-24">Ship Hold</th>
-                          <th className="py-1 pl-2 pr-3.5 text-right w-20">Source</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#242936]/40">
+                  <div className="border-t border-hairline overflow-x-auto">
+                    <div className="relic-manifest-wrap">
+                      <table className="relic-manifest-table w-full text-left border-collapse font-mono-tabular text-caption">
+                        <thead className="text-micro text-ink-secondary uppercase border-b border-hairline bg-surface-canvas/60">
+                          <tr>
+                            <th className="py-1 pl-3.5 pr-2 w-10">Pin</th>
+                            <th className="py-1 px-2 relic-col-commodity">Commodity</th>
+                            <th className="py-1 px-2 w-48">Producing Economy</th>
+                            <th className="py-1 px-2 text-right w-28 whitespace-nowrap">System Need</th>
+                            <th className="py-1 px-2 text-right w-28 whitespace-nowrap">YTEC Carriers</th>
+                            <th className="py-1 px-2 text-right w-24 whitespace-nowrap">Ship Hold</th>
+                            <th className="py-1 pl-2 pr-3.5 text-right w-20 whitespace-nowrap">Source</th>
+                          </tr>
+                        </thead>
+                      <tbody className="divide-y divide-hairline/40">
                         {group.items.map(({ meta }) => {
                           const live = liveDemandMap.get(meta.symbol);
                           const carrierQty = carrierStockMap.get(meta.symbol) ?? 0;
@@ -418,10 +423,10 @@ export function CommodityCodexTab({
                               key={meta.symbol}
                               className={
                                 isRelic
-                                  ? "bg-[#D93848]/10 hover:bg-[#D93848]/15"
+                                  ? "bg-status-critical/10 hover:bg-status-critical/15"
                                   : dockedUsable && findBuyable(dockedIndex, meta.symbol, meta.name)
-                                    ? "bg-[#4FB39A]/10 border-l-2 border-l-[#4FB39A] hover:bg-[#4FB39A]/15"
-                                    : "hover:bg-[#161922]/50"
+                                    ? "bg-status-complete/10 border-l-2 border-l-status-complete hover:bg-status-complete/15"
+                                    : "hover:bg-surface-elevated/50"
                               }
                             >
                               <td className="py-1 pl-3.5 pr-2">
@@ -435,59 +440,59 @@ export function CommodityCodexTab({
                                   <Star
                                     className={`w-3.5 h-3.5 ${
                                       isPinned
-                                        ? "fill-[#D99B38] text-[#D99B38]"
-                                        : "text-[#5A6275] hover:text-[#D99B38]"
+                                        ? "fill-status-active text-status-active"
+                                        : "text-ink-tertiary hover:text-status-active"
                                     }`}
                                   />
                                 </button>
                               </td>
-                              <td className="py-1 px-2 text-[#E6E8EE]">
+                              <td className="py-1 px-2 text-ink">
                                 <span className="font-medium">{meta.name}</span>
                                 <BuyHereBadge symbol={meta.symbol} name={meta.name} />
                                 {meta.rare && (
-                                  <span className="ml-1.5 px-1 text-[9px] border border-[#D99B38]/45 bg-[#D99B38]/10 text-[#D99B38]">
+                                  <span className="ml-1.5 px-1 text-micro border border-status-active/45 bg-status-active/10 text-status-active">
                                     RARE
                                   </span>
                                 )}
                                 {meta.trailblazersUsed && (
-                                  <span className="ml-1.5 px-1 text-[9px] border border-[#3B9EFF]/35 bg-[#3B9EFF]/10 text-[#6CC6FF]">
+                                  <span className="ml-1.5 px-1 text-micro border border-accent/35 bg-accent/10 text-accent-hi">
                                     COLONY
                                   </span>
                                 )}
                                 {isRelic && (
-                                  <span className="ml-1.5 px-1 text-[9px] border border-[#D93848]/60 bg-[#D93848]/20 text-[#FF8A95]">
+                                  <span className="ml-1.5 px-1 text-micro border border-status-critical/60 bg-status-critical/20 text-status-critical">
                                     CONTAINED ARTIFACT
                                   </span>
                                 )}
                               </td>
-                              <td className="py-1 px-2 text-[#8B93A7] text-[10px] truncate max-w-[220px]">
+                              <td className="py-1 px-2 text-ink-secondary text-micro truncate max-w-[220px]">
                                 {meta.producedBy.join(" · ")}
                               </td>
                               <td className="py-1 px-2 text-right whitespace-nowrap">
                                 {live && live.rawRemaining > 0 ? (
-                                  <span className="text-[#F04E5E] font-semibold">
+                                  <span className="text-status-warning font-semibold">
                                     {live.rawRemaining.toLocaleString()} t
                                   </span>
                                 ) : (
-                                  <span className="text-[#5A6275]">--</span>
+                                  <span className="text-ink-tertiary">--</span>
                                 )}
                               </td>
                               <td className="py-1 px-2 text-right whitespace-nowrap">
                                 {carrierQty > 0 ? (
-                                  <span className="text-[#6CC6FF]">
+                                  <span className="text-accent-hi">
                                     {carrierQty.toLocaleString()} t
                                   </span>
                                 ) : (
-                                  <span className="text-[#5A6275]">--</span>
+                                  <span className="text-ink-tertiary">--</span>
                                 )}
                               </td>
                               <td className="py-1 px-2 text-right whitespace-nowrap">
                                 {shipQty > 0 ? (
-                                  <span className="text-[#4FB39A] font-semibold">
+                                  <span className="text-status-complete font-semibold">
                                     +{shipQty.toLocaleString()} t
                                   </span>
                                 ) : (
-                                  <span className="text-[#5A6275]">--</span>
+                                  <span className="text-ink-tertiary">--</span>
                                 )}
                               </td>
                               <td className="py-1 pl-2 pr-3.5 text-right whitespace-nowrap">
@@ -503,13 +508,13 @@ export function CommodityCodexTab({
                                           720,
                                       })
                                     }
-                                    className="px-2 py-0.5 border border-[#3B9EFF]/45 bg-[#3B9EFF]/10 text-[#6CC6FF] hover:bg-[#3B9EFF]/20 text-[10px] inline-flex items-center gap-1 cursor-pointer"
+                                    className="px-2 py-0.5 border border-accent/45 bg-accent/10 text-accent-hi hover:bg-accent/20 text-micro inline-flex items-center gap-1 cursor-pointer"
                                   >
                                     <Search className="w-2.5 h-2.5" />
                                     <span>Find</span>
                                   </button>
                                 ) : (
-                                  <span className="text-[9px] text-[#5A6275]">
+                                  <span className="text-micro text-ink-tertiary">
                                     {meta.rare ? "RARE" : "SPECIAL"}
                                   </span>
                                 )}
@@ -519,6 +524,7 @@ export function CommodityCodexTab({
                         })}
                       </tbody>
                     </table>
+                    </div>
                   </div>
                 )}
               </section>

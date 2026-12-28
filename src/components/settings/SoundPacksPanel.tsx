@@ -77,19 +77,19 @@ export function SoundPacksPanel() {
   };
 
   return (
-    <section className="relic-panel p-4 space-y-3">
+    <section className="relic-panel relic-hud-frame p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           {prefs.enabled ? (
-            <Volume2 className="w-4 h-4 text-[#6CC6FF]" />
+            <Volume2 className="w-4 h-4 text-accent-hi" />
           ) : (
-            <VolumeX className="w-4 h-4 text-[#656E85]" />
+            <VolumeX className="w-4 h-4 text-ink-tertiary" />
           )}
           <div>
-            <h2 className="text-xs font-display font-semibold text-[#EEF1F7]">
+            <h2 className="text-xs font-display font-semibold text-ink">
               Audio Cues &amp; Custom Sound Packs
             </h2>
-            <p className="text-[11px] text-[#9AA3B8]">
+            <p className="text-caption text-ink-secondary">
               Drop folders of <code>.ogg</code>, <code>.wav</code>, or{" "}
               <code>.mp3</code> cues into your soundpacks directory (Minecraft
               resource-pack style).
@@ -97,14 +97,14 @@ export function SoundPacksPanel() {
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 font-mono-tabular text-[10px]">
+        <div className="flex items-center gap-1.5 font-mono-tabular text-micro">
           <button
             type="button"
             onClick={() => updatePrefs({ enabled: !prefs.enabled })}
             className={`px-2.5 py-1 border cursor-pointer ${
               prefs.enabled
-                ? "border-[#4FB39A]/50 bg-[#4FB39A]/15 text-[#4FB39A]"
-                : "border-[#242936] bg-[#090A0D] text-[#8B93A7]"
+                ? "border-status-complete/50 bg-status-complete/15 text-status-complete"
+                : "border-hairline bg-surface-canvas text-ink-secondary"
             }`}
           >
             {prefs.enabled ? "Audio ON" : "Muted"}
@@ -118,8 +118,8 @@ export function SoundPacksPanel() {
             title="Toggle tactile UI click, tab, and toggle sounds"
             className={`px-2.5 py-1 border cursor-pointer disabled:opacity-40 ${
               prefs.uiSoundsEnabled
-                ? "border-[#3B9EFF]/45 bg-[#3B9EFF]/10 text-[#6CC6FF]"
-                : "border-[#242936] bg-[#090A0D] text-[#8B93A7]"
+                ? "border-accent/45 bg-accent/10 text-accent-hi"
+                : "border-hairline bg-surface-canvas text-ink-secondary"
             }`}
           >
             {prefs.uiSoundsEnabled ? "UI Clicks ON" : "UI Clicks OFF"}
@@ -130,8 +130,8 @@ export function SoundPacksPanel() {
             title="Loop ambient.(ogg|wav|mp3) from the active sound pack"
             className={`px-2.5 py-1 border cursor-pointer ${
               prefs.musicEnabled
-                ? "border-[#4FB39A]/50 bg-[#4FB39A]/15 text-[#4FB39A]"
-                : "border-[#242936] bg-[#090A0D] text-[#8B93A7]"
+                ? "border-status-complete/50 bg-status-complete/15 text-status-complete"
+                : "border-hairline bg-surface-canvas text-ink-secondary"
             }`}
           >
             {prefs.musicEnabled ? "Ambient ON" : "Ambient OFF"}
@@ -139,7 +139,7 @@ export function SoundPacksPanel() {
           <button
             type="button"
             onClick={() => void handleOpenFolder()}
-            className="inline-flex items-center gap-1 px-2.5 py-1 border border-[#3B9EFF]/45 bg-[#3B9EFF]/10 text-[#6CC6FF] hover:bg-[#3B9EFF]/20 cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1 border border-accent/45 bg-accent/10 text-accent-hi hover:bg-accent/20 cursor-pointer"
           >
             <FolderOpen className="w-3 h-3" />
             <span>Open Soundpacks Folder</span>
@@ -148,7 +148,7 @@ export function SoundPacksPanel() {
             type="button"
             onClick={() => void refreshPacks()}
             disabled={loading}
-            className="inline-flex items-center gap-1 px-2 py-1 border border-[#242936] bg-[#090A0D] text-[#9AA3B8] hover:text-[#EEF1F7] cursor-pointer"
+            className="inline-flex items-center gap-1 px-2 py-1 border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink cursor-pointer"
           >
             <RefreshCw className={`w-3 h-3 ${loading ? "animate-spin" : ""}`} />
             <span>Refresh</span>
@@ -157,9 +157,9 @@ export function SoundPacksPanel() {
       </div>
 
       {/* Active Pack Selector + Aligned SFX / Ambient Volume Sliders */}
-      <div className="relic-inset p-3 grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-x-5 gap-y-2.5 items-center font-mono-tabular text-[11px]">
-        <label className="flex items-center gap-2 text-[#9AA3B8] min-w-0">
-          <span className="uppercase text-[10px] text-[#656E85] w-14 shrink-0">
+      <div className="relic-inset p-3 grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-x-5 gap-y-2.5 items-center font-mono-tabular text-caption">
+        <label className="flex items-center gap-2 text-ink-secondary min-w-0">
+          <span className="uppercase text-micro text-ink-tertiary w-14 shrink-0">
             Pack:
           </span>
           <select
@@ -167,7 +167,7 @@ export function SoundPacksPanel() {
             onChange={(e) =>
               updatePrefs({ activePackId: e.target.value || null })
             }
-            className="flex-1 min-w-0 bg-[#090A0D] border border-[#242936] px-2.5 py-1 text-xs text-[#EEF1F7] cursor-pointer"
+            className="flex-1 min-w-0 bg-surface-canvas border border-hairline px-2.5 py-1 text-xs text-ink cursor-pointer"
           >
             {packs.length === 0 ? (
               <option value="">No packs installed yet</option>
@@ -184,8 +184,8 @@ export function SoundPacksPanel() {
           </select>
         </label>
 
-        <label className="flex items-center gap-2 text-[#9AA3B8]">
-          <span className="uppercase text-[10px] text-[#656E85] w-14 shrink-0">
+        <label className="flex items-center gap-2 text-ink-secondary">
+          <span className="uppercase text-micro text-ink-tertiary w-14 shrink-0">
             SFX Vol:
           </span>
           <input
@@ -195,9 +195,9 @@ export function SoundPacksPanel() {
             step={0.01}
             value={prefs.volume}
             onChange={(e) => updatePrefs({ volume: Number(e.target.value) })}
-            className="w-28 accent-[#3B9EFF] cursor-pointer"
+            className="w-28 accent-accent cursor-pointer"
           />
-          <span className="w-9 text-right text-[#EEF1F7]">
+          <span className="w-9 text-right text-ink">
             {Math.round(prefs.volume * 100)}%
           </span>
         </label>
@@ -219,14 +219,14 @@ export function SoundPacksPanel() {
             : ambientCues[0];
           return (
             <>
-              <label className="flex items-center gap-2 text-[#9AA3B8] min-w-0">
-                <span className="uppercase text-[10px] text-[#656E85] w-14 shrink-0">
+              <label className="flex items-center gap-2 text-ink-secondary min-w-0">
+                <span className="uppercase text-micro text-ink-tertiary w-14 shrink-0">
                   Ambient:
                 </span>
                 <select
                   value={selectedCue}
                   onChange={(e) => updatePrefs({ musicCue: e.target.value })}
-                  className="flex-1 min-w-0 bg-[#090A0D] border border-[#242936] px-2.5 py-1 text-xs text-[#EEF1F7] cursor-pointer"
+                  className="flex-1 min-w-0 bg-surface-canvas border border-hairline px-2.5 py-1 text-xs text-ink cursor-pointer"
                 >
                   {ambientCues.map((c) => (
                     <option key={c} value={c}>
@@ -235,8 +235,8 @@ export function SoundPacksPanel() {
                   ))}
                 </select>
               </label>
-              <label className="flex items-center gap-2 text-[#9AA3B8]">
-                <span className="uppercase text-[10px] text-[#656E85] w-14 shrink-0">
+              <label className="flex items-center gap-2 text-ink-secondary">
+                <span className="uppercase text-micro text-ink-tertiary w-14 shrink-0">
                   Amb Vol:
                 </span>
                 <input
@@ -248,9 +248,9 @@ export function SoundPacksPanel() {
                   onChange={(e) =>
                     updatePrefs({ musicVolume: Number(e.target.value) })
                   }
-                  className="w-28 accent-[#3B9EFF] cursor-pointer"
+                  className="w-28 accent-accent cursor-pointer"
                 />
-                <span className="w-9 text-right text-[#EEF1F7]">
+                <span className="w-9 text-right text-ink">
                   {Math.round(prefs.musicVolume * 100)}%
                 </span>
               </label>
@@ -260,10 +260,10 @@ export function SoundPacksPanel() {
       </div>
 
       {activePack && (activePack.author || activePack.description) && (
-        <div className="text-[11px] text-[#9AA3B8] px-1">
+        <div className="text-caption text-ink-secondary px-1">
           {activePack.description}
           {activePack.author && (
-            <span className="text-[#656E85] ml-2 font-mono-tabular">
+            <span className="text-ink-tertiary ml-2 font-mono-tabular">
               by {activePack.author}
             </span>
           )}
@@ -279,15 +279,15 @@ export function SoundPacksPanel() {
               key={slot.cue}
               className={`px-2.5 py-2 border flex items-center justify-between gap-2 ${
                 hasCue
-                  ? "border-[#2B3345] bg-[#0B0D12]"
-                  : "border-[#1B202C] bg-[#07080B] opacity-70"
+                  ? "border-line-strong bg-surface-inset"
+                  : "border-hairline bg-surface-canvas opacity-70"
               }`}
             >
               <div className="min-w-0">
-                <div className="text-[10.5px] font-display font-medium text-[#EEF1F7] truncate">
+                <div className="text-micro font-display font-medium text-ink truncate">
                   {slot.label}
                 </div>
-                <div className="text-[9px] text-[#656E85] truncate">
+                <div className="text-micro text-ink-tertiary truncate">
                   {slot.cue}.(ogg|wav|mp3)
                 </div>
               </div>
@@ -301,7 +301,7 @@ export function SoundPacksPanel() {
                     ? `Preview ${slot.cue}`
                     : `Drop ${slot.cue}.ogg/.wav/.mp3 into the pack folder`
                 }
-                className="p-1.5 border border-[#2B3345] bg-[#141821] text-[#6CC6FF] hover:border-[#3B9EFF] disabled:opacity-30 cursor-pointer shrink-0"
+                className="p-1.5 border border-line-strong bg-surface-elevated text-accent-hi hover:border-accent disabled:opacity-30 cursor-pointer shrink-0"
               >
                 <Play className="w-3 h-3" />
               </button>
@@ -311,7 +311,7 @@ export function SoundPacksPanel() {
       </div>
 
       {statusMsg && (
-        <div className="text-[10px] font-mono-tabular text-[#8B93A7]">
+        <div className="text-micro font-mono-tabular text-ink-secondary">
           {statusMsg}
         </div>
       )}

@@ -1,8 +1,14 @@
 import { Suspense, lazy, useEffect, useRef } from "react";
 import {
+  adaptWindowToDisplay,
+  getCurrentDisplay,
   getRealtimeAuthTicket,
+  listDisplays,
+  setUiZoom,
   subscribeAiCoreStatusEvents,
+  subscribeDisplayChanged,
   subscribeJournalPushEvents,
+  subscribeSystemImportProgress,
   subscribeTelemetryPushEvents,
   syncGlobalState,
   syncLiveGalnet,
@@ -12,19 +18,33 @@ import {
   isWelcomeDismissed,
   WelcomeSignInModal,
 } from "./components/shell/WelcomeSignInModal";
+import { FirstRunGuideCard } from "./components/shell/FirstRunGuideCard";
 import { diffSnapshotsForEvents } from "./lib/notifications/events";
 import { installSoundEngineListener } from "./lib/notifications/soundEngine";
-import { loadTabKeybinds, matchTabKeybind } from "./lib/keybinds";
-import { applyUiPaletteToDocument, loadAccountUiPrefs } from "./lib/uiPrefs";
+import { isTypingTarget, loadTabKeybinds, matchTabKeybind } from "./lib/keybinds";
+import { resolveAiEnabled } from "./lib/ai/zeroAiMode";
+import { AiGate } from "./components/ai/AiGate";
+import { installShipVoice } from "./lib/audio/shipVoiceRuntime";
+import { toggleCopilotDrawer } from "./lib/shell/shellContext";
+import { applyAccountUiPrefsToDocument, loadAccountUiPrefs } from "./lib/uiPrefs";
+import { applyTypefaceToDocument, loadTypefacePref } from "./lib/config/typeface";
 import { TitleBar } from "./components/shell/TitleBar";
+import { ErrorBoundary } from "./components/shell/ErrorBoundary";
+import { FlightStatusStrip } from "./components/shell/FlightStatusStrip";
 import { NavRail } from "./components/shell/NavRail";
 import { ToastViewport } from "./components/shell/ToastViewport";
 import { NativeChromeOverride } from "./components/shell/NativeChromeOverride";
+import { ControlBridgeListener } from "./components/bridge/ControlBridgeListener";
 import { Cartographic3DView } from "./components/map3d/Cartographic3DView";
 import { DashboardPage } from "./components/dashboard/DashboardPage";
 import { useAppStore } from "./store/appStore";
 import { useToastStore } from "./store/toastStore";
 
+const GalacticMapView = lazy(() =>
+  import("./components/galaxy/GalacticMapView").then((m) => ({
+    default: m.GalacticMapView,
+  }))
+);
 const Orrery2DView = lazy(() =>
   import("./components/orrery2d/Orrery2DView").then((m) => ({
     default: m.Orrery2DView,
@@ -100,6 +120,11 @@ const GalleryPage = lazy(() =>
     default: m.GalleryPage,
   }))
 );
+const SquadronPage = lazy(() =>
+  import("./components/social/SquadronPage").then((m) => ({
+    default: m.SquadronPage,
+  }))
+);
 const ProfileRosterPage = lazy(() =>
   import("./components/social/ProfileRosterPage").then((m) => ({
     default: m.ProfileRosterPage,
@@ -115,6 +140,17 @@ const RelicChatPage = lazy(() =>
     default: m.RelicChatPage,
   }))
 );
+// Plan 35 M35.2 / M35.3b — AI-only shell weave, loaded only when mounted behind <AiGate>.
+const NadirCopilotDrawer = lazy(() =>
+  import("./components/ai/NadirCopilotDrawer").then((m) => ({
+    default: m.NadirCopilotDrawer,
+  }))
+);
+const NadirLayer2Voice = lazy(() =>
+  import("./components/ai/NadirLayer2Voice").then((m) => ({
+    default: m.NadirLayer2Voice,
+  }))
+);
 const DevFloatingWidget = import.meta.env.DEV
   ? lazy(() =>
       import("./components/dev/DevFloatingWidget").then((m) => ({
@@ -125,7 +161,10 @@ const DevFloatingWidget = import.meta.env.DEV
 
 function ViewFallback() {
   return (
-    <div className="flex-1 min-h-0 flex items-center justify-center bg-[#090A0D] text-[11px] font-mono-tabular uppercase tracking-[0.2em] text-[#6CC6FF]/80">
+    <div
+      data-view-fallback="true"
+      className="flex-1 min-h-0 flex items-center justify-center bg-surface-canvas text-caption font-mono-tabular uppercase tracking-[0.2em] text-accent-hi/80"
+    >
       Initializing Subsystem...
     </div>
   );
@@ -133,29 +172,55 @@ function ViewFallback() {
 
 export function App() {
   const snapshot = useAppStore((s) => s.snapshot);
-  const journalStatus = useAppStore((s) => s.journalStatus);
-  const aiCoreEnabled = useAppStore(
-    (s) => s.aiCoreStatus?.enabled ?? s.snapshot?.aiCoreEnabled ?? false
-  );
   const activeView = useAppStore((s) => s.activeView);
   const settingsOpen = useAppStore((s) => s.settingsOpen);
   const uiScale = useAppStore((s) => s.uiScale);
+  const currentDisplay = useAppStore((s) => s.currentDisplay);
+  const activeDisplayProfile = useAppStore((s) => s.activeDisplayProfile);
+  const setCurrentDisplay = useAppStore((s) => s.setCurrentDisplay);
+  const setKnownDisplays = useAppStore((s) => s.setKnownDisplays);
   const error = useAppStore((s) => s.error);
   const loadSnapshot = useAppStore((s) => s.loadSnapshot);
   const refreshJournalStatus = useAppStore((s) => s.refreshJournalStatus);
   const setLiveTelemetry = useAppStore((s) => s.setLiveTelemetry);
   const setAiCoreStatus = useAppStore((s) => s.setAiCoreStatus);
+  const updateSystemImportProgress = useAppStore(
+    (s) => s.updateSystemImportProgress
+  );
   const syncLivePresence = useAppStore((s) => s.syncLivePresence);
   const pushToastEvent = useToastStore((s) => s.pushEvent);
   const prevSnapshotRef = useRef<typeof snapshot>(null);
 
+  // Plan 30: Apply true proportional zoom via Tauri v2 webview.set_zoom (never double-scale via root font-size)
   useEffect(() => {
-    document.documentElement.style.fontSize = `${(16 * uiScale).toFixed(2)}px`;
-  }, [uiScale]);
+    document.documentElement.style.fontSize = "";
+    void setUiZoom(uiScale).catch(() => {});
+    void adaptWindowToDisplay(uiScale).catch(() => {});
+  }, [uiScale, currentDisplay?.fingerprint]);
+
+  // Apply per-display density & table-layout attributes to documentElement
+  useEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute("data-density", activeDisplayProfile.density);
+    root.setAttribute("data-table-layout", activeDisplayProfile.tableLayout);
+    root.setAttribute(
+      "data-display-profile",
+      currentDisplay?.fingerprint ?? "default"
+    );
+  }, [
+    activeDisplayProfile.density,
+    activeDisplayProfile.tableLayout,
+    currentDisplay?.fingerprint,
+  ]);
+
+  useEffect(() => {
+    applyTypefaceToDocument(loadTypefacePref());
+  }, []);
 
   useEffect(() => {
     const uid = snapshot?.activeProfile?.userId ?? "local:default";
-    applyUiPaletteToDocument(loadAccountUiPrefs(uid).palette);
+    const prefs = loadAccountUiPrefs(uid);
+    applyAccountUiPrefsToDocument(prefs);
   }, [snapshot?.activeProfile?.userId]);
 
   useEffect(() => {
@@ -177,7 +242,37 @@ export function App() {
     let cleanupJournal = () => {};
     let cleanupTelemetry = () => {};
     let cleanupAiCore = () => {};
+    let cleanupDisplay = () => {};
+    let cleanupImportProgress = () => {};
     const cleanupSound = installSoundEngineListener();
+    // Plan 35 M35.3a: Layer 1 deterministic ship voice (works in Zero-AI Mode).
+    const cleanupShipVoice = installShipVoice();
+    void getCurrentDisplay()
+      .then((disp) => {
+        if (!cancelled && disp) setCurrentDisplay(disp);
+      })
+      .catch(() => {});
+    void listDisplays()
+      .then((list) => {
+        if (!cancelled) setKnownDisplays(list);
+      })
+      .catch(() => {});
+    void subscribeDisplayChanged((disp) => {
+      if (!cancelled) {
+        setCurrentDisplay(disp);
+        void listDisplays()
+          .then((list) => {
+            if (!cancelled) setKnownDisplays(list);
+          })
+          .catch(() => {});
+      }
+    }).then((unsub) => {
+      if (cancelled) {
+        unsub();
+      } else {
+        cleanupDisplay = unsub;
+      }
+    });
     void subscribeJournalPushEvents(() => {
       void refreshJournalStatus();
     }).then((unsub) => {
@@ -209,18 +304,34 @@ export function App() {
         cleanupAiCore = unsub;
       }
     });
+    void subscribeSystemImportProgress((ev) => {
+      if (!cancelled) {
+        updateSystemImportProgress(ev);
+      }
+    }).then((unsub) => {
+      if (cancelled) {
+        unsub();
+      } else {
+        cleanupImportProgress = unsub;
+      }
+    });
 
     // Global keyboard shortcuts: workspace tab keybinds, Ctrl+K (Nadir), Ctrl+- / Ctrl+= / Ctrl+0 (UI scale)
     const onKey = (ev: KeyboardEvent) => {
       const st = useAppStore.getState();
-      const enabled = st.aiCoreStatus?.enabled ?? st.snapshot?.aiCoreEnabled ?? false;
+      const enabled = resolveAiEnabled({
+        aiCoreStatus: st.aiCoreStatus,
+        snapshot: st.snapshot,
+      });
 
       if (ev.ctrlKey || ev.metaKey) {
         const key = ev.key.toLowerCase();
         if (key === "k") {
           if (!enabled) return;
           ev.preventDefault();
-          st.setActiveView(st.activeView === "relic" ? "map3d" : "relic");
+          // Plan 35 M35.2: Ctrl+K toggles the co-pilot drawer in place; the full
+          // Nadir tab stays reachable from the NavRail.
+          toggleCopilotDrawer(enabled);
           return;
         } else if (ev.key === "-" || ev.key === "_") {
           ev.preventDefault();
@@ -237,6 +348,23 @@ export function App() {
         }
       }
 
+      if (
+        ev.key === "Escape" &&
+        !ev.defaultPrevented &&
+        !ev.ctrlKey &&
+        !ev.metaKey &&
+        !ev.altKey &&
+        !isTypingTarget(ev.target) &&
+        !st.settingsOpen &&
+        !st.signInModalOpen &&
+        !document.querySelector('[aria-modal="true"], [role="dialog"], [role="menu"]')
+      ) {
+        if (st.stepUpMapScale()) {
+          ev.preventDefault();
+          return;
+        }
+      }
+
       const matchedTab = matchTabKeybind(ev, loadTabKeybinds(), enabled);
       if (matchedTab) {
         ev.preventDefault();
@@ -246,9 +374,14 @@ export function App() {
     window.addEventListener("keydown", onKey);
 
     // Periodic 15-second multi-commander presence heartbeat when signed into YTEC Supabase
+    // Plan 52 F-05: strictly paused while Hard Local-Only Mode is active.
     const presenceTimer = window.setInterval(() => {
       const st = useAppStore.getState();
-      if (st.authStatus?.ytec.signedIn && st.authStatus.ytec.approved) {
+      if (
+        st.authStatus?.ytec.signedIn &&
+        st.authStatus.ytec.approved &&
+        !st.snapshot?.localOnlyMode
+      ) {
         void syncLivePresence();
       }
     }, 15_000);
@@ -260,21 +393,28 @@ export function App() {
       cleanupJournal();
       cleanupTelemetry();
       cleanupAiCore();
+      cleanupDisplay();
+      cleanupImportProgress();
       cleanupSound();
+      cleanupShipVoice();
     };
   }, [
     loadSnapshot,
     refreshJournalStatus,
     setLiveTelemetry,
     setAiCoreStatus,
+    updateSystemImportProgress,
+    setCurrentDisplay,
+    setKnownDisplays,
     syncLivePresence,
   ]);
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-[#090A0D] text-[#E6E8EE] overflow-hidden border border-[#242936]">
+    <div className="h-screen w-screen flex flex-col bg-surface-canvas text-ink overflow-hidden border border-hairline">
       <TitleBar />
       <ToastViewport />
       <NativeChromeOverride />
+      <ControlBridgeListener />
       <AppRealtimeAndWelcomeBridge />
       {import.meta.env.DEV && DevFloatingWidget && (
         <Suspense fallback={null}>
@@ -285,44 +425,54 @@ export function App() {
       <div className="flex flex-1 min-h-0">
         <NavRail />
 
-        <main className="flex-1 min-w-0 min-h-0 flex flex-col hud-grid-bg overflow-hidden">
+        <main className="relic-main-canvas relative flex-1 min-w-0 min-h-0 flex flex-col hud-grid-bg overflow-hidden">
           {error && (
-            <div className="mx-5 mt-3 p-3 border border-[#FF4D5E]/60 bg-[#FF4D5E]/10 text-xs font-mono-tabular text-[#FFD4D8] shrink-0">
+            <div className="mx-5 mt-3 p-3 border border-status-critical/60 bg-status-critical/10 text-xs font-mono-tabular text-status-critical shrink-0">
               CONTAINMENT FAULT: {error}
             </div>
           )}
 
-          {/* Active Subsystem View */}
-          {activeView === "dashboard" && <DashboardPage />}
-          {activeView === "map3d" && <Cartographic3DView />}
-          {activeView !== "map3d" && activeView !== "dashboard" && (
-            <Suspense fallback={<ViewFallback />}>
-              {activeView === "orrery2d" && <Orrery2DView />}
-              {activeView === "planetary" && <PlanetaryMapView />}
-              {activeView === "construction" && <ConstructionPage />}
-              {activeView === "mining" && <MiningPage />}
-              {activeView === "commodities" && <CommoditiesPage />}
-              {activeView === "carriers" && <CarrierStagingPage />}
-              {activeView === "factions" && <FactionsPage />}
-              {activeView === "territory" && (
-                <div className="flex-1 min-h-0 overflow-y-auto bg-[#07080B] relic-page-pad">
-                  <div className="w-full space-y-4">
-                    <YtecTerritoryPanel />
+          <FirstRunGuideCard />
+
+          {/* Active Subsystem View (Plan 52 F-13: isolated per-page ErrorBoundary) */}
+          <ErrorBoundary key={activeView} inline>
+            {activeView === "dashboard" && <DashboardPage />}
+            {activeView === "map3d" && <Cartographic3DView />}
+            {activeView !== "map3d" && activeView !== "dashboard" && (
+              <Suspense fallback={<ViewFallback />}>
+                {activeView === "galaxy" && <GalacticMapView />}
+                {activeView === "orrery2d" && <Orrery2DView />}
+                {activeView === "planetary" && <PlanetaryMapView />}
+                {activeView === "construction" && <ConstructionPage />}
+                {activeView === "mining" && <MiningPage />}
+                {activeView === "commodities" && <CommoditiesPage />}
+                {activeView === "carriers" && <CarrierStagingPage />}
+                {activeView === "factions" && <FactionsPage />}
+                {activeView === "territory" && (
+                  <div className="flex-1 min-h-0 overflow-y-auto bg-surface-canvas relic-page-pad">
+                    <div className="w-full space-y-4">
+                      <YtecTerritoryPanel />
+                    </div>
                   </div>
-                </div>
-              )}
-              {activeView === "economy" && <EconomyPage />}
-              {activeView === "galnet" && <GalnetPage />}
-              {activeView === "beacons" && <TouristBeaconsPage />}
-              {activeView === "codex" && <CodexPage />}
-              {activeView === "archive" && <LoreArchivePage />}
-              {activeView === "relic" && aiCoreEnabled && <RelicChatPage />}
-              {activeView === "comms" && <CommsPage />}
-              {activeView === "gallery" && <GalleryPage />}
-              {activeView === "roster" && <ProfileRosterPage mode="roster" />}
-              {activeView === "profile" && <ProfileRosterPage mode="my_profile" />}
-            </Suspense>
-          )}
+                )}
+                {activeView === "economy" && <EconomyPage />}
+                {activeView === "galnet" && <GalnetPage />}
+                {activeView === "beacons" && <TouristBeaconsPage />}
+                {activeView === "codex" && <CodexPage />}
+                {activeView === "archive" && <LoreArchivePage />}
+                {activeView === "relic" && (
+                  <AiGate>
+                    <RelicChatPage />
+                  </AiGate>
+                )}
+                {activeView === "comms" && <CommsPage />}
+                {activeView === "gallery" && <GalleryPage />}
+                {activeView === "squadron" && <SquadronPage />}
+                {activeView === "roster" && <ProfileRosterPage mode="roster" />}
+                {activeView === "profile" && <ProfileRosterPage mode="my_profile" />}
+              </Suspense>
+            )}
+          </ErrorBoundary>
 
           {/* Settings Modal Overlay (preserves active workspace underneath) */}
           {settingsOpen && (
@@ -331,19 +481,16 @@ export function App() {
             </Suspense>
           )}
 
-          {/* Footer status bar */}
-          <footer className="h-7 px-4 border-t border-[#242936] bg-[#101218] flex items-center justify-between text-[10px] font-mono-tabular text-[#5A6275] shrink-0">
-            <span className="truncate">
-              {snapshot?.pilot.cmdrName
-                ? `CMDR ${snapshot.pilot.cmdrName.toUpperCase()} · ${snapshot.pilot.shipType ?? "SHIP"} · SYS: ${snapshot.pilot.currentSystem ?? "--"} · CARGO: ${snapshot.pilot.cargoCount}t`
-                : "SALVAGE ID: CALIFORNIA-NEBULA-01 // CONTAINMENT: NOMINAL"}
-            </span>
-            <span className="shrink-0 ml-4">
-              {journalStatus?.watching
-                ? `WATCHER: LIVE (${journalStatus.filesTracked} FILES) // TELEMETRY NOMINAL`
-                : "YTEC HIP 88323 // TELEMETRY NOMINAL"}
-            </span>
-          </footer>
+          {/* Plan 35 M35.2 / M35.3b — co-pilot drawer + Layer 2 voice, only behind <AiGate> */}
+          <AiGate>
+            <Suspense fallback={null}>
+              <NadirCopilotDrawer />
+              <NadirLayer2Voice />
+            </Suspense>
+          </AiGate>
+
+          {/* Footer status bar — Plan 31 glanceable flight & hauling status strip */}
+          <FlightStatusStrip />
         </main>
       </div>
     </div>
@@ -375,39 +522,39 @@ function AppRealtimeAndWelcomeBridge() {
 
   useEffect(() => {
     if (!authStatus?.ytec.approved || localOnlyMode) return;
-    let disconnect: (() => void) | null = null;
-    let cancelled = false;
-
-    void getRealtimeAuthTicket()
-      .then((ticket) => {
-        if (cancelled || !ticket) return;
-        disconnect = connectCommsRealtime(ticket, (ev) => {
-          if (ev.senderId === ticket.userId) return;
-          void syncGlobalState()
-            .then(() => {
-              bumpCommsRealtime();
-              if (useAppStore.getState().activeView !== "comms") {
-                incrementCommsUnread();
-                useToastStore.getState().pushSimpleToast({
-                  title: ev.encrypted
-                    ? `Encrypted DM from CMDR ${ev.senderCmdr}`
-                    : `Comms · CMDR ${ev.senderCmdr}`,
-                  detail: ev.encrypted
-                    ? "New end-to-end encrypted message received."
-                    : `New message in ${ev.roomId.replace("channel:", "#")}.`,
-                  severity: "info",
-                  durationMs: 3600,
-                });
-              }
-            })
-            .catch(() => {});
-        });
-      })
-      .catch(() => {});
+    const disconnect = connectCommsRealtime(
+      () => getRealtimeAuthTicket(),
+      (ev, selfUserId) => {
+        if (ev.senderId === selfUserId) return;
+        void syncGlobalState()
+          .then(() => {
+            bumpCommsRealtime();
+            const cur = useAppStore.getState();
+            const isViewingRoom =
+              cur.activeView === "comms" && cur.activeCommsRoomId === ev.roomId;
+            if (!isViewingRoom) {
+              incrementCommsUnread(ev.roomId);
+            }
+            if (cur.activeView !== "comms") {
+              const isDm = ev.roomId.startsWith("dm:");
+              useToastStore.getState().pushSimpleToast({
+                title: isDm
+                  ? `Encrypted DM from CMDR ${ev.senderCmdr}`
+                  : `Comms · CMDR ${ev.senderCmdr}`,
+                detail: isDm
+                  ? "New end-to-end encrypted message received."
+                  : `New encrypted dispatch in ${ev.roomId.replace("channel:", "#")}.`,
+                severity: "info",
+                durationMs: 3600,
+              });
+            }
+          })
+          .catch(() => {});
+      }
+    );
 
     return () => {
-      cancelled = true;
-      if (disconnect) disconnect();
+      disconnect();
     };
   }, [
     authStatus?.ytec.approved,

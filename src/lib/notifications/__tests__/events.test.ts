@@ -199,4 +199,27 @@ describe("diffSnapshotsForEvents", () => {
     expect(evs.some((e) => e.type === "bgs_state_changed")).toBe(true);
     expect(evs.some((e) => e.type === "carrier_moved")).toBe(true);
   });
+
+  it("emits zero events when switching between different managed systems", () => {
+    const prev = makeBaseSnapshot();
+    const next = makeBaseSnapshot();
+    next.systemAddress = 628902365547;
+    next.systemName = "HIP 88536";
+    next.depots = [
+      {
+        marketId: 99001,
+        bodyId: 19,
+        planId: null,
+        buildType: "outpost",
+        stationName: "XPA Outpost Site",
+        progress: 0.1,
+        complete: false,
+        failed: false,
+        resources: [],
+        sourceCmdr: "CMDR Test",
+        updatedAt: "2026-12-27T12:00:00Z",
+      },
+    ];
+    expect(diffSnapshotsForEvents(prev, next)).toEqual([]);
+  });
 });

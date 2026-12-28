@@ -493,21 +493,21 @@ export function UiCaptureAnnotatorModal({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[80] bg-[#07080B]/95 backdrop-blur-sm flex flex-col select-none">
+    <div className="fixed inset-0 z-[80] bg-surface-canvas/95 backdrop-blur-sm flex flex-col select-none">
       {/* Top Bar */}
-      <div className="h-11 px-4 border-b border-[#242936] bg-[#101218] flex items-center justify-between gap-3 shrink-0 font-mono-tabular">
+      <div className="h-11 px-4 border-b border-hairline bg-surface-panel flex items-center justify-between gap-3 shrink-0 font-mono-tabular">
         <div className="flex items-center gap-2.5 min-w-0">
-          <Camera className="w-4 h-4 text-[#6CC6FF] shrink-0" />
-          <span className="text-xs uppercase tracking-[0.16em] text-[#EDF2FA] font-semibold">
+          <Camera className="w-4 h-4 text-accent-hi shrink-0" />
+          <span className="text-xs uppercase tracking-[0.16em] text-ink font-semibold">
             Dev UI Capture & Annotator
           </span>
           {detail && (
-            <span className="text-[10px] text-[#8B93A7] truncate">
+            <span className="text-micro text-ink-secondary truncate">
               {detail.fileName}
             </span>
           )}
           {dirty && (
-            <span className="px-1.5 py-0.5 text-[9px] uppercase border border-[#D99B38]/60 bg-[#D99B38]/15 text-[#F5C97B]">
+            <span className="px-1.5 py-0.5 text-micro uppercase border border-status-active/60 bg-status-active/15 text-status-active">
               Unsaved
             </span>
           )}
@@ -518,10 +518,10 @@ export function UiCaptureAnnotatorModal({
             type="button"
             onClick={() => void handleSave()}
             disabled={!detail || saving}
-            className={`px-3 py-1 border text-[11px] uppercase inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40 ${
+            className={`px-3 py-1 border text-caption uppercase inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40 ${
               savedFlash
-                ? "border-[#4FB39A] bg-[#4FB39A]/20 text-[#4FB39A]"
-                : "border-[#3B9EFF]/60 bg-[#3B9EFF]/15 text-[#6CC6FF] hover:bg-[#3B9EFF]/25"
+                ? "border-status-complete bg-status-complete/20 text-status-complete"
+                : "border-accent/60 bg-accent/15 text-accent-hi hover:bg-accent/25"
             }`}
           >
             {savedFlash ? (
@@ -535,7 +535,7 @@ export function UiCaptureAnnotatorModal({
             type="button"
             onClick={onClose}
             title="Close (Esc)"
-            className="p-1.5 border border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#EDF2FA] hover:border-[#32394B] cursor-pointer"
+            className="p-1.5 border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink hover:border-line-strong cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -545,8 +545,8 @@ export function UiCaptureAnnotatorModal({
       {/* Body: Left Gallery + Right Canvas Editor */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
         {/* Left Gallery */}
-        <aside className="w-64 border-r border-[#242936] bg-[#0D0F14] flex flex-col shrink-0">
-          <div className="p-2.5 border-b border-[#242936] flex items-center justify-between gap-1.5">
+        <aside className="w-64 border-r border-hairline bg-surface-inset flex flex-col shrink-0">
+          <div className="p-2.5 border-b border-hairline flex items-center justify-between gap-1.5">
             <button
               type="button"
               onClick={async () => {
@@ -555,7 +555,7 @@ export function UiCaptureAnnotatorModal({
                   void onRequestCaptureNow();
                 }, 140);
               }}
-              className="flex-1 px-2.5 py-1.5 border border-[#3B9EFF]/50 bg-[#3B9EFF]/12 text-[#6CC6FF] hover:bg-[#3B9EFF]/22 text-[10px] font-mono-tabular uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="flex-1 px-2.5 py-1.5 border border-accent/50 bg-accent/12 text-accent-hi hover:bg-accent/22 text-micro font-mono-tabular uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Camera className="w-3 h-3" />
               <span>Capture Current</span>
@@ -564,7 +564,7 @@ export function UiCaptureAnnotatorModal({
               type="button"
               onClick={() => void refreshList(selectedStem)}
               title="Refresh capture list"
-              className="p-1.5 border border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#EDF2FA] cursor-pointer"
+              className="p-1.5 border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink cursor-pointer"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${loadingList ? "animate-spin" : ""}`}
@@ -574,7 +574,7 @@ export function UiCaptureAnnotatorModal({
 
           <div className="flex-1 overflow-y-auto p-2 space-y-1">
             {items.length === 0 ? (
-              <div className="p-3 text-[11px] font-mono-tabular text-[#5A6275] leading-relaxed">
+              <div className="p-3 text-caption font-mono-tabular text-ink-tertiary leading-relaxed">
                 No screenshots in ui-captures/ yet. Click the camera icon or press Ctrl+Shift+S on any page.
               </div>
             ) : (
@@ -586,19 +586,19 @@ export function UiCaptureAnnotatorModal({
                     onClick={() => setSelectedStem(item.stem)}
                     className={`group p-2 border cursor-pointer transition-colors ${
                       active
-                        ? "border-[#3B9EFF]/60 bg-[#3B9EFF]/12"
-                        : "border-[#242936]/70 bg-[#101218] hover:border-[#32394B]"
+                        ? "border-accent/60 bg-accent/12"
+                        : "border-hairline/70 bg-surface-panel hover:border-line-strong"
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-1.5 font-mono-tabular text-[11px]">
-                      <span className="text-[#EDF2FA] uppercase truncate font-semibold">
+                    <div className="flex items-center justify-between gap-1.5 font-mono-tabular text-caption">
+                      <span className="text-ink uppercase truncate font-semibold">
                         {item.viewName}
                       </span>
                       <div className="flex items-center gap-1 shrink-0">
                         {(item.hasAnnotated || item.hasNotes) && (
                           <span
                             title={`${item.annotationCount} drawings${item.hasNotes ? " + note" : ""}`}
-                            className="px-1 text-[8px] uppercase border border-[#F04E5E]/60 bg-[#F04E5E]/15 text-[#FF8591]"
+                            className="px-1 text-micro uppercase border border-status-warning/60 bg-status-warning/15 text-status-critical"
                           >
                             Marked
                           </span>
@@ -610,17 +610,17 @@ export function UiCaptureAnnotatorModal({
                             e.stopPropagation();
                             void handleDelete(item.stem);
                           }}
-                          className="opacity-0 group-hover:opacity-100 p-0.5 text-[#8B93A7] hover:text-[#F04E5E] cursor-pointer"
+                          className="opacity-0 group-hover:opacity-100 p-0.5 text-ink-secondary hover:text-status-warning cursor-pointer"
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>
                       </div>
                     </div>
-                    <div className="mt-0.5 text-[9px] font-mono-tabular text-[#5A6275]">
+                    <div className="mt-0.5 text-micro font-mono-tabular text-ink-tertiary">
                       {formatStamp(item.modifiedMs)}
                     </div>
                     {item.notePreview && (
-                      <div className="mt-1 text-[10px] text-[#C8D0E0] truncate">
+                      <div className="mt-1 text-micro text-ink truncate">
                         {item.notePreview}
                       </div>
                     )}
@@ -634,7 +634,7 @@ export function UiCaptureAnnotatorModal({
         {/* Main Editor Area */}
         <div className="flex-1 min-w-0 flex flex-col min-h-0">
           {/* Drawing Toolbar */}
-          <div className="px-4 py-2 border-b border-[#242936] bg-[#101218]/90 flex flex-wrap items-center justify-between gap-3 shrink-0 font-mono-tabular text-[10px]">
+          <div className="px-4 py-2 border-b border-hairline bg-surface-panel/90 flex flex-wrap items-center justify-between gap-3 shrink-0 font-mono-tabular text-micro">
             {/* Tools */}
             <div className="flex items-center gap-1">
               {(
@@ -655,8 +655,8 @@ export function UiCaptureAnnotatorModal({
                   }}
                   className={`px-2.5 py-1 border inline-flex items-center gap-1.5 uppercase cursor-pointer ${
                     tool === id
-                      ? "border-[#3B9EFF] bg-[#3B9EFF]/18 text-[#EDF2FA]"
-                      : "border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#E6E8EE]"
+                      ? "border-accent bg-accent/18 text-ink"
+                      : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
                   }`}
                 >
                   <Icon className="w-3 h-3" />
@@ -677,14 +677,14 @@ export function UiCaptureAnnotatorModal({
                     className={`w-5 h-5 border cursor-pointer transition-transform ${
                       color === c.hex
                         ? "border-white scale-110"
-                        : "border-[#242936] opacity-75 hover:opacity-100"
+                        : "border-hairline opacity-75 hover:opacity-100"
                     }`}
                     style={{ backgroundColor: c.hex }}
                   />
                 ))}
               </div>
 
-              <div className="flex items-center border border-[#242936] bg-[#090A0D]">
+              <div className="flex items-center border border-hairline bg-surface-canvas">
                 {WIDTHS.map((w) => (
                   <button
                     key={w.px}
@@ -692,8 +692,8 @@ export function UiCaptureAnnotatorModal({
                     onClick={() => setStrokeWidth(w.px)}
                     className={`px-2 py-0.5 cursor-pointer ${
                       strokeWidth === w.px
-                        ? "bg-[#3B9EFF]/20 text-[#EDF2FA]"
-                        : "text-[#8B93A7] hover:text-[#EDF2FA]"
+                        ? "bg-accent/20 text-ink"
+                        : "text-ink-secondary hover:text-ink"
                     }`}
                   >
                     {w.label}
@@ -710,7 +710,7 @@ export function UiCaptureAnnotatorModal({
                     setDirty(true);
                   }}
                   title="Undo (Ctrl+Z)"
-                  className="px-2 py-1 border border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#EDF2FA] disabled:opacity-35 inline-flex items-center gap-1 uppercase cursor-pointer"
+                  className="px-2 py-1 border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink disabled:opacity-35 inline-flex items-center gap-1 uppercase cursor-pointer"
                 >
                   <Undo2 className="w-3 h-3" />
                   <span>Undo</span>
@@ -723,7 +723,7 @@ export function UiCaptureAnnotatorModal({
                     setDirty(true);
                   }}
                   title="Clear all drawings on this capture"
-                  className="px-2 py-1 border border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#F04E5E] disabled:opacity-35 inline-flex items-center gap-1 uppercase cursor-pointer"
+                  className="px-2 py-1 border border-hairline bg-surface-canvas text-ink-secondary hover:text-status-warning disabled:opacity-35 inline-flex items-center gap-1 uppercase cursor-pointer"
                 >
                   <Eraser className="w-3 h-3" />
                   <span>Clear</span>
@@ -733,17 +733,17 @@ export function UiCaptureAnnotatorModal({
           </div>
 
           {/* Canvas Viewport */}
-          <div className="flex-1 min-h-0 flex items-center justify-center p-4 overflow-auto bg-[#07080B]">
+          <div className="flex-1 min-h-0 flex items-center justify-center p-4 overflow-auto bg-surface-canvas">
             {loadingImage ? (
-              <div className="text-xs font-mono-tabular text-[#8B93A7]">
+              <div className="text-xs font-mono-tabular text-ink-secondary">
                 Loading screenshot...
               </div>
             ) : !detail ? (
-              <div className="text-xs font-mono-tabular text-[#5A6275]">
+              <div className="text-xs font-mono-tabular text-ink-tertiary">
                 Select a screenshot from the left or capture the current view.
               </div>
             ) : (
-              <div className="relative inline-block max-w-full max-h-full border border-[#242936] shadow-2xl">
+              <div className="relative inline-block max-w-full max-h-full border border-hairline shadow-2xl">
                 <img
                   ref={imgRef}
                   src={detail.imageDataUrl}
@@ -772,7 +772,7 @@ export function UiCaptureAnnotatorModal({
                       left: `${pendingTextPos.x * 100}%`,
                       top: `${pendingTextPos.y * 100}%`,
                     }}
-                    className="absolute -translate-y-1/2 z-10 flex items-center gap-1 bg-[#090A0D] border p-1 shadow-lg"
+                    className="absolute -translate-y-1/2 z-10 flex items-center gap-1 bg-surface-canvas border p-1 shadow-lg"
                   >
                     <input
                       ref={textInputRef}
@@ -782,7 +782,7 @@ export function UiCaptureAnnotatorModal({
                       onBlur={commitTextAnnotation}
                       placeholder="Label..."
                       style={{ color }}
-                      className="w-40 bg-transparent text-xs font-mono-tabular px-1 focus:outline-none placeholder:text-[#5A6275]"
+                      className="w-40 bg-transparent text-xs font-mono-tabular px-1 focus:outline-none placeholder:text-ink-tertiary"
                     />
                   </form>
                 )}
@@ -791,8 +791,8 @@ export function UiCaptureAnnotatorModal({
           </div>
 
           {/* Bottom Issue Notes Bar */}
-          <div className="px-4 py-2.5 border-t border-[#242936] bg-[#101218] flex items-center gap-3 shrink-0">
-            <span className="text-[10px] font-mono-tabular uppercase tracking-wider text-[#8B93A7] shrink-0">
+          <div className="px-4 py-2.5 border-t border-hairline bg-surface-panel flex items-center gap-3 shrink-0">
+            <span className="text-micro font-mono-tabular uppercase tracking-wider text-ink-secondary shrink-0">
               Issue Note:
             </span>
             <input
@@ -804,7 +804,7 @@ export function UiCaptureAnnotatorModal({
                 setDirty(true);
               }}
               placeholder="Describe what's broken or needs polish here (saved into ui-captures/*.json for next session)..."
-              className="flex-1 bg-[#090A0D] border border-[#242936] px-3 py-1.5 text-xs font-sans text-[#E6E8EE] placeholder:text-[#5A6275] focus:outline-none focus:border-[#3B9EFF] disabled:opacity-40"
+              className="flex-1 bg-surface-canvas border border-hairline px-3 py-1.5 text-xs font-sans text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-accent disabled:opacity-40"
             />
           </div>
         </div>

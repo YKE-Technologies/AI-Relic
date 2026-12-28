@@ -1,7 +1,21 @@
 pub mod docked_market;
+pub mod engineering;
+pub mod bgs_missions;
+pub mod colonization_timeline;
+pub mod career;
+pub mod carrier_jumps;
+pub mod hangar;
+pub mod incidents;
 pub mod models;
+pub mod nav_route;
+pub mod npc_encounters;
+pub mod on_foot_crew;
+pub mod cost_ledger;
 pub mod parser;
+pub mod screenshot_events;
 pub mod screenshots;
+pub mod ship_voice;
+pub mod station_catalog;
 pub mod status;
 
 use crate::auth::discord_ytec;
@@ -91,19 +105,29 @@ fn is_status_json_path(path: &Path) -> bool {
 }
 
 fn refresh_live_telemetry_from_dir(app: &AppHandle, dir: &Path) -> Option<LiveTelemetrySnapshot> {
+    // Plan 52 F-10: read Status.json and cached session BEFORE acquiring DB lock.
+    let raw_status = read_status_json_file(dir);
+    let session = discord_ytec::load_session();
     let state = app.state::<AppState>();
+    let t_lock = Instant::now();
     let conn = state.db.lock().ok()?;
     let pilot = db::load_pilot_state(&conn).ok()?;
-    let session = discord_ytec::load_session();
     let profile = db::resolve_active_profile(&conn, session.as_ref(), &pilot).ok()?;
-    let mut rt = state.live_telemetry.lock().ok()?;
-
-    if let Some(raw_status) = read_status_json_file(dir) {
+    if let Some(raw_status) = raw_status {
+        let mut rt = state.live_telemetry.lock().ok()?;
         rt.ingest_status_json(&conn, &raw_status, &pilot, &profile);
+        let snap = rt.snapshot();
+        drop(rt);
+        drop(conn);
+        crate::diagnostics::warn_if_slow_lock("refresh_live_telemetry", t_lock.elapsed().as_millis());
+        Some(snap)
     } else {
+        drop(conn);
+        crate::diagnostics::warn_if_slow_lock("refresh_live_telemetry", t_lock.elapsed().as_millis());
+        let mut rt = state.live_telemetry.lock().ok()?;
         rt.seed_from_pilot_state(&pilot, &profile);
+        Some(rt.snapshot())
     }
-    Some(rt.snapshot())
 }
 
 fn is_relevant_ed_path(path: &Path) -> bool {
@@ -114,24 +138,80 @@ fn is_relevant_ed_path(path: &Path) -> bool {
     (lower.starts_with("journal.") && lower.ends_with(".log"))
         || lower == "cargo.json"
         || lower == "market.json"
+        || lower == "navroute.json"
+        || lower == "modulesinfo.json"
+        || lower == "outfitting.json"
+        || lower == "shipyard.json"
 }
 
-/// Runs an initial incremental scan and spawns a live notify filesystem watcher
-/// over the configured Elite Dangerous Saved Games directory.
+/// Plan 52 F-01: spawns initial incremental scan, unified backfill, live telemetry seed,
+/// and the notify filesystem watcher completely off Tauri's main `.setup()` thread so the
+/// application window opens immediately (<100 ms).
 pub fn start_watcher(app: AppHandle) {
-    let (dir, initial_report, initial_err) = {
+    std::thread::spawn(move || {
+        start_watcher_background(app);
+    });
+}
+
+fn start_watcher_background(app: AppHandle) {
+    let t_bg = Instant::now();
+    let (dir, pending_before) = {
         let state = app.state::<AppState>();
         let conn = match state.db.lock() {
             Ok(c) => c,
             Err(_) => return,
         };
         let dir = resolve_journal_dir(&conn);
-        let res = parser::ingest_directory(&conn, &dir);
+        let pending = if dir.exists() {
+            parser::count_pending_backfills(&conn)
+        } else {
+            0
+        };
+        (dir, pending)
+    };
+
+    if pending_before > 0 {
+        let _ = app.emit(
+            "journal://backfill-progress",
+            serde_json::json!({
+                "status": "running",
+                "modulesPending": pending_before
+            }),
+        );
+    }
+
+    let (initial_report, initial_err) = {
+        let db_path = app.state::<AppState>().db_path.clone();
+        let t_ingest = Instant::now();
+        let res = crate::db::open_worker_connection(&db_path)
+            .and_then(|worker_conn| parser::ingest_directory(&worker_conn, &dir));
+        crate::diagnostics::warn_if_slow_lock(
+            "initial_ingest_directory",
+            t_ingest.elapsed().as_millis(),
+        );
         match res {
-            Ok(rep) => (dir, Some(rep), None),
-            Err(e) => (dir, None, Some(e)),
+            Ok(rep) => (Some(rep), None),
+            Err(e) => (None, Some(e)),
         }
     };
+
+    if pending_before > 0 {
+        let _ = app.emit(
+            "journal://backfill-progress",
+            serde_json::json!({
+                "status": "done",
+                "modulesPending": 0,
+                "elapsedMs": t_bg.elapsed().as_millis() as u64
+            }),
+        );
+    }
+
+    crate::diagnostics::record_boot_stage(
+        t_bg,
+        &format!(
+            "journal: initial background scan complete (pending_backfills={pending_before})"
+        ),
+    );
 
     if let Some(ref rep) = initial_report {
         if let Ok(mut rt) = app.state::<AppState>().journal.lock() {
@@ -142,12 +222,13 @@ pub fn start_watcher(app: AppHandle) {
         }
         emit_ingest_events(&app, rep);
     } else if let Some(err) = initial_err {
+        crate::diagnostics::log_line("ERROR", "journal", &format!("Initial ingest failed: {err}"));
         if let Ok(mut rt) = app.state::<AppState>().journal.lock() {
             rt.last_error = Some(err);
         }
     }
 
-    // Seed live Status.json / pilot telemetry immediately on boot
+    // Seed live Status.json / pilot telemetry immediately after initial scan
     if let Some(snap) = refresh_live_telemetry_from_dir(&app, &dir) {
         let _ = app.emit("telemetry://updated", &snap);
     }

@@ -23,10 +23,10 @@ interface Props {
 }
 
 const TONE_CLASSES: Record<"blue" | "teal" | "amber" | "crimson", string> = {
-  blue: "border-[#3B9EFF]/45 bg-[#3B9EFF]/12 text-[#6CC6FF]",
-  teal: "border-[#4FB39A]/45 bg-[#4FB39A]/12 text-[#4FB39A]",
-  amber: "border-[#D99B38]/45 bg-[#D99B38]/12 text-[#F5C97B]",
-  crimson: "border-[#D93848]/45 bg-[#D93848]/15 text-[#F04E5E]",
+  blue: "border-accent/45 bg-accent/12 text-accent-hi",
+  teal: "border-status-complete/45 bg-status-complete/12 text-status-complete",
+  amber: "border-status-active/45 bg-status-active/12 text-status-active",
+  crimson: "border-status-critical/45 bg-status-critical/15 text-status-warning",
 };
 
 const FACTION_PALETTE = [
@@ -55,22 +55,22 @@ export function MinorFactionsPanel({
   );
 
   return (
-    <section className="bg-[#101218] border border-[#242936]">
+    <section className="bg-surface-panel border border-hairline">
       <button
         type="button"
         onClick={onToggleCollapse}
-        className="w-full px-4 py-2.5 flex items-center justify-between border-b border-[#242936] hover:bg-[#161922]/60 transition-colors cursor-pointer"
+        className="w-full px-4 py-2.5 flex items-center justify-between border-b border-hairline hover:bg-surface-elevated/60 transition-colors cursor-pointer"
       >
-        <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.16em] text-[#EDF2FA]">
+        <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.16em] text-ink">
           {collapsed ? (
-            <ChevronRight className="w-3.5 h-3.5 text-[#8B93A7]" />
+            <ChevronRight className="w-3.5 h-3.5 text-ink-secondary" />
           ) : (
-            <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7]" />
+            <ChevronDown className="w-3.5 h-3.5 text-ink-secondary" />
           )}
-          <Flag className="w-3.5 h-3.5 text-[#6CC6FF]" />
+          <Flag className="w-3.5 h-3.5 text-accent-hi" />
           <span>Minor Factions &amp; Influence Distribution ({factions.length})</span>
         </div>
-        <span className="text-[10px] font-mono-tabular text-[#8B93A7]">
+        <span className="text-micro font-mono-tabular text-ink-secondary">
           {history.length > 1
             ? `${history.length} daily ticks tracked`
             : history.length === 1
@@ -83,14 +83,14 @@ export function MinorFactionsPanel({
         <div className="p-3.5 space-y-3.5">
           {/* 100% Stacked Political Control Bar */}
           {factions.length > 0 && (
-            <div className="bg-[#090A0D] border border-[#242936] p-3 space-y-2 font-mono-tabular">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] uppercase tracking-wider text-[#8B93A7]">
+            <div className="bg-surface-canvas border border-hairline p-3 space-y-2 font-mono-tabular">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-micro uppercase tracking-wider text-ink-secondary">
                 <span>System Political Share (100% Influence Distribution)</span>
-                <span className="text-[9px] text-[#5A6275]">
+                <span className="text-micro text-ink-tertiary">
                   Thresholds: Retreat 2.5% · Expansion 75%
                 </span>
               </div>
-              <div className="relative w-full h-3.5 bg-[#161922] flex overflow-hidden border border-[#242936]">
+              <div className="relative w-full h-3.5 bg-surface-elevated flex overflow-hidden border border-hairline">
                 {factions.map((fac, idx) => {
                   const color = FACTION_PALETTE[idx % FACTION_PALETTE.length];
                   const widthPct = (fac.influencePct / totalInf) * 100;
@@ -101,34 +101,34 @@ export function MinorFactionsPanel({
                         width: `${widthPct}%`,
                         backgroundColor: color,
                       }}
-                      className="h-full border-r border-[#090A0D]/70 last:border-r-0 transition-all"
+                      className="h-full border-r border-hairline/70 last:border-r-0 transition-all"
                       title={`${fac.name}: ${fac.influencePct.toFixed(1)}%`}
                     />
                   );
                 })}
                 {/* Subtle 75% Expansion marker */}
                 <div
-                  className="pointer-events-none absolute top-0 bottom-0 w-px bg-[#EDF2FA]/45"
+                  className="pointer-events-none absolute top-0 bottom-0 w-px bg-ink/45"
                   style={{ left: "75%" }}
                   title="75% Expansion Trigger"
                 />
               </div>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px]">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-micro">
                 {factions.map((fac, idx) => {
                   const color = FACTION_PALETTE[idx % FACTION_PALETTE.length];
                   return (
                     <span
                       key={fac.name}
-                      className="inline-flex items-center gap-1.5 text-[#C4CAD6]"
+                      className="inline-flex items-center gap-1.5 text-ink"
                     >
                       <span
                         className="w-2 h-2 shrink-0"
                         style={{ backgroundColor: color }}
                       />
-                      <span className={fac.isControlling ? "text-[#EDF2FA] font-semibold" : ""}>
+                      <span className={fac.isControlling ? "text-ink font-semibold" : ""}>
                         {fac.name}
                       </span>
-                      <span className="text-[#8B93A7]">{fac.influencePct.toFixed(1)}%</span>
+                      <span className="text-ink-secondary">{fac.influencePct.toFixed(1)}%</span>
                     </span>
                   );
                 })}
@@ -142,12 +142,12 @@ export function MinorFactionsPanel({
               {alerts.map((alert, idx) => (
                 <div
                   key={`${alert.code}-${idx}`}
-                  className={`px-3 py-2 border text-[11px] font-mono-tabular flex items-start gap-2 ${
+                  className={`px-3 py-2 border text-caption font-mono-tabular flex items-start gap-2 ${
                     alert.severity === "critical"
-                      ? "border-[#D93848]/55 bg-[#D93848]/12 text-[#F04E5E]"
+                      ? "border-status-critical/55 bg-status-critical/12 text-status-warning"
                       : alert.severity === "warn"
-                        ? "border-[#D99B38]/45 bg-[#D99B38]/10 text-[#F5C97B]"
-                        : "border-[#3B9EFF]/45 bg-[#3B9EFF]/10 text-[#6CC6FF]"
+                        ? "border-status-active/45 bg-status-active/10 text-status-active"
+                        : "border-accent/45 bg-accent/10 text-accent-hi"
                   }`}
                 >
                   <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
@@ -155,7 +155,7 @@ export function MinorFactionsPanel({
                     <span className="font-semibold uppercase mr-1.5">
                       [{alert.code}]
                     </span>
-                    <span className="text-[#E6E8EE]">{alert.message}</span>
+                    <span className="text-ink">{alert.message}</span>
                   </div>
                 </div>
               ))}
@@ -165,7 +165,7 @@ export function MinorFactionsPanel({
           {/* Active Conflicts */}
           {(bgs?.conflicts?.length ?? 0) > 0 && (
             <div className="space-y-2">
-              <div className="text-[10px] font-mono-tabular uppercase tracking-[0.15em] text-[#F04E5E] flex items-center gap-1.5">
+              <div className="text-micro font-mono-tabular uppercase tracking-[0.15em] text-status-warning flex items-center gap-1.5">
                 <Swords className="w-3.5 h-3.5" />
                 <span>Active &amp; Pending Conflicts</span>
               </div>
@@ -173,37 +173,37 @@ export function MinorFactionsPanel({
                 {bgs!.conflicts.map((c, idx) => (
                   <div
                     key={`${c.faction1.name}-${c.faction2.name}-${idx}`}
-                    className="bg-[#090A0D] border border-[#D93848]/45 p-3 font-mono-tabular space-y-2"
+                    className="bg-surface-canvas border border-status-critical/45 p-3 font-mono-tabular space-y-2"
                   >
-                    <div className="flex items-center justify-between text-[10px] uppercase">
-                      <span className="text-[#F04E5E] font-semibold">
+                    <div className="flex items-center justify-between text-micro uppercase">
+                      <span className="text-status-warning font-semibold">
                         {c.warType}
                       </span>
-                      <span className="text-[#8B93A7]">{c.status || "active"}</span>
+                      <span className="text-ink-secondary">{c.status || "active"}</span>
                     </div>
-                    <div className="grid grid-cols-2 gap-3 text-[11px]">
+                    <div className="grid grid-cols-2 gap-3 text-caption">
                       <div className="space-y-0.5">
-                        <div className="text-[#EDF2FA] font-medium truncate">
+                        <div className="text-ink font-medium truncate">
                           {c.faction1.name}
                         </div>
-                        <div className="text-[10px] text-[#6CC6FF]">
+                        <div className="text-micro text-accent-hi">
                           Won Days: {c.faction1.wonDays} / 4
                         </div>
                         {c.faction1.stake && (
-                          <div className="text-[9px] text-[#8B93A7] truncate">
+                          <div className="text-micro text-ink-secondary truncate">
                             Stake: {c.faction1.stake}
                           </div>
                         )}
                       </div>
                       <div className="space-y-0.5 text-right">
-                        <div className="text-[#EDF2FA] font-medium truncate">
+                        <div className="text-ink font-medium truncate">
                           {c.faction2.name}
                         </div>
-                        <div className="text-[10px] text-[#D99B38]">
+                        <div className="text-micro text-status-active">
                           Won Days: {c.faction2.wonDays} / 4
                         </div>
                         {c.faction2.stake && (
-                          <div className="text-[9px] text-[#8B93A7] truncate">
+                          <div className="text-micro text-ink-secondary truncate">
                             Stake: {c.faction2.stake}
                           </div>
                         )}
@@ -217,7 +217,7 @@ export function MinorFactionsPanel({
 
           {/* Ranked Minor Faction Rows */}
           {factions.length === 0 ? (
-            <div className="bg-[#090A0D] border border-[#242936] p-4 text-xs text-[#8B93A7]">
+            <div className="bg-surface-canvas border border-hairline p-4 text-xs text-ink-secondary">
               No minor faction records loaded yet.
             </div>
           ) : (
@@ -229,28 +229,28 @@ export function MinorFactionsPanel({
                 return (
                   <div
                     key={fac.name}
-                    className={`bg-[#090A0D] border px-3.5 py-2.5 space-y-2 ${
+                    className={`bg-surface-canvas border px-3.5 py-2.5 space-y-2 ${
                       fac.isControlling
-                        ? "border-[#3B9EFF]/50"
-                        : "border-[#242936]"
+                        ? "border-accent/50"
+                        : "border-hairline"
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2 min-w-0">
-                        <span className="text-[10px] font-mono-tabular text-[#5A6275] w-5">
+                        <span className="text-micro font-mono-tabular text-ink-tertiary w-5">
                           #{idx + 1}
                         </span>
                         <span
                           className="w-2.5 h-2.5 shrink-0"
                           style={{ backgroundColor: color }}
                         />
-                        <span className="text-xs font-semibold text-[#EDF2FA] truncate">
+                        <span className="text-xs font-semibold text-ink truncate">
                           {fac.name}
                         </span>
                         {fac.tags.map((t) => (
                           <span
                             key={t.label}
-                            className={`px-1.5 py-0.5 text-[9px] font-mono-tabular uppercase border ${TONE_CLASSES[t.tone]}`}
+                            className={`px-1.5 py-0.5 text-micro font-mono-tabular uppercase border ${TONE_CLASSES[t.tone]}`}
                           >
                             {t.label}
                           </span>
@@ -260,12 +260,12 @@ export function MinorFactionsPanel({
                       <div className="flex items-center gap-2.5 font-mono-tabular shrink-0">
                         {fac.deltaPct !== null && (
                           <span
-                            className={`text-[10px] px-1.5 py-0.5 border ${
+                            className={`text-micro px-1.5 py-0.5 border ${
                               fac.deltaPct > 0
-                                ? "border-[#4FB39A]/40 bg-[#4FB39A]/10 text-[#4FB39A]"
+                                ? "border-status-complete/40 bg-status-complete/10 text-status-complete"
                                 : fac.deltaPct < 0
-                                  ? "border-[#D93848]/40 bg-[#D93848]/10 text-[#F04E5E]"
-                                  : "border-[#242936] text-[#5A6275]"
+                                  ? "border-status-critical/40 bg-status-critical/10 text-status-warning"
+                                  : "border-hairline text-ink-tertiary"
                             }`}
                           >
                             {fac.deltaPct > 0
@@ -273,14 +273,14 @@ export function MinorFactionsPanel({
                               : `${fac.deltaPct.toFixed(1)}%`}
                           </span>
                         )}
-                        <span className="text-sm font-semibold text-[#EDF2FA] w-14 text-right">
+                        <span className="text-sm font-semibold text-ink w-14 text-right">
                           {fac.influencePct.toFixed(1)}%
                         </span>
                       </div>
                     </div>
 
                     {/* Calibrated Influence Bar with 2.5% Retreat & 75% Expansion ticks */}
-                    <div className="relative w-full h-2 bg-[#161922] overflow-hidden">
+                    <div className="relative w-full h-2 bg-surface-elevated overflow-hidden">
                       <div
                         className="h-full transition-all"
                         style={{
@@ -289,20 +289,20 @@ export function MinorFactionsPanel({
                         }}
                       />
                       <div
-                        className="pointer-events-none absolute top-0 bottom-0 w-px bg-[#D93848]/50"
+                        className="pointer-events-none absolute top-0 bottom-0 w-px bg-status-critical/50"
                         style={{ left: "2.5%" }}
                         title="2.5% Retreat Risk"
                       />
                       <div
-                        className="pointer-events-none absolute top-0 bottom-0 w-px bg-[#EDF2FA]/30"
+                        className="pointer-events-none absolute top-0 bottom-0 w-px bg-ink/30"
                         style={{ left: "75%" }}
                         title="75% Expansion Trigger"
                       />
                     </div>
 
                     {/* Metadata & States */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono-tabular">
-                      <span className="text-[#8B93A7]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-micro font-mono-tabular">
+                      <span className="text-ink-secondary">
                         {fac.government} · {fac.allegiance}
                         {fac.happiness ? ` · ${fac.happiness}` : ""}
                       </span>
@@ -311,14 +311,14 @@ export function MinorFactionsPanel({
                         {fac.activeStates.length === 0 &&
                           fac.pendingStates.length === 0 &&
                           fac.recoveringStates.length === 0 && (
-                            <span className="px-1.5 py-0.5 text-[9px] border border-[#242936] text-[#5A6275]">
+                            <span className="px-1.5 py-0.5 text-micro border border-hairline text-ink-tertiary">
                               {fac.factionState || "None"}
                             </span>
                           )}
                         {fac.activeStates.map((st) => (
                           <span
                             key={`act-${st}`}
-                            className={`px-1.5 py-0.5 text-[9px] border ${
+                            className={`px-1.5 py-0.5 text-micro border ${
                               TONE_CLASSES[classifyBgsStateTone(st)]
                             }`}
                           >
@@ -328,7 +328,7 @@ export function MinorFactionsPanel({
                         {fac.pendingStates.map((st) => (
                           <span
                             key={`pend-${st.state}`}
-                            className="px-1.5 py-0.5 text-[9px] border border-[#D99B38]/40 bg-[#D99B38]/10 text-[#F5C97B]"
+                            className="px-1.5 py-0.5 text-micro border border-status-active/40 bg-status-active/10 text-status-active"
                           >
                             Pending: {st.state}
                           </span>
@@ -336,7 +336,7 @@ export function MinorFactionsPanel({
                         {fac.recoveringStates.map((st) => (
                           <span
                             key={`rec-${st.state}`}
-                            className="px-1.5 py-0.5 text-[9px] border border-[#242936] bg-[#161922] text-[#8B93A7]"
+                            className="px-1.5 py-0.5 text-micro border border-hairline bg-surface-elevated text-ink-secondary"
                           >
                             Recovering: {st.state}
                           </span>
@@ -351,21 +351,21 @@ export function MinorFactionsPanel({
 
           {/* Multi-Day Influence History Chart */}
           {history.length >= 2 && series.length > 0 ? (
-            <div className="bg-[#090A0D] border border-[#242936] p-3.5 space-y-2">
+            <div className="bg-surface-canvas border border-hairline p-3.5 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-[10px] font-mono-tabular uppercase tracking-[0.15em] text-[#8B93A7] flex items-center gap-1.5">
-                  <TrendingUp className="w-3.5 h-3.5 text-[#3B9EFF]" />
+                <div className="text-micro font-mono-tabular uppercase tracking-[0.15em] text-ink-secondary flex items-center gap-1.5">
+                  <TrendingUp className="w-3.5 h-3.5 text-accent" />
                   <span>
                     Influence % Trend ({formatGalacticDayKey(history[0].dayKey)}{" "}
                     to{" "}
                     {formatGalacticDayKey(history[history.length - 1].dayKey)})
                   </span>
                 </div>
-                <div className="flex flex-wrap gap-3 text-[9px] font-mono-tabular">
+                <div className="flex flex-wrap gap-3 text-micro font-mono-tabular">
                   {series.map((s, idx) => (
                     <span
                       key={s.factionName}
-                      className="inline-flex items-center gap-1 text-[#C4CAD6]"
+                      className="inline-flex items-center gap-1 text-ink"
                     >
                       <span
                         className="w-2 h-2 inline-block"
@@ -484,8 +484,8 @@ export function MinorFactionsPanel({
             </div>
           ) : (
             history.length === 1 && (
-              <div className="bg-[#090A0D] border border-[#242936] px-3 py-2 text-[10px] font-mono-tabular text-[#8B93A7] flex items-center gap-2">
-                <TrendingUp className="w-3.5 h-3.5 text-[#5A6275] shrink-0" />
+              <div className="bg-surface-canvas border border-hairline px-3 py-2 text-micro font-mono-tabular text-ink-secondary flex items-center gap-2">
+                <TrendingUp className="w-3.5 h-3.5 text-ink-tertiary shrink-0" />
                 <span>
                   1 daily BGS tick recorded (
                   {formatGalacticDayKey(history[0].dayKey)}). Multi-day

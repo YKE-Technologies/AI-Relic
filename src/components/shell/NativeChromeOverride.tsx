@@ -197,14 +197,26 @@ export function NativeChromeOverride() {
         return;
       }
 
-      // Suppress native browser print / save page / view source dialogs
-      if (mod && (k === "p" || k === "s" || k === "u")) {
+      // Suppress native browser print / save page / view source / find-next / history / downloads
+      if (mod && (k === "p" || k === "s" || k === "u" || k === "g" || k === "h" || k === "j")) {
         e.preventDefault();
         return;
       }
 
-      // Suppress accidental browser reload in production builds
-      if (!import.meta.env.DEV && (e.key === "F5" || (mod && k === "r"))) {
+      // Suppress Edge Caret Browsing popup (F7) and browser Alt+Left/Right history nav
+      if (e.key === "F7" || (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight"))) {
+        e.preventDefault();
+        return;
+      }
+
+      // Suppress accidental browser reload & DevTools shortcuts in production builds
+      if (
+        !import.meta.env.DEV &&
+        (e.key === "F5" ||
+          e.key === "F12" ||
+          (mod && k === "r") ||
+          (mod && e.shiftKey && (k === "i" || k === "j" || k === "c")))
+      ) {
         e.preventDefault();
         return;
       }
@@ -295,9 +307,9 @@ export function NativeChromeOverride() {
       {findOpen && (
         <div
           data-relic-find-bar="true"
-          className="fixed top-12 right-5 z-[95] flex items-center gap-1.5 px-2.5 py-1.5 bg-[#101218]/95 border border-[#3B9EFF]/60 shadow-[0_8px_28px_rgba(0,0,0,0.65)] font-mono-tabular text-[11px]"
+          className="fixed top-12 right-5 z-[95] flex items-center gap-1.5 px-2.5 py-1.5 bg-surface-panel/95 border border-accent/60 shadow-[0_8px_28px_rgba(0,0,0,0.65)] font-mono-tabular text-caption"
         >
-          <Search className="w-3.5 h-3.5 text-[#3B9EFF] shrink-0" />
+          <Search className="w-3.5 h-3.5 text-accent shrink-0" />
           <input
             ref={findInputRef}
             type="text"
@@ -314,9 +326,9 @@ export function NativeChromeOverride() {
               }
             }}
             placeholder="Find in current view..."
-            className="w-48 bg-[#090A0D] border border-[#242936] px-2 py-0.5 text-[11px] text-[#EDF2FA] placeholder:text-[#5A6275] focus:outline-none focus:border-[#3B9EFF]"
+            className="w-48 bg-surface-canvas border border-hairline px-2 py-0.5 text-caption text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-accent"
           />
-          <span className="min-w-[44px] text-center text-[10px] text-[#8B93A7]">
+          <span className="min-w-[44px] text-center text-micro text-ink-secondary">
             {matchCount > 0 ? `${activeIndex + 1}/${matchCount}` : findQuery.trim() ? "0/0" : "--"}
           </span>
           <button
@@ -324,7 +336,7 @@ export function NativeChromeOverride() {
             disabled={matchCount === 0}
             onClick={() => applyActiveHighlight(activeIndex - 1)}
             title="Previous match (Shift+Enter)"
-            className="p-1 border border-[#242936] text-[#8B93A7] hover:text-[#EDF2FA] hover:border-[#3B9EFF] disabled:opacity-30 cursor-pointer"
+            className="p-1 border border-hairline text-ink-secondary hover:text-ink hover:border-accent disabled:opacity-30 cursor-pointer"
           >
             <ChevronUp className="w-3 h-3" />
           </button>
@@ -333,7 +345,7 @@ export function NativeChromeOverride() {
             disabled={matchCount === 0}
             onClick={() => applyActiveHighlight(activeIndex + 1)}
             title="Next match (Enter)"
-            className="p-1 border border-[#242936] text-[#8B93A7] hover:text-[#EDF2FA] hover:border-[#3B9EFF] disabled:opacity-30 cursor-pointer"
+            className="p-1 border border-hairline text-ink-secondary hover:text-ink hover:border-accent disabled:opacity-30 cursor-pointer"
           >
             <ChevronDown className="w-3 h-3" />
           </button>
@@ -344,7 +356,7 @@ export function NativeChromeOverride() {
               clearHighlights();
             }}
             title="Close (Esc)"
-            className="p-1 border border-[#242936] text-[#8B93A7] hover:text-[#F04E5E] hover:border-[#D93848] cursor-pointer"
+            className="p-1 border border-hairline text-ink-secondary hover:text-status-warning hover:border-status-critical cursor-pointer"
           >
             <X className="w-3 h-3" />
           </button>
@@ -356,19 +368,19 @@ export function NativeChromeOverride() {
         <div
           onMouseDown={(e) => e.stopPropagation()}
           style={{ left: `${menu.x}px`, top: `${menu.y}px` }}
-          className="fixed z-[100] w-[212px] bg-[#101218]/98 border border-[#32394B] shadow-[0_12px_32px_rgba(0,0,0,0.75)] py-1 font-mono-tabular text-[11px] text-[#E6E8EE] select-none"
+          className="fixed z-[100] w-[212px] bg-surface-panel/98 border border-line-strong shadow-[0_12px_32px_rgba(0,0,0,0.75)] py-1 font-mono-tabular text-caption text-ink select-none"
         >
           <button
             type="button"
             disabled={!menu.hasSelection}
             onClick={() => void handleCopy()}
-            className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-[#1A202D] disabled:opacity-35 cursor-pointer"
+            className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-surface-hover disabled:opacity-35 cursor-pointer"
           >
             <span className="inline-flex items-center gap-2">
-              <Copy className="w-3.5 h-3.5 text-[#3B9EFF]" />
+              <Copy className="w-3.5 h-3.5 text-accent" />
               <span>Copy</span>
             </span>
-            <span className="text-[9px] text-[#5A6275]">Ctrl+C</span>
+            <span className="text-micro text-ink-tertiary">Ctrl+C</span>
           </button>
 
           {menu.isEditable && (
@@ -377,24 +389,24 @@ export function NativeChromeOverride() {
                 type="button"
                 disabled={!menu.hasSelection}
                 onClick={() => void handleCut()}
-                className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-[#1A202D] disabled:opacity-35 cursor-pointer"
+                className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-surface-hover disabled:opacity-35 cursor-pointer"
               >
                 <span className="inline-flex items-center gap-2">
-                  <Scissors className="w-3.5 h-3.5 text-[#8B93A7]" />
+                  <Scissors className="w-3.5 h-3.5 text-ink-secondary" />
                   <span>Cut</span>
                 </span>
-                <span className="text-[9px] text-[#5A6275]">Ctrl+X</span>
+                <span className="text-micro text-ink-tertiary">Ctrl+X</span>
               </button>
               <button
                 type="button"
                 onClick={() => void handlePaste()}
-                className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-[#1A202D] cursor-pointer"
+                className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-surface-hover cursor-pointer"
               >
                 <span className="inline-flex items-center gap-2">
-                  <Clipboard className="w-3.5 h-3.5 text-[#4FB39A]" />
+                  <Clipboard className="w-3.5 h-3.5 text-status-complete" />
                   <span>Paste</span>
                 </span>
-                <span className="text-[9px] text-[#5A6275]">Ctrl+V</span>
+                <span className="text-micro text-ink-tertiary">Ctrl+V</span>
               </button>
             </>
           )}
@@ -402,16 +414,16 @@ export function NativeChromeOverride() {
           <button
             type="button"
             onClick={handleSelectAll}
-            className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-[#1A202D] cursor-pointer"
+            className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-surface-hover cursor-pointer"
           >
             <span className="inline-flex items-center gap-2">
-              <TextSelect className="w-3.5 h-3.5 text-[#8B93A7]" />
+              <TextSelect className="w-3.5 h-3.5 text-ink-secondary" />
               <span>Select All</span>
             </span>
-            <span className="text-[9px] text-[#5A6275]">Ctrl+A</span>
+            <span className="text-micro text-ink-tertiary">Ctrl+A</span>
           </button>
 
-          <div className="my-1 border-t border-[#242936]" />
+          <div className="my-1 border-t border-hairline" />
 
           <button
             type="button"
@@ -420,13 +432,13 @@ export function NativeChromeOverride() {
               setFindOpen(true);
               window.setTimeout(() => findInputRef.current?.focus(), 15);
             }}
-            className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-[#1A202D] cursor-pointer"
+            className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-surface-hover cursor-pointer"
           >
             <span className="inline-flex items-center gap-2">
-              <Search className="w-3.5 h-3.5 text-[#3B9EFF]" />
+              <Search className="w-3.5 h-3.5 text-accent" />
               <span>Find In View</span>
             </span>
-            <span className="text-[9px] text-[#5A6275]">Ctrl+F</span>
+            <span className="text-micro text-ink-tertiary">Ctrl+F</span>
           </button>
 
           <button
@@ -435,10 +447,10 @@ export function NativeChromeOverride() {
               setUiScale(1);
               setMenu(null);
             }}
-            className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-[#1A202D] cursor-pointer"
+            className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-surface-hover cursor-pointer"
           >
             <span className="inline-flex items-center gap-2">
-              <Maximize2 className="w-3.5 h-3.5 text-[#8B93A7]" />
+              <Maximize2 className="w-3.5 h-3.5 text-ink-secondary" />
               <span>Reset Zoom (100%)</span>
             </span>
           </button>
@@ -449,16 +461,16 @@ export function NativeChromeOverride() {
               setSettingsOpen(true);
               setMenu(null);
             }}
-            className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-[#1A202D] cursor-pointer"
+            className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-surface-hover cursor-pointer"
           >
             <span className="inline-flex items-center gap-2">
-              <Settings className="w-3.5 h-3.5 text-[#8B93A7]" />
+              <Settings className="w-3.5 h-3.5 text-ink-secondary" />
               <span>Settings</span>
             </span>
           </button>
 
           {import.meta.env.DEV && (
-            <div className="mt-1 pt-1 px-3 pb-0.5 border-t border-[#242936] text-[9px] text-[#5A6275]">
+            <div className="mt-1 pt-1 px-3 pb-0.5 border-t border-hairline text-micro text-ink-tertiary">
               DEV: Shift+Right-Click for DevTools
             </div>
           )}

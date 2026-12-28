@@ -2,21 +2,77 @@
 
 :root {
   color-scheme: dark;
+  --relic-font-sans: "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
+  --relic-font-mono: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
   --relic-accent: #3b9eff;
   --relic-accent-hi: #6cc6ff;
   --relic-accent-rgb: 59, 158, 255;
   accent-color: var(--relic-accent);
 
   /* Monochrome Containment Chassis — Distinct Luminance Steps */
-  --relic-void: #07080b;
-  --relic-panel: #11141c;
-  --relic-elevated: #181d28;
+  /* Reconciled to docs/LORE_IDENTITY.md section 3 chassis values (Plan 36 M36.1) */
+  --relic-void: #090a0d;
+  --relic-panel: #101218;
+  --relic-elevated: #161922;
   --relic-inset: #0b0d12;
-  --relic-border: #262d3d;
-  --relic-border-strong: #3a445b;
-  --relic-text: #eef1f7;
+  --relic-border: #242936;
+  --relic-border-strong: #32394b;
+  --relic-text: #e6e8ee;
   --relic-text-dim: #9aa3b8;
-  --relic-text-muted: #656e85;
+  --relic-text-muted: #8b93a7;
+
+  /* Semantic aliases (Plan 36). Surfaces, hairlines and text follow the chassis
+     tokens, so every palette / cockpit preset swap propagates automatically. */
+  --surface-canvas: var(--relic-void);
+  --surface-panel: var(--relic-panel);
+  --surface-elevated: var(--relic-elevated);
+  --surface-inset: var(--relic-inset);
+  --surface-hover: var(--relic-elevated);
+  --surface-selected: var(--relic-elevated);
+  --surface-popover: var(--relic-elevated);
+  --border-hairline: var(--relic-border);
+  --border-strong: var(--relic-border-strong);
+  --border-focus: var(--relic-accent);
+  --text-primary: var(--relic-text);
+  --text-secondary: #8b93a7;
+  --text-tertiary: var(--text-hint);
+  --text-muted: #8b93a7;
+  --text-hint: #7e879e;
+  --text-disabled: #5a6275;
+  --accent: var(--relic-accent);
+  --accent-hi: var(--relic-accent-hi);
+  --accent-wash: rgba(var(--relic-accent-rgb), 0.13);
+
+  /* Plan 65 M65.0: Primary action tier */
+  --relic-action-bg: var(--relic-accent);
+  --relic-action-bg-hover: var(--relic-accent-hi);
+  --relic-action-text: #070a10;
+  --relic-action-border: var(--relic-accent);
+  --relic-action-glow: none;
+
+  /* Plan 65 M65.1: Surface & depth token hooks (defaults match pre-Plan-65 rendering) */
+  --relic-specular: rgba(237, 242, 250, 0.04);
+  --relic-card-bg: var(--relic-panel);
+  --relic-card-border: var(--relic-border);
+  --relic-card-shadow: inset 0 1px 0 var(--relic-specular), 0 6px 20px rgba(0, 0, 0, 0.28);
+  --relic-card-blur: 0px;
+  --relic-kpi-bg: linear-gradient(180deg, var(--relic-elevated) 0%, var(--relic-panel) 100%);
+  --relic-kpi-shadow: inset 0 1px 0 rgba(237, 242, 250, 0.06), 0 4px 14px rgba(0, 0, 0, 0.25);
+  --relic-inset-bg: var(--relic-inset);
+  --relic-inset-border: rgba(38, 45, 61, 0.85);
+  --relic-header-bg: var(--relic-panel);
+  --relic-header-grad: none;
+  --relic-chrome-bg: var(--relic-panel);
+  --relic-chrome-blur: 0px;
+  --relic-canvas-grad: none;
+  --relic-accent-glow: none;
+
+  /* Status along the Wien blackbody spectrum (kept stable across presets) */
+  --status-nominal: #3b9eff;
+  --status-active: var(--thermal-amber);
+  --status-warning: var(--thermal-crimson-hi);
+  --status-critical: #ff4d5e;
+  --status-complete: var(--status-verified);
 
   /* Physics-Driven Blackbody Thermal Spectrum */
   --thermal-crimson: #d93848;
@@ -31,6 +87,58 @@
   /* Controlled Functional Semantics */
   --status-verified: #4fb39a;
   --status-critical: #ff4d5e;
+  /* Plan 74 M74.0: Status washes (12% alpha for badges & banners) */
+  --status-nominal-wash: rgba(59, 158, 255, 0.12);
+  --status-active-wash: rgba(217, 155, 56, 0.12);
+  --status-warning-wash: rgba(240, 78, 94, 0.12);
+  --status-critical-wash: rgba(255, 77, 94, 0.14);
+  --status-complete-wash: rgba(79, 179, 154, 0.12);
+
+  /* Plan 74 M74.0: Spacing scale (density-aware) */
+  --space-panel-pad: 1rem;
+  --space-card-pad: 0.75rem;
+  --space-section-gap: 1rem;
+  --space-inline-gap: 0.5rem;
+
+  /* Plan 74 M74.0: 7-step typography scale (10px floor for DISPLAY2 legibility) */
+  --text-micro: 0.625rem;
+  --text-caption: 0.6875rem;
+  --text-body-sm: 0.75rem;
+  --text-body: 0.8125rem;
+  --text-subhead: 0.875rem;
+  --text-heading: 1rem;
+  --text-kpi: 1.375rem;
+
+  /* Plan 74 M74.0: Radii & HUD chamfer */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+  --hud-chamfer: 8px;
+
+  /* Plan 74 M74.0: Glow & shadow (scaled by user slider --relic-glow-scale: 0..1) */
+  --relic-glow-scale: 0.45;
+  --glow-accent-sm: 0 0 calc(10px * var(--relic-glow-scale)) rgba(var(--relic-accent-rgb), calc(0.28 * var(--relic-glow-scale)));
+  --glow-accent-md: 0 0 calc(20px * var(--relic-glow-scale)) rgba(var(--relic-accent-rgb), calc(0.35 * var(--relic-glow-scale)));
+  --shadow-panel: var(--relic-card-shadow);
+
+  /* Plan 74 M74.0: Motion timing */
+  --motion-fast: 120ms;
+  --motion-base: 180ms;
+  --motion-slow: 260ms;
+  --ease-hud: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Plan 74 M74.0: Z-index layers */
+  --z-base: 1;
+  --z-sticky: 20;
+  --z-chrome: 30;
+  --z-drawer: 40;
+  --z-modal: 50;
+  --z-toast: 60;
+  --z-scanlines: 70;
+
+  /* Plan 74 M74.0: Opt-in scanline overlay opacity (0..0.08) */
+  --relic-scanline-opacity: 0;
 }
 
 * {
@@ -70,41 +178,37 @@ body,
   padding: 0;
   background-color: var(--relic-void);
   color: var(--relic-text);
-  font-family: "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
+  font-family: var(--relic-font-sans);
 }
 
 .font-mono-tabular {
-  font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
+  font-family: var(--relic-font-mono);
   font-variant-numeric: tabular-nums;
 }
 
 .font-display {
-  font-family: "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
+  font-family: var(--relic-font-sans);
   letter-spacing: -0.01em;
 }
 
 /* Primary workspace panel with subtle elevated depth & top-edge highlight */
 .relic-panel {
-  background-color: var(--relic-panel);
-  border: 1px solid var(--relic-border);
-  box-shadow:
-    inset 0 1px 0 rgba(237, 242, 250, 0.04),
-    0 6px 20px rgba(0, 0, 0, 0.28);
+  background: var(--relic-card-bg);
+  border: 1px solid var(--relic-card-border);
+  box-shadow: var(--relic-card-shadow);
 }
 
 /* Elevated KPI / focal instrument card with subtle corner accent */
 .relic-kpi {
-  background: linear-gradient(180deg, #161b26 0%, #11141c 100%);
-  border: 1px solid var(--relic-border);
-  box-shadow:
-    inset 0 1px 0 rgba(237, 242, 250, 0.06),
-    0 4px 14px rgba(0, 0, 0, 0.25);
+  background: var(--relic-kpi-bg);
+  border: 1px solid var(--relic-card-border);
+  box-shadow: var(--relic-kpi-shadow);
 }
 
 /* Recessed inner surface for nested lists/inputs inside panels */
 .relic-inset {
-  background-color: var(--relic-inset);
-  border: 1px solid rgba(38, 45, 61, 0.85);
+  background-color: var(--relic-inset-bg);
+  border: 1px solid var(--relic-inset-border);
 }
 
 /* Consistent generous viewport margin wrapper for scrollable subsystem pages */
@@ -164,118 +268,16 @@ html[data-ui-palette="emerald"] {
 }
 
 /* Remap navy-tinted Tailwind surface, border, and grid utilities to active chassis tokens */
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .bg-\[\#07080B\] {
-  background-color: var(--relic-void) !important;
-}
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .bg-\[\#090A0D\],
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .bg-\[\#090A0D\]\/80,
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .bg-\[\#0B0D12\],
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .bg-\[\#0D0F14\],
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .bg-\[\#0E1016\] {
-  background-color: var(--relic-inset) !important;
-}
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .bg-\[\#101218\],
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .bg-\[\#101218\]\/90,
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .bg-\[\#11141C\],
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .bg-\[\#11141C\]\/95 {
-  background-color: var(--relic-panel) !important;
-}
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .bg-\[\#141821\],
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .bg-\[\#161922\],
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .hover\:bg-\[\#161922\]:hover,
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .hover\:bg-\[\#161922\]\/60:hover,
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .hover\:bg-\[\#161922\]\/70:hover {
-  background-color: var(--relic-elevated) !important;
-}
+/* Plan 74 M74.6: Legacy !important hex-remap rules retired; keep palette .relic-kpi & .hud-grid-bg styling */
 html[data-ui-palette]:not([data-ui-palette="fusion"]) .relic-kpi {
   background: linear-gradient(180deg, var(--relic-elevated) 0%, var(--relic-panel) 100%) !important;
-}
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .border-\[\#1B202C\],
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .border-\[\#242936\],
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .border-\[\#242936\]\/80,
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .border-\[\#242936\]\/70,
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .border-\[\#262D3D\],
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .border-\[\#2B3345\] {
   border-color: var(--relic-border) !important;
-}
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .border-\[\#32394B\],
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .hover\:border-\[\#32394B\]:hover {
-  border-color: var(--relic-border-strong) !important;
-}
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .divide-\[\#242936\]\/70 > :not(:last-child),
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .divide-\[\#242936\]\/40 > :not(:last-child) {
-  border-color: var(--relic-border) !important;
-}
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .hud-grid-bg {
-  background-image:
-    linear-gradient(to right, rgba(var(--relic-accent-rgb), 0.08) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(var(--relic-accent-rgb), 0.08) 1px, transparent 1px);
 }
 
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .text-\[\#3B9EFF\] {
-  color: var(--relic-accent) !important;
-}
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .text-\[\#6CC6FF\] {
-  color: var(--relic-accent-hi) !important;
-}
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .hover\:text-\[\#6CC6FF\]:hover {
-  color: var(--relic-accent-hi) !important;
-}
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .bg-\[\#3B9EFF\] {
-  background-color: var(--relic-accent) !important;
-}
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .bg-\[\#3B9EFF\]\/10 {
-  background-color: rgba(var(--relic-accent-rgb), 0.1) !important;
-}
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .bg-\[\#3B9EFF\]\/12 {
-  background-color: rgba(var(--relic-accent-rgb), 0.12) !important;
-}
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .bg-\[\#3B9EFF\]\/15 {
-  background-color: rgba(var(--relic-accent-rgb), 0.15) !important;
-}
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .bg-\[\#3B9EFF\]\/18 {
-  background-color: rgba(var(--relic-accent-rgb), 0.18) !important;
-}
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .bg-\[\#3B9EFF\]\/20 {
-  background-color: rgba(var(--relic-accent-rgb), 0.2) !important;
-}
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .hover\:bg-\[\#3B9EFF\]\/20:hover,
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .hover\:bg-\[\#3B9EFF\]\/22:hover,
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .hover\:bg-\[\#3B9EFF\]\/25:hover {
-  background-color: rgba(var(--relic-accent-rgb), 0.25) !important;
-}
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .border-\[\#3B9EFF\] {
-  border-color: var(--relic-accent) !important;
-}
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .border-\[\#3B9EFF\]\/40 {
-  border-color: rgba(var(--relic-accent-rgb), 0.4) !important;
-}
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .border-\[\#3B9EFF\]\/45 {
-  border-color: rgba(var(--relic-accent-rgb), 0.45) !important;
-}
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .border-\[\#3B9EFF\]\/50 {
-  border-color: rgba(var(--relic-accent-rgb), 0.5) !important;
-}
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .border-\[\#3B9EFF\]\/60 {
-  border-color: rgba(var(--relic-accent-rgb), 0.6) !important;
-}
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .hover\:border-\[\#3B9EFF\]:hover,
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .hover\:border-\[\#3B9EFF\]\/50:hover,
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .hover\:border-\[\#3B9EFF\]\/60:hover,
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .focus\:border-\[\#3B9EFF\]:focus {
-  border-color: rgba(var(--relic-accent-rgb), 0.7) !important;
-}
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .border-t-\[\#3B9EFF\] {
-  border-top-color: var(--relic-accent) !important;
-}
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .border-l-\[\#3B9EFF\] {
-  border-left-color: var(--relic-accent) !important;
-}
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .border-l-\[\#3B9EFF\]\/40 {
-  border-left-color: rgba(var(--relic-accent-rgb), 0.4) !important;
-}
-html[data-ui-palette]:not([data-ui-palette="fusion"]) .accent-\[\#3B9EFF\] {
-  accent-color: var(--relic-accent) !important;
+html[data-ui-palette]:not([data-ui-palette="fusion"]) .hud-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(var(--relic-accent-rgb), 0.09) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(var(--relic-accent-rgb), 0.09) 1px, transparent 1px);
 }
 
 @keyframes core-spin-slow {
@@ -328,4 +330,756 @@ html[data-ui-palette]:not([data-ui-palette="fusion"]) .accent-\[\#3B9EFF\] {
 ::highlight(relic-find-active) {
   background-color: rgba(240, 180, 76, 0.62);
   color: #090a0d;
+}
+
+/* -------------------------------------------------------------------------
+   Plan 30: Per-Display Density & Proportional Manifest Table Ergonomics
+   ------------------------------------------------------------------------- */
+
+/* Proportional manifest table container: eliminates the wide empty chasm between
+   COMMODITY and DELIVERED while letting "full" layout opt back into edge-to-edge */
+.relic-manifest-wrap {
+  width: 100%;
+  max-width: 1120px;
+}
+
+.relic-manifest-table .relic-col-commodity {
+  width: 28%;
+  max-width: 24rem;
+}
+
+html[data-table-layout="proportional"] .relic-manifest-wrap {
+  max-width: 980px;
+}
+
+html[data-table-layout="proportional"] .relic-manifest-table .relic-col-commodity {
+  width: 26%;
+  max-width: 20rem;
+}
+
+html[data-table-layout="full"] .relic-manifest-wrap {
+  max-width: none;
+}
+
+html[data-table-layout="full"] .relic-manifest-table .relic-col-commodity {
+  width: auto;
+  max-width: none;
+}
+
+/* Compact & Tablet HUD density tokens (complement WebView zoom, never replace it) */
+html[data-density="compact"] {
+  --space-panel-pad: 0.75rem;
+  --space-card-pad: 0.625rem;
+  --space-section-gap: 0.75rem;
+  --space-inline-gap: 0.375rem;
+}
+
+html[data-density="tablet-hud"] {
+  --space-panel-pad: 0.625rem;
+  --space-card-pad: 0.5rem;
+  --space-section-gap: 0.625rem;
+  --space-inline-gap: 0.375rem;
+  --hud-chamfer: 5px;
+}
+
+html[data-density="compact"] .relic-page-pad {
+  padding: 0.65rem 0.85rem 1rem;
+}
+
+html[data-density="tablet-hud"] .relic-page-pad {
+  padding: 0.5rem 0.7rem 0.85rem;
+}
+
+html[data-density="compact"] .relic-manifest-table th,
+html[data-density="compact"] .relic-manifest-table td {
+  padding-top: 0.2rem;
+  padding-bottom: 0.2rem;
+}
+
+html[data-density="tablet-hud"] .relic-manifest-table th,
+html[data-density="tablet-hud"] .relic-manifest-table td {
+  padding-top: 0.16rem;
+  padding-bottom: 0.16rem;
+}
+
+/* -------------------------------------------------------------------------
+   Plan 36: Semantic tokens exposed to Tailwind v4 utilities.
+   inline = utilities reference the CSS variables, so data-ui-palette swaps
+   (accent palettes and cockpit presets) propagate without !important remaps.
+   ------------------------------------------------------------------------- */
+@theme inline {
+  --color-surface-canvas: var(--surface-canvas);
+  --color-surface-panel: var(--surface-panel);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-surface-inset: var(--surface-inset);
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-selected: var(--surface-selected);
+  --color-surface-popover: var(--surface-popover);
+  --color-hairline: var(--border-hairline);
+  --color-line-strong: var(--border-strong);
+  --color-focus-ring: var(--border-focus);
+  --color-ink: var(--text-primary);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-tertiary: var(--text-tertiary);
+  --color-ink-muted: var(--text-muted);
+  --color-ink-disabled: var(--text-disabled);
+  --color-accent: var(--accent);
+  --color-accent-hi: var(--accent-hi);
+  --color-status-nominal: var(--status-nominal);
+  --color-status-active: var(--status-active);
+  --color-status-warning: var(--status-warning);
+  --color-status-critical: var(--status-critical);
+  --color-status-complete: var(--status-complete);
+  --color-accent-wash: var(--accent-wash);
+  --color-action: var(--relic-action-bg);
+  --color-action-hover: var(--relic-action-bg-hover);
+  --color-action-ink: var(--relic-action-text);
+  --color-status-nominal-wash: var(--status-nominal-wash);
+  --color-status-active-wash: var(--status-active-wash);
+  --color-status-warning-wash: var(--status-warning-wash);
+  --color-status-critical-wash: var(--status-critical-wash);
+  --color-status-complete-wash: var(--status-complete-wash);
+  --text-micro: 0.625rem;
+  --text-caption: 0.6875rem;
+  --text-body-sm: 0.75rem;
+  --text-body: 0.8125rem;
+  --text-subhead: 0.875rem;
+  --text-heading: 1rem;
+  --text-kpi: 1.375rem;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+}
+
+/* -------------------------------------------------------------------------
+   Plan 36 M36.3: Deep-Space High Contrast cockpit preset (id "contrast").
+   Same Fusion Blue accent; lifted secondary/muted text, stronger hairlines,
+   and clearer separation between canvas, panel and elevated surfaces.
+   ------------------------------------------------------------------------- */
+html[data-ui-palette="contrast"] {
+  --relic-void: #050608;
+  --relic-inset: #07080b;
+  --relic-panel: #0e1016;
+  --relic-elevated: #1b202b;
+  --relic-border: #3a445b;
+  --relic-border-strong: #56627c;
+  --relic-text: #f2f4f8;
+  --relic-text-dim: #c5ccd9;
+  --relic-text-muted: #aab3c5;
+  --text-secondary: #c5ccd9;
+  --text-muted: #aab3c5;
+  --text-hint: #aab3c5;
+  --text-disabled: #6b748a;
+}
+
+/* Plan 74 M74.6: Plan 55 hardcoded #5A6275/#656E85 remaps retired; semantic hint class remains available. */
+.relic-hint {
+  color: var(--text-hint);
+}
+
+/* Plan 55 M55.5: Higher-visibility scrollbar on the Settings content column only */
+.relic-settings-scroll {
+  scrollbar-gutter: stable;
+  scrollbar-width: auto;
+  scrollbar-color: #4a556e #0e1118;
+}
+.relic-settings-scroll::-webkit-scrollbar {
+  width: 9px;
+}
+.relic-settings-scroll::-webkit-scrollbar-track {
+  background: #0e1118;
+  border-left: 1px solid var(--border-hairline);
+}
+.relic-settings-scroll::-webkit-scrollbar-thumb {
+  background: #4a556e;
+  border-radius: 4px;
+}
+.relic-settings-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--relic-accent);
+}
+
+/* High Contrast lifts hardcoded secondary / muted text in unmigrated surfaces */
+/* Plan 74 M74.6: High-contrast hardcoded text hex remaps retired (semantic tokens propagate natively). */
+
+/* -------------------------------------------------------------------------
+   Plan 36 M36.1: Typography roles (shared by Hauling, Dashboard, Settings)
+   ------------------------------------------------------------------------- */
+.relic-page-header {
+  font-family: var(--relic-font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+
+.relic-section-bar {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--text-secondary);
+}
+
+.relic-table-header {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.relic-table-cell {
+  font-size: 11px;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Shared empty / loading state: recessed inset with readable secondary copy */
+.relic-empty {
+  background-color: var(--surface-inset);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-secondary);
+}
+
+/* -------------------------------------------------------------------------
+   Plan 36 M36.2: Keyboard focus ring. Unlayered on purpose so it wins over
+   Tailwind utilities such as outline-none / focus:outline-none.
+   ------------------------------------------------------------------------- */
+:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 0;
+}
+
+/* Plan 31 status strip: lift its dim muted labels to the contrast floor
+   without changing the strip's content or layout. */
+footer.text-\[\#5A6275\] {
+  color: var(--text-muted);
+}
+
+/* Plan 36: respect reduced-motion preference for continuous core animations */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-base: 0ms;
+    --motion-slow: 0ms;
+  }
+  .animate-core-spin,
+  .animate-core-spin-rev,
+  .animate-core-pulse {
+    animation: none;
+  }
+  body::after {
+    display: none !important;
+  }
+}
+
+html[data-reduced-motion="true"] {
+  --motion-fast: 0ms;
+  --motion-base: 0ms;
+  --motion-slow: 0ms;
+}
+html[data-reduced-motion="true"] .animate-core-spin,
+html[data-reduced-motion="true"] .animate-core-spin-rev,
+html[data-reduced-motion="true"] .animate-core-pulse {
+  animation: none;
+}
+html[data-reduced-motion="true"] body::after,
+html[data-density="tablet-hud"] body::after {
+  display: none !important;
+}
+
+/* =========================================================================
+   Plan 65: Experimental Cockpit Themes & Visual Depth
+   Strictly isolated under html[data-relic-theme="..."] (D2, D8).
+   All five existing presets remain 100% unchanged when data-relic-theme is absent.
+   ========================================================================= */
+
+html[data-relic-theme="obsidian-glass"] {
+  --relic-void: #06070a;
+  --relic-inset: #0b0d12;
+  --relic-panel: #12151d;
+  --relic-elevated: #1a1e28;
+  --surface-hover: #1e2330;
+  --surface-selected: #222837;
+  --surface-popover: #1d222e;
+  --relic-border: #282f3f;
+  --relic-border-strong: #3b4459;
+  --relic-accent: #7fb8ff;
+  --relic-accent-hi: #a9d0ff;
+  --relic-accent-rgb: 127, 184, 255;
+  --relic-accent-secondary: #b8c4d9;
+  --relic-action-bg: #7fb8ff;
+  --relic-action-bg-hover: #a9d0ff;
+  --relic-action-text: #06070a;
+  --relic-action-border: #7fb8ff;
+  --relic-action-glow: none;
+  --relic-text: #eceff5;
+  --relic-text-dim: #a3abbd;
+  --relic-text-muted: #8892a8;
+  --text-primary: var(--relic-text);
+  --text-secondary: var(--relic-text-dim);
+  --text-tertiary: #8892a8;
+  --text-muted: #8892a8;
+  --text-hint: #8892a8;
+  --text-disabled: #5c6478;
+  --relic-specular: rgba(255, 255, 255, 0.08);
+  --relic-card-bg: var(--relic-panel);
+  --relic-card-border: rgba(184, 196, 217, 0.14);
+  --relic-card-shadow: inset 0 1px 0 var(--relic-specular), 0 1px 2px rgba(0, 0, 0, 0.45), 0 12px 32px rgba(0, 0, 0, 0.35);
+  --relic-card-blur: 0px;
+  --relic-kpi-bg: linear-gradient(180deg, var(--relic-elevated) 0%, var(--relic-panel) 100%);
+  --relic-kpi-shadow: inset 0 1px 0 var(--relic-specular), 0 1px 2px rgba(0, 0, 0, 0.45), 0 12px 32px rgba(0, 0, 0, 0.35);
+  --relic-inset-bg: var(--relic-inset);
+  --relic-inset-border: var(--relic-border);
+  --relic-header-bg: rgba(18, 21, 29, 0.72);
+  --relic-header-grad: none;
+  --relic-chrome-bg: rgba(18, 21, 29, 0.72);
+  --relic-chrome-blur: 12px;
+  --relic-canvas-grad: none;
+  --relic-accent-glow: none;
+}
+
+html[data-relic-theme="ion-wake"] {
+  --relic-void: #05080f;
+  --relic-inset: #080d18;
+  --relic-panel: #0b1220;
+  --relic-elevated: #111b2e;
+  --surface-hover: #152138;
+  --surface-selected: #182742;
+  --surface-popover: #142036;
+  --relic-border: #1e2d48;
+  --relic-border-strong: #2e4369;
+  --relic-accent: #38d9f5;
+  --relic-accent-hi: #7ce7fa;
+  --relic-accent-rgb: 56, 217, 245;
+  --relic-accent-secondary: #6e8cff;
+  --relic-action-bg: #38d9f5;
+  --relic-action-bg-hover: #7ce7fa;
+  --relic-action-text: #05080f;
+  --relic-action-border: #38d9f5;
+  --relic-action-glow: 0 0 0 1px rgba(56, 217, 245, 0.35), 0 0 14px rgba(56, 217, 245, 0.18);
+  --relic-text: #e6f1fa;
+  --relic-text-dim: #9fb2c8;
+  --relic-text-muted: #8096b0;
+  --text-primary: var(--relic-text);
+  --text-secondary: var(--relic-text-dim);
+  --text-tertiary: #8096b0;
+  --text-muted: #8096b0;
+  --text-hint: #8096b0;
+  --text-disabled: #54667d;
+  --relic-specular: rgba(56, 217, 245, 0.08);
+  --relic-card-bg: var(--relic-panel);
+  --relic-card-border: var(--relic-border);
+  --relic-card-shadow: inset 0 1px 0 var(--relic-specular), 0 6px 20px rgba(0, 0, 0, 0.32);
+  --relic-card-blur: 0px;
+  --relic-kpi-bg: linear-gradient(180deg, var(--relic-elevated) 0%, var(--relic-panel) 100%);
+  --relic-kpi-shadow: inset 0 1px 0 var(--relic-specular), 0 6px 18px rgba(0, 0, 0, 0.3);
+  --relic-inset-bg: var(--relic-inset);
+  --relic-inset-border: var(--relic-border);
+  --relic-header-bg: var(--relic-panel);
+  --relic-header-grad: linear-gradient(90deg, rgba(56, 217, 245, 0.1) 0%, rgba(11, 18, 32, 0) 55%);
+  --relic-chrome-bg: var(--relic-panel);
+  --relic-chrome-blur: 0px;
+  --relic-canvas-grad: radial-gradient(120% 80% at 50% -10%, rgba(110, 140, 255, 0.1), transparent 60%);
+  --relic-accent-glow: 0 0 0 1px rgba(56, 217, 245, 0.35), 0 0 14px rgba(56, 217, 245, 0.18);
+}
+
+html[data-relic-theme="ember-flight-deck"] {
+  --relic-void: #0a0806;
+  --relic-inset: #100c08;
+  --relic-panel: #15100b;
+  --relic-elevated: #1f1811;
+  --surface-hover: #251d14;
+  --surface-selected: #2b2117;
+  --surface-popover: #241c13;
+  --relic-border: #3a2c1e;
+  --relic-border-strong: #5c4327;
+  --relic-accent: #f0a23a;
+  --relic-accent-hi: #f7c06e;
+  --relic-accent-rgb: 240, 162, 58;
+  --relic-accent-secondary: #e0663a;
+  --relic-action-bg: #f0a23a;
+  --relic-action-bg-hover: #f7c06e;
+  --relic-action-text: #0a0806;
+  --relic-action-border: #f0a23a;
+  --relic-action-glow: none;
+  --relic-text: #f4ebdd;
+  --relic-text-dim: #bdae99;
+  --relic-text-muted: #9e8d76;
+  --text-primary: var(--relic-text);
+  --text-secondary: var(--relic-text-dim);
+  --text-tertiary: #9e8d76;
+  --text-muted: #9e8d76;
+  --text-hint: #9e8d76;
+  --text-disabled: #6b5e4d;
+  --relic-specular: rgba(240, 162, 58, 0.1);
+  --relic-card-bg: linear-gradient(180deg, #1f1811 0%, #15100b 100%);
+  --relic-card-border: rgba(240, 162, 58, 0.22);
+  --relic-card-shadow: inset 0 1px 0 var(--relic-specular), 0 6px 20px rgba(0, 0, 0, 0.36);
+  --relic-card-blur: 0px;
+  --relic-kpi-bg: linear-gradient(180deg, #1f1811 0%, #15100b 100%);
+  --relic-kpi-shadow: inset 0 1px 0 var(--relic-specular), 0 6px 18px rgba(0, 0, 0, 0.34);
+  --relic-inset-bg: var(--relic-inset);
+  --relic-inset-border: rgba(240, 162, 58, 0.16);
+  --relic-header-bg: var(--relic-panel);
+  --relic-header-grad: none;
+  --relic-chrome-bg: var(--relic-panel);
+  --relic-chrome-blur: 0px;
+  --relic-canvas-grad: radial-gradient(140% 100% at 50% 50%, transparent 60%, rgba(0, 0, 0, 0.45) 100%);
+  --relic-accent-glow: none;
+}
+
+html[data-relic-theme="graphite-horizon"] {
+  --relic-void: #0b0c0e;
+  --relic-inset: #101215;
+  --relic-panel: #141619;
+  --relic-elevated: #1c1f23;
+  --surface-hover: #21252a;
+  --surface-selected: #262b31;
+  --surface-popover: #202429;
+  --relic-border: #262a30;
+  --relic-border-strong: #3b414a;
+  --relic-accent: #d5dce6;
+  --relic-accent-hi: #edf1f7;
+  --relic-accent-rgb: 213, 220, 230;
+  --relic-accent-secondary: #8fa4b8;
+  --relic-action-bg: #d5dce6;
+  --relic-action-bg-hover: #edf1f7;
+  --relic-action-text: #0b0c0e;
+  --relic-action-border: #d5dce6;
+  --relic-action-glow: none;
+  --relic-text: #f1f3f6;
+  --relic-text-dim: #aeb6c2;
+  --relic-text-muted: #8e97a4;
+  --text-primary: var(--relic-text);
+  --text-secondary: var(--relic-text-dim);
+  --text-tertiary: #8e97a4;
+  --text-muted: #8e97a4;
+  --text-hint: #8e97a4;
+  --text-disabled: #606772;
+  --relic-specular: rgba(255, 255, 255, 0.1);
+  --relic-card-bg: var(--relic-panel);
+  --relic-card-border: #262a30;
+  --relic-card-shadow: inset 0 1px 0 var(--relic-specular), 0 1px 1px rgba(0, 0, 0, 0.5), 0 8px 24px rgba(0, 0, 0, 0.32);
+  --relic-card-blur: 0px;
+  --relic-kpi-bg: linear-gradient(180deg, var(--relic-elevated) 0%, var(--relic-panel) 100%);
+  --relic-kpi-shadow: inset 0 1px 0 var(--relic-specular), 0 1px 1px rgba(0, 0, 0, 0.5), 0 8px 24px rgba(0, 0, 0, 0.32);
+  --relic-inset-bg: var(--relic-inset);
+  --relic-inset-border: var(--relic-border);
+  --relic-header-bg: var(--relic-panel);
+  --relic-header-grad: linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0) 100%);
+  --relic-chrome-bg: var(--relic-panel);
+  --relic-chrome-blur: 0px;
+  --relic-canvas-grad: none;
+  --relic-accent-glow: none;
+}
+
+html[data-relic-theme="verdant-survey"] {
+  --relic-void: #050a08;
+  --relic-inset: #08100d;
+  --relic-panel: #0c1512;
+  --relic-elevated: #12201b;
+  --surface-hover: #172822;
+  --surface-selected: #1b3029;
+  --surface-popover: #162620;
+  --relic-border: #1e332c;
+  --relic-border-strong: #2e4d42;
+  --relic-accent: #5fcbb0;
+  --relic-accent-hi: #8be0ca;
+  --relic-accent-rgb: 95, 203, 176;
+  --relic-accent-secondary: #d6c27a;
+  --relic-action-bg: #5fcbb0;
+  --relic-action-bg-hover: #8be0ca;
+  --relic-action-text: #050a08;
+  --relic-action-border: #5fcbb0;
+  --relic-action-glow: none;
+  --relic-text: #e7f3ee;
+  --relic-text-dim: #a3b8b0;
+  --relic-text-muted: #849c93;
+  --text-primary: var(--relic-text);
+  --text-secondary: var(--relic-text-dim);
+  --text-tertiary: #849c93;
+  --text-muted: #849c93;
+  --text-hint: #849c93;
+  --text-disabled: #556b63;
+  --relic-specular: rgba(95, 203, 176, 0.1);
+  --relic-card-bg: var(--relic-panel);
+  --relic-card-border: var(--relic-border);
+  --relic-card-shadow: inset 0 0 0 1px rgba(95, 203, 176, 0.1), 0 6px 20px rgba(0, 0, 0, 0.3);
+  --relic-card-blur: 0px;
+  --relic-kpi-bg: linear-gradient(180deg, var(--relic-elevated) 0%, var(--relic-panel) 100%);
+  --relic-kpi-shadow: inset 0 0 0 1px rgba(95, 203, 176, 0.1);
+  --relic-inset-bg: var(--relic-inset);
+  --relic-inset-border: var(--relic-border);
+  --relic-header-bg: var(--relic-panel);
+  --relic-header-grad: none;
+  --relic-chrome-bg: var(--relic-panel);
+  --relic-chrome-blur: 0px;
+  --relic-canvas-grad: none;
+  --relic-accent-glow: none;
+}
+
+
+/* Plan 74 Q1: Cyberpunk & Vaporwave Experimental Themes (D9 contrast-verified) */
+html[data-relic-theme="neon-overdrive"] {
+  --relic-void: #07090f;
+  --relic-inset: #0a0e18;
+  --relic-panel: #0e1320;
+  --relic-elevated: #161d2f;
+  --surface-hover: #1a2338;
+  --surface-selected: #1f2a42;
+  --surface-popover: #1b2338;
+  --relic-border: #25324d;
+  --relic-border-strong: #374a70;
+  --relic-accent: #2de2e6;
+  --relic-accent-hi: #7af4f7;
+  --relic-accent-rgb: 45, 226, 230;
+  --relic-action-bg: #2de2e6;
+  --relic-action-bg-hover: #7af4f7;
+  --relic-action-text: #050910;
+  --relic-action-border: #2de2e6;
+  --relic-action-glow: 0 0 calc(16px * var(--relic-glow-scale)) rgba(45, 226, 230, calc(0.38 * var(--relic-glow-scale)));
+  --relic-text: #edf2ff;
+  --relic-text-dim: #b8c7e4;
+  --relic-text-muted: #8c9ec4;
+  --text-primary: #edf2ff;
+  --text-secondary: #b8c7e4;
+  --text-tertiary: #8c9ec4;
+  --text-muted: #b8c7e4;
+  --text-hint: #8c9ec4;
+  --text-disabled: #5c6a88;
+  --relic-specular: rgba(45, 226, 230, 0.08);
+  --relic-card-bg: linear-gradient(180deg, #101626 0%, #0e1320 100%);
+  --relic-card-border: #25324d;
+  --relic-card-shadow: inset 0 1px 0 rgba(45, 226, 230, 0.1), 0 8px 24px rgba(0, 0, 0, 0.42);
+  --relic-card-blur: 0px;
+  --relic-kpi-bg: linear-gradient(180deg, #192238 0%, #0e1320 100%);
+  --relic-kpi-shadow: inset 0 1px 0 rgba(255, 56, 100, 0.18), 0 6px 18px rgba(0, 0, 0, 0.38);
+  --relic-inset-bg: #0a0e18;
+  --relic-inset-border: #212c44;
+  --relic-header-bg: #0e1320;
+  --relic-header-grad: linear-gradient(90deg, rgba(45, 226, 230, 0.1) 0%, rgba(255, 56, 100, 0.07) 60%, transparent 100%);
+  --relic-chrome-bg: #0b101b;
+  --relic-chrome-blur: 0px;
+  --relic-canvas-grad: radial-gradient(ellipse 80% 50% at 15% 0%, rgba(45, 226, 230, 0.06), transparent 65%);
+  --relic-accent-glow: 0 0 calc(14px * var(--relic-glow-scale)) rgba(45, 226, 230, calc(0.28 * var(--relic-glow-scale)));
+}
+
+html[data-relic-theme="synth-horizon"] {
+  --relic-void: #0a0714;
+  --relic-inset: #0f0a1d;
+  --relic-panel: #130e24;
+  --relic-elevated: #1c1633;
+  --surface-hover: #221b3d;
+  --surface-selected: #282047;
+  --surface-popover: #221b3d;
+  --relic-border: #332757;
+  --relic-border-strong: #4a3a78;
+  --relic-accent: #70f0ff;
+  --relic-accent-hi: #a8f7ff;
+  --relic-accent-rgb: 112, 240, 255;
+  --relic-action-bg: #70f0ff;
+  --relic-action-bg-hover: #a8f7ff;
+  --relic-action-text: #080612;
+  --relic-action-border: #70f0ff;
+  --relic-action-glow: 0 0 calc(16px * var(--relic-glow-scale)) rgba(112, 240, 255, calc(0.35 * var(--relic-glow-scale)));
+  --relic-text: #f3eeff;
+  --relic-text-dim: #c5b9e8;
+  --relic-text-muted: #9c8ec8;
+  --text-primary: #f3eeff;
+  --text-secondary: #c5b9e8;
+  --text-tertiary: #9c8ec8;
+  --text-muted: #c5b9e8;
+  --text-hint: #9c8ec8;
+  --text-disabled: #6a5f8c;
+  --relic-specular: rgba(255, 110, 199, 0.08);
+  --relic-card-bg: linear-gradient(180deg, #161029 0%, #130e24 100%);
+  --relic-card-border: #332757;
+  --relic-card-shadow: inset 0 1px 0 rgba(255, 110, 199, 0.1), 0 8px 24px rgba(6, 3, 16, 0.48);
+  --relic-card-blur: 0px;
+  --relic-kpi-bg: linear-gradient(180deg, #211a3c 0%, #130e24 100%);
+  --relic-kpi-shadow: inset 0 1px 0 rgba(112, 240, 255, 0.14), 0 6px 18px rgba(6, 3, 16, 0.42);
+  --relic-inset-bg: #0f0a1d;
+  --relic-inset-border: #2b2149;
+  --relic-header-bg: #130e24;
+  --relic-header-grad: linear-gradient(90deg, rgba(112, 240, 255, 0.09) 0%, rgba(255, 110, 199, 0.09) 65%, transparent 100%);
+  --relic-chrome-bg: #100b1e;
+  --relic-chrome-blur: 0px;
+  --relic-canvas-grad: radial-gradient(ellipse 85% 55% at 85% 0%, rgba(255, 110, 199, 0.06), transparent 65%);
+  --relic-accent-glow: 0 0 calc(14px * var(--relic-glow-scale)) rgba(112, 240, 255, calc(0.28 * var(--relic-glow-scale)));
+}
+
+html[data-relic-theme="neon-overdrive"] .relic-main-canvas.hud-grid-bg {
+  background-image:
+    var(--relic-canvas-grad),
+    linear-gradient(to right, rgba(45, 226, 230, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(45, 226, 230, 0.07) 1px, transparent 1px);
+  background-size: 100% 100%, 32px 32px, 32px 32px;
+}
+
+html[data-relic-theme="neon-overdrive"] .relic-kpi {
+  border-left: 2px solid rgba(255, 56, 100, 0.65);
+}
+
+html[data-relic-theme="synth-horizon"] .relic-main-canvas.hud-grid-bg {
+  background-image:
+    var(--relic-canvas-grad),
+    linear-gradient(to right, rgba(112, 240, 255, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 110, 199, 0.06) 1px, transparent 1px);
+  background-size: 100% 100%, 32px 32px, 32px 32px;
+}
+
+html[data-relic-theme="synth-horizon"] .relic-kpi {
+  border-top: 1px solid rgba(255, 110, 199, 0.45);
+}
+
+/* =========================================================================
+   Plan 74 §8: Optional Pure-CSS HUD Framing & Scanlines (Zero Layout Shift)
+   ========================================================================= */
+.relic-hud-frame {
+  position: relative;
+}
+
+html[data-hud-frame="minimal"] .relic-hud-frame::before,
+html[data-hud-frame="minimal"] .relic-hud-frame::after,
+html[data-hud-frame="tactical"] .relic-hud-frame::before,
+html[data-hud-frame="tactical"] .relic-hud-frame::after {
+  content: "";
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  pointer-events: none;
+  z-index: 2;
+  transition: border-color var(--motion-fast) var(--ease-hud), opacity var(--motion-fast) var(--ease-hud);
+}
+
+html[data-hud-frame="minimal"] .relic-hud-frame::before,
+html[data-hud-frame="tactical"] .relic-hud-frame::before {
+  top: -1px;
+  left: -1px;
+  border-top: 1.5px solid rgba(var(--relic-accent-rgb), 0.55);
+  border-left: 1.5px solid rgba(var(--relic-accent-rgb), 0.55);
+}
+
+html[data-hud-frame="minimal"] .relic-hud-frame::after,
+html[data-hud-frame="tactical"] .relic-hud-frame::after {
+  right: -1px;
+  bottom: -1px;
+  border-right: 1.5px solid rgba(var(--relic-accent-rgb), 0.55);
+  border-bottom: 1.5px solid rgba(var(--relic-accent-rgb), 0.55);
+}
+
+html[data-hud-frame="minimal"] .relic-hud-frame:focus-within::before,
+html[data-hud-frame="minimal"] .relic-hud-frame:focus-within::after,
+html[data-hud-frame="tactical"] .relic-hud-frame:focus-within::before,
+html[data-hud-frame="tactical"] .relic-hud-frame:focus-within::after {
+  border-color: var(--accent-hi);
+}
+
+html[data-hud-frame="tactical"] .relic-hud-chamfer {
+  clip-path: polygon(
+    var(--hud-chamfer) 0,
+    100% 0,
+    100% calc(100% - var(--hud-chamfer)),
+    calc(100% - var(--hud-chamfer)) 100%,
+    0 100%,
+    0 var(--hud-chamfer)
+  );
+}
+
+/* Opt-in CRT scanline overlay (auto-disabled under reduced-motion or tablet-hud) */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: var(--z-scanlines);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0 2px,
+    rgba(0, 0, 0, var(--relic-scanline-opacity, 0)) 2px 4px
+  );
+}
+
+/* Experimental shell chrome & per-theme depth treatments */
+html[data-relic-theme] .hud-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(var(--relic-accent-rgb), 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(var(--relic-accent-rgb), 0.08) 1px, transparent 1px);
+}
+html[data-relic-theme] .relic-titlebar,
+html[data-relic-theme] header.bg-\[\#11141C\]\/95 {
+  background-color: var(--relic-header-bg) !important;
+  background-image: var(--relic-header-grad);
+}
+html[data-relic-theme] .relic-navrail {
+  background-color: var(--relic-chrome-bg);
+}
+html[data-relic-theme] .relic-status-strip {
+  background-color: var(--relic-panel) !important;
+  border-color: var(--relic-border) !important;
+}
+html[data-relic-theme="obsidian-glass"] .relic-titlebar,
+html[data-relic-theme="obsidian-glass"] .relic-navrail,
+html[data-relic-theme="obsidian-glass"] header.bg-\[\#11141C\]\/95 {
+  -webkit-backdrop-filter: blur(var(--relic-chrome-blur)) saturate(1.15);
+  backdrop-filter: blur(var(--relic-chrome-blur)) saturate(1.15);
+}
+html[data-relic-theme="ion-wake"] .relic-main-canvas.hud-grid-bg {
+  background-image:
+    var(--relic-canvas-grad),
+    linear-gradient(to right, rgba(var(--relic-accent-rgb), 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(var(--relic-accent-rgb), 0.08) 1px, transparent 1px);
+  background-size: 100% 100%, 32px 32px, 32px 32px;
+}
+html[data-relic-theme="ion-wake"] .relic-navrail button[aria-current="page"],
+html[data-relic-theme="ion-wake"] .relic-kpi:focus-within {
+  box-shadow: var(--relic-accent-glow);
+}
+html[data-relic-theme="ember-flight-deck"] .relic-main-canvas.hud-grid-bg {
+  background-image:
+    var(--relic-canvas-grad),
+    linear-gradient(to right, rgba(240, 162, 58, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(240, 162, 58, 0.06) 1px, transparent 1px);
+  background-size: 100% 100%, 32px 32px, 32px 32px;
+}
+html[data-relic-theme="graphite-horizon"] .relic-panel,
+html[data-relic-theme="graphite-horizon"] .relic-kpi {
+  border-top-color: rgba(255, 255, 255, 0.1);
+}
+html[data-relic-theme="verdant-survey"] .hud-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(95, 203, 176, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(95, 203, 176, 0.07) 1px, transparent 1px),
+    linear-gradient(to right, rgba(214, 194, 122, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(214, 194, 122, 0.04) 1px, transparent 1px);
+  background-size: 32px 32px, 32px 32px, 128px 128px, 128px 128px;
+}
+html[data-relic-theme="verdant-survey"] .relic-kpi {
+  border-left: 2px solid rgba(214, 194, 122, 0.6);
+}
+
+/* Plan 74 M74.6: Experimental-scoped !important hex-remap rules retired; all tabs now use semantic tokens. */
+
+/* Plan 65 M65.3 (D6): Solid fallback when transparency is reduced or contrast is increased */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  html[data-relic-theme] {
+    --relic-chrome-bg: var(--relic-panel);
+    --relic-header-bg: var(--relic-panel);
+    --relic-chrome-blur: 0px;
+    --relic-card-blur: 0px;
+  }
+  html[data-relic-theme] .relic-titlebar,
+  html[data-relic-theme] .relic-navrail,
+  html[data-relic-theme] header.bg-\[\#11141C\]\/95 {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
 }

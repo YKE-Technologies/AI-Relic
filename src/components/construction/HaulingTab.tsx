@@ -34,6 +34,7 @@ import type {
   SystemBody,
   UserProfile,
 } from "../../lib/types";
+import { formatConstructionCounts } from "../../lib/construction/constructionSummary";
 import { useCollapsibleSet } from "../../lib/useCollapsible";
 import { findBuyable } from "../../lib/construction/dockedMarket";
 import {
@@ -50,6 +51,10 @@ import {
   type CommoditySortKey,
 } from "../../lib/commodities/tableSort";
 import { EdIcon } from "../shell/EdIcon";
+import { filterCompletedManifestRows } from "../../lib/uiPrefs";
+import { useAppStore } from "../../store/appStore";
+import { PlannedNameSubtag } from "./PlannedNameSubtag";
+import { DiscussWithNadirAction } from "../ai/DiscussWithNadirAction";
 
 const SORT_STORAGE_KEY = "airelic.hauling.sort";
 
@@ -95,9 +100,9 @@ function SortableTh({
         type="button"
         onClick={() => onSort(sortKey)}
         title="Sort (click again to reverse, third click resets)"
-        className={`inline-flex items-center gap-1 uppercase cursor-pointer hover:text-[#EDF2FA] ${
+        className={`inline-flex items-center gap-1 uppercase cursor-pointer hover:text-ink ${
           align === "right" ? "flex-row-reverse" : ""
-        } ${active ? "text-[#6CC6FF]" : ""}`}
+        } ${active ? "text-accent-hi" : ""}`}
       >
         <span>{children}</span>
         <Icon className={`w-2.5 h-2.5 ${active ? "" : "opacity-40"}`} />
@@ -108,6 +113,7 @@ function SortableTh({
 
 interface HaulingTabProps {
   depots: readonly ActiveDepot[];
+  plannedSlotsCount?: number;
   carriers: readonly FleetCarrier[];
   claims: readonly HaulerClaimItem[];
   catalog: TrailblazersCatalog | null;
@@ -121,6 +127,7 @@ interface HaulingTabProps {
 
 export function HaulingTab({
   depots,
+  plannedSlotsCount = 0,
   carriers,
   claims,
   catalog,
@@ -147,6 +154,15 @@ export function HaulingTab({
   const [groupByCategory, setGroupByCategory] = useState(true);
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [sort, setSort] = useState<CommoditySort | null>(loadSort);
+  const activeSystemName = useAppStore(
+    (s) => s.snapshot?.systemName || "HIP 88323"
+  );
+  const hideCompletedRows = useAppStore(
+    (s) => s.activeDisplayProfile.hideCompletedRows
+  );
+  const updateCurrentDisplayProfile = useAppStore(
+    (s) => s.updateCurrentDisplayProfile
+  );
 
   useEffect(() => {
     try {
@@ -187,8 +203,20 @@ export function HaulingTab({
     const buyableFiltered = buyableFilterActive
       ? filtered.filter((r) => !!findBuyable(dockedIndex, r.symbol, r.name))
       : filtered;
-    return sortCommodityRows(buyableFiltered, sort);
-  }, [depots, carriers, shipCargoMap, pinnedOnly, pinnedSet, sort, buyableFilterActive, dockedIndex]);
+    // Plan 30 F4: the Combined Colony Haulage Rollup honors "Hide completed (0 t)" too.
+    const visible = filterCompletedManifestRows(buyableFiltered, hideCompletedRows);
+    return sortCommodityRows(visible, sort);
+  }, [
+    depots,
+    carriers,
+    shipCargoMap,
+    pinnedOnly,
+    pinnedSet,
+    sort,
+    buyableFilterActive,
+    dockedIndex,
+    hideCompletedRows,
+  ]);
 
   const combinedGrouped = useMemo(
     () =>
@@ -261,7 +289,7 @@ export function HaulingTab({
 
     return (
       <tr key={r.symbol} className={buyHereRowClass(isBuyableHere(r.symbol, r.name) ? findBuyable(dockedIndex, r.symbol, r.name) : undefined)}>
-        <td className="py-1 pr-3 text-[#E6E8EE]">
+        <td className="py-1 pr-3 text-ink">
           <div className="flex items-center gap-1.5 flex-wrap">
             <button
               type="button"
@@ -272,14 +300,14 @@ export function HaulingTab({
               <Star
                 className={`w-3 h-3 ${
                   isPinned
-                    ? "fill-[#D99B38] text-[#D99B38]"
-                    : "text-[#5A6275] hover:text-[#D99B38]"
+                    ? "fill-status-active text-status-active"
+                    : "text-ink-muted hover:text-status-active"
                 }`}
               />
             </button>
-            <span>{formatCommodityDisplayName(r.symbol, r.name)}</span>
+            <span>{formatCommodityDisplayName(r.symbol, r.name)}</span>{" "}<DiscussWithNadirAction compact entity={{ kind: "hauling_row", id: r.symbol, displayName: r.name }} />
             <BuyHereBadge symbol={r.symbol} name={r.name} />
-            <span className="text-[9px] text-[#8B93A7]">
+            <span className="text-caption text-ink-secondary">
               [{producedBy[0] ?? "Market"}]
             </span>
           </div>
@@ -298,10 +326,10 @@ export function HaulingTab({
                       await releaseHaulingTask(cl.claimId);
                       await onRefresh();
                     }}
-                    className={`px-1 text-[9px] border hover:border-[#D93848] hover:text-[#F04E5E] cursor-pointer ${
+                    className={`px-1 text-caption border hover:border-status-critical hover:text-status-warning cursor-pointer ${
                       isMine
-                        ? "bg-[#4FB39A]/15 border-[#4FB39A]/50 text-[#4FB39A]"
-                        : "bg-[#3B9EFF]/10 border-[#3B9EFF]/35 text-[#6CC6FF]"
+                        ? "bg-status-complete/15 border-status-complete/50 text-status-complete"
+                        : "bg-accent/10 border-accent/35 text-accent-hi"
                     }`}
                   >
                     {isMine ? "YOU" : cl.cmdrName}: {cl.claimedTons}t ×
@@ -311,32 +339,32 @@ export function HaulingTab({
             </div>
           )}
         </td>
-        <td className="py-1 px-2 text-right text-[#8B93A7] whitespace-nowrap">
+        <td className="py-1 px-2 text-right text-ink-secondary whitespace-nowrap">
           {r.provided.toLocaleString()} / {r.required.toLocaleString()}
         </td>
-        <td className="py-1 px-2 text-right text-[#E6E8EE] whitespace-nowrap">
+        <td className="py-1 px-2 text-right text-ink whitespace-nowrap">
           {r.rawRemaining.toLocaleString()} t
         </td>
         <td className="py-1 px-2 text-right whitespace-nowrap">
           {r.inShipCargo > 0 ? (
-            <span className="text-[#4FB39A] font-semibold">
+            <span className="text-status-complete font-semibold">
               +{r.inShipCargo.toLocaleString()} t
             </span>
           ) : (
-            <span className="text-[#5A6275]">--</span>
+            <span className="text-ink-muted">--</span>
           )}
         </td>
-        <td className="py-1 px-2 text-right text-[#6CC6FF] whitespace-nowrap">
+        <td className="py-1 px-2 text-right text-accent-hi whitespace-nowrap">
           {r.stagedOnCarriers > 0 ? `${r.stagedOnCarriers.toLocaleString()} t` : "--"}
         </td>
         <td
           className={`py-1 px-2 text-right font-semibold whitespace-nowrap ${
-            r.netDeficit === 0 ? "text-[#4FB39A]" : "text-[#F04E5E]"
+            r.netDeficit === 0 ? "text-status-complete" : "text-status-warning"
           }`}
         >
           {r.netDeficit.toLocaleString()} t
         </td>
-        <td className="py-1 px-2 text-right text-[#6CC6FF] whitespace-nowrap">
+        <td className="py-1 px-2 text-right text-accent-hi whitespace-nowrap">
           {claimedSum > 0 ? `${claimedSum.toLocaleString()} t` : "--"}
         </td>
         <td className="py-1 pl-2 text-right space-x-1 whitespace-nowrap">
@@ -349,7 +377,7 @@ export function HaulingTab({
                   await claimHaulingTask(depot.marketId, r.symbol, claimAmt);
                   await onRefresh();
                 }}
-                className="px-1.5 py-0.5 border border-[#4FB39A]/50 bg-[#4FB39A]/10 text-[#4FB39A] hover:bg-[#4FB39A]/20 text-[10px] cursor-pointer"
+                className="px-1.5 py-0.5 border border-status-complete/50 bg-status-complete/10 text-status-complete hover:bg-status-complete/20 text-caption cursor-pointer"
               >
                 Claim {claimAmt}t
               </button>
@@ -358,14 +386,14 @@ export function HaulingTab({
                 onClick={() =>
                   onOpenSourcing({ name: r.name, deficit: r.netDeficit })
                 }
-                className="px-2 py-0.5 border border-[#3B9EFF]/50 bg-[#3B9EFF]/10 text-[#6CC6FF] hover:bg-[#3B9EFF]/20 text-[10px] inline-flex items-center gap-1 cursor-pointer"
+                className="px-2 py-0.5 border border-accent/50 bg-accent/10 text-accent-hi hover:bg-accent/20 text-caption inline-flex items-center gap-1 cursor-pointer"
               >
                 <Search className="w-2.5 h-2.5" />
                 <span>Find</span>
               </button>
             </>
           ) : (
-            <CheckCircle2 className="w-3.5 h-3.5 text-[#4FB39A] inline" />
+            <CheckCircle2 className="w-3.5 h-3.5 text-status-complete inline" />
           )}
         </td>
       </tr>
@@ -393,60 +421,61 @@ export function HaulingTab({
     <div className="space-y-4">
       {/* 4-Card Hauling Command Strip */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="relic-kpi border-t-2 border-t-[#3B9EFF] px-4 py-3.5 space-y-1.5">
-          <div className="text-[11px] font-display font-medium text-[#9AA3B8]">
-            Active HIP 88323 Depots
+        <div className="relic-kpi border-t-2 border-t-accent px-4 py-3.5 space-y-1.5">
+          <div className="text-caption font-display font-medium text-ink-secondary">
+            Active {activeSystemName} Depots
           </div>
           <div className="flex items-baseline justify-between gap-2 font-mono-tabular">
-            <span className="text-2xl font-semibold text-[#EEF1F7]">
+            <span className="text-2xl font-semibold text-ink">
               {activeDepots.length}
             </span>
             {completedDepots.length > 0 && (
-              <span className="text-[11px] text-[#4FB39A]">
+              <span className="text-caption text-status-complete">
                 {completedDepots.length} complete
               </span>
             )}
           </div>
-          <div className="text-[11px] text-[#656E85]">
+          <div className="text-caption text-ink-muted">
+            {formatConstructionCounts(activeDepots.length, plannedSlotsCount)}
             {totals.awaitingManifestCount > 0
-              ? `${totals.awaitingManifestCount} awaiting manifest pulse`
-              : "All depot manifests synced"}
+              ? ` · ${totals.awaitingManifestCount} awaiting manifest pulse`
+              : ""}
           </div>
         </div>
 
-        <div className="relic-kpi border-t-2 border-t-[#D99B38] px-4 py-3.5 space-y-1.5">
-          <div className="text-[11px] font-display font-medium text-[#9AA3B8]">
+        <div className="relic-kpi border-t-2 border-t-status-active px-4 py-3.5 space-y-1.5">
+          <div className="text-caption font-display font-medium text-ink-secondary">
             Total Remaining Haul
           </div>
           <div className="flex items-baseline justify-between gap-2 font-mono-tabular">
-            <span className="text-2xl font-semibold text-[#EEF1F7]">
+            <span className="text-2xl font-semibold text-ink">
               {totals.rawRemaining.toLocaleString()} t
             </span>
-            <span className="text-[11px] text-[#9AA3B8]">
+            <span className="text-caption text-ink-secondary">
               {Math.ceil(totals.rawRemaining / Math.max(1, shipCapacity))} trips
             </span>
           </div>
-          <div className="text-[11px] text-[#656E85]">
+          <div className="text-caption text-ink-muted">
             Ship claim preset: {shipCapacity.toLocaleString()} t
           </div>
         </div>
 
-        <div className="relic-kpi border-t-2 border-t-[#4FB39A] px-4 py-3.5 space-y-1.5">
-          <div className="text-[11px] font-display font-medium text-[#9AA3B8]">
+        <div className="relic-kpi border-t-2 border-t-status-complete px-4 py-3.5 space-y-1.5">
+          <div className="text-caption font-display font-medium text-ink-secondary">
             Staged (Ship + Carriers)
           </div>
           <div className="flex items-baseline justify-between gap-2 font-mono-tabular">
-            <span className="text-2xl font-semibold text-[#6CC6FF]">
+            <span className="text-2xl font-semibold text-accent-hi">
               {(totals.coveredByCarriers + totals.shipBeyondCarriers).toLocaleString()}{" "}
               t
             </span>
             {totals.shipMatchTons > 0 && (
-              <span className="text-[11px] text-[#4FB39A]">
+              <span className="text-caption text-status-complete">
                 +{totals.shipMatchTons.toLocaleString()} t ship
               </span>
             )}
           </div>
-          <div className="text-[11px] text-[#656E85]">
+          <div className="text-caption text-ink-muted">
             {totals.coveredByCarriers.toLocaleString()} t across{" "}
             {carriers.length} carrier{carriers.length === 1 ? "" : "s"}
           </div>
@@ -455,32 +484,32 @@ export function HaulingTab({
         <div
           className={`relic-kpi border-t-2 px-4 py-3.5 space-y-1.5 ${
             totals.netDeficit === 0
-              ? "border-t-[#4FB39A]"
-              : "border-t-[#D93848]"
+              ? "border-t-status-complete"
+              : "border-t-status-critical"
           }`}
         >
           <div
-            className={`text-[9px] uppercase tracking-[0.16em] ${
-              totals.netDeficit === 0 ? "text-[#4FB39A]" : "text-[#F04E5E]"
+            className={`text-caption uppercase tracking-[0.16em] ${
+              totals.netDeficit === 0 ? "text-status-complete" : "text-status-warning"
             }`}
           >
             Net Colony Deficit
           </div>
-          <div className="flex items-baseline justify-between gap-2">
+          <div className="flex items-baseline justify-between gap-2 font-mono-tabular">
             <span
               className={`text-xl font-semibold ${
-                totals.netDeficit === 0 ? "text-[#4FB39A]" : "text-[#F04E5E]"
+                totals.netDeficit === 0 ? "text-status-complete" : "text-status-warning"
               }`}
             >
               {totals.netDeficit.toLocaleString()} t
             </span>
             {totals.totalRequired > 0 && (
-              <span className="text-[10px] text-[#8B93A7]">
+              <span className="text-caption text-ink-secondary">
                 {pctDelivered.toFixed(1)}% done
               </span>
             )}
           </div>
-          <div className="text-[10px] text-[#8B93A7]">
+          <div className="text-caption text-ink-secondary">
             {totals.netDeficit === 0
               ? "All remaining cargo covered"
               : "Still to buy / source externally"}
@@ -490,86 +519,86 @@ export function HaulingTab({
 
       {/* Stacked Colony Haulage Coverage Bar */}
       {totals.totalRequired > 0 && (
-        <section className="bg-[#101218] border border-[#242936] px-3.5 py-2.5 space-y-2 font-mono-tabular">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
-            <span className="uppercase tracking-[0.14em] text-[#EDF2FA] font-semibold">
+        <section className="relic-panel relic-hud-frame px-3.5 py-2.5 space-y-2 font-mono-tabular">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-caption">
+            <span className="uppercase tracking-[0.14em] text-ink font-semibold">
               Colony Haulage Completion &amp; Staging Pipeline
             </span>
-            <span className="text-[#8B93A7]">
+            <span className="text-ink-secondary">
               {totals.totalProvided.toLocaleString()} /{" "}
               {totals.totalRequired.toLocaleString()} t delivered (
               {pctDelivered.toFixed(1)}%)
             </span>
           </div>
 
-          <div className="w-full h-2.5 bg-[#090A0D] border border-[#242936] flex overflow-hidden">
+          <div className="w-full h-2.5 bg-surface-canvas border border-hairline flex overflow-hidden">
             {pctDelivered > 0 && (
               <div
                 title={`Delivered: ${totals.totalProvided.toLocaleString()} t (${pctDelivered.toFixed(1)}%)`}
-                className="h-full bg-[#3B9EFF]"
+                className="h-full bg-accent"
                 style={{ width: `${pctDelivered}%` }}
               />
             )}
             {pctShip > 0 && (
               <div
                 title={`In Active Ship Hold: ${totals.shipBeyondCarriers.toLocaleString()} t (${pctShip.toFixed(1)}%)`}
-                className="h-full bg-[#4FB39A]"
+                className="h-full bg-status-complete"
                 style={{ width: `${pctShip}%` }}
               />
             )}
             {pctCarriers > 0 && (
               <div
                 title={`Staged on YTEC Carriers: ${totals.coveredByCarriers.toLocaleString()} t (${pctCarriers.toFixed(1)}%)`}
-                className="h-full bg-[#6CC6FF]/60"
+                className="h-full bg-accent-hi/60"
                 style={{ width: `${pctCarriers}%` }}
               />
             )}
             {pctUnsourced > 0 && (
               <div
                 title={`Unsourced Deficit: ${totals.afterShipAndCarriers.toLocaleString()} t (${pctUnsourced.toFixed(1)}%)`}
-                className="h-full bg-[#D93848]/35"
+                className="h-full bg-status-critical/35"
                 style={{ width: `${pctUnsourced}%` }}
               />
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-[#8B93A7]">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-ink-secondary">
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2 h-2 bg-[#3B9EFF]" />
+              <span className="w-2 h-2 bg-accent" />
               <span>
                 Delivered:{" "}
-                <strong className="text-[#E6E8EE]">
+                <strong className="text-ink">
                   {totals.totalProvided.toLocaleString()} t
                 </strong>
               </span>
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2 h-2 bg-[#4FB39A]" />
+              <span className="w-2 h-2 bg-status-complete" />
               <span>
                 In Ship:{" "}
-                <strong className="text-[#4FB39A]">
+                <strong className="text-status-complete">
                   {totals.shipBeyondCarriers.toLocaleString()} t
                 </strong>
               </span>
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2 h-2 bg-[#6CC6FF]/60" />
+              <span className="w-2 h-2 bg-accent-hi/60" />
               <span>
                 On Carriers:{" "}
-                <strong className="text-[#6CC6FF]">
+                <strong className="text-accent-hi">
                   {totals.coveredByCarriers.toLocaleString()} t
                 </strong>
               </span>
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2 h-2 bg-[#D93848]/60" />
+              <span className="w-2 h-2 bg-status-critical/60" />
               <span>
                 Unsourced:{" "}
                 <strong
                   className={
                     totals.afterShipAndCarriers === 0
-                      ? "text-[#4FB39A]"
-                      : "text-[#F04E5E]"
+                      ? "text-status-complete"
+                      : "text-status-warning"
                   }
                 >
                   {totals.afterShipAndCarriers.toLocaleString()} t
@@ -580,16 +609,16 @@ export function HaulingTab({
         </section>
       )}
 
-      {/* View Controls: Group by Category + Pinned Only */}
-      <div className="flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-[10px]">
-        <div className="flex items-center gap-2">
+      {/* View Controls: Group by Category + Pinned Only + Hide Completed (0 t) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-caption">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setGroupByCategory((v) => !v)}
             className={`px-2.5 py-1 uppercase border cursor-pointer ${
               groupByCategory
-                ? "border-[#3B9EFF]/60 bg-[#3B9EFF]/15 text-[#6CC6FF]"
-                : "border-[#242936] bg-[#101218] text-[#8B93A7]"
+                ? "border-accent/60 bg-accent/15 text-accent-hi"
+                : "border-hairline bg-surface-panel text-ink-secondary"
             }`}
           >
             Group by ED Category: {groupByCategory ? "ON" : "OFF"}
@@ -599,15 +628,32 @@ export function HaulingTab({
             onClick={() => setPinnedOnly((v) => !v)}
             className={`px-2.5 py-1 uppercase border inline-flex items-center gap-1 cursor-pointer ${
               pinnedOnly
-                ? "border-[#D99B38]/60 bg-[#D99B38]/15 text-[#D99B38]"
-                : "border-[#242936] bg-[#101218] text-[#8B93A7]"
+                ? "border-status-active/60 bg-status-active/15 text-status-active"
+                : "border-hairline bg-surface-panel text-ink-secondary"
             }`}
           >
             <Star className="w-3 h-3" />
             <span>Pinned Only ({pinnedSet.size})</span>
           </button>
+          <button
+            type="button"
+            onClick={() =>
+              updateCurrentDisplayProfile({
+                hideCompletedRows: !hideCompletedRows,
+              })
+            }
+            className={`px-2.5 py-1 uppercase border inline-flex items-center gap-1 cursor-pointer ${
+              hideCompletedRows
+                ? "border-status-complete/60 bg-status-complete/15 text-status-complete"
+                : "border-hairline bg-surface-panel text-ink-secondary"
+            }`}
+            title="Hide completed commodities (0 t remaining) so still-needed rows stay visible on compact displays"
+          >
+            <CheckCircle2 className="w-3 h-3" />
+            <span>Hide completed (0 t): {hideCompletedRows ? "ON" : "OFF"}</span>
+          </button>
         </div>
-        <span className="text-[#8B93A7]">
+        <span className="text-ink-secondary">
           CLASSIFICATION: GALACTIC MARKET CATEGORIES (16)
         </span>
       </div>
@@ -615,13 +661,13 @@ export function HaulingTab({
       {/* Combined Colony Shopping List (when multiple depots have manifests) */}
       {combinedRows.length > 0 &&
         depots.filter((d) => d.resources.length > 0).length >= 2 && (
-          <section className="bg-[#101218] border border-[#242936]">
+          <section className="relic-panel relic-hud-frame">
             <button
               type="button"
               onClick={() => sections.toggle("combined_rollup")}
-              className="w-full px-4 py-2.5 flex items-center justify-between text-left hover:bg-[#161922]/60 cursor-pointer"
+              className="w-full px-4 py-2.5 flex items-center justify-between text-left hover:bg-surface-hover/60 cursor-pointer"
             >
-              <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-[#6CC6FF]">
+              <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-accent-hi">
                 {rollupCollapsed ? (
                   <ChevronRight className="w-3.5 h-3.5" />
                 ) : (
@@ -633,7 +679,7 @@ export function HaulingTab({
                   Commodities)
                 </span>
               </div>
-              <span className="text-[10px] font-mono-tabular text-[#8B93A7]">
+              <span className="text-caption font-mono-tabular text-ink-secondary">
                 {rollupCollapsed
                   ? `${totals.netDeficit.toLocaleString()} t net deficit · EXPAND`
                   : "MINIMIZE"}
@@ -641,20 +687,21 @@ export function HaulingTab({
             </button>
 
             {!rollupCollapsed && (
-              <div className="p-3 border-t border-[#242936] overflow-x-auto">
-                <table className="w-full text-left border-collapse font-mono-tabular text-[11px]">
-                  <thead className="text-[10px] text-[#8B93A7] uppercase border-b border-[#242936]">
+              <div className="p-3 border-t border-hairline overflow-x-auto">
+                <div className="relic-manifest-wrap">
+                <table className="relic-manifest-table w-full text-left border-collapse font-mono-tabular text-caption">
+                  <thead className="text-caption text-ink-secondary uppercase border-b border-hairline">
                     <tr>
-                      <SortableTh sortKey="name" sort={sort} onSort={onSort} align="left" className="py-1 pr-3">Commodity</SortableTh>
-                      <SortableTh sortKey="sites" sort={sort} onSort={onSort} className="py-1 px-2 text-right w-14">Sites</SortableTh>
-                      <SortableTh sortKey="remaining" sort={sort} onSort={onSort} className="py-1 px-2 text-right w-24">Remaining</SortableTh>
-                      <SortableTh sortKey="ship" sort={sort} onSort={onSort} className="py-1 px-2 text-right w-24">In Ship</SortableTh>
-                      <SortableTh sortKey="carriers" sort={sort} onSort={onSort} className="py-1 px-2 text-right w-24">On Carriers</SortableTh>
-                      <SortableTh sortKey="net" sort={sort} onSort={onSort} className="py-1 px-2 text-right w-24">Net Deficit</SortableTh>
-                      <th className="py-1 pl-2 text-right w-20">Source</th>
+                      <SortableTh sortKey="name" sort={sort} onSort={onSort} align="left" className="py-1 pr-3 relic-col-commodity">Commodity</SortableTh>
+                      <SortableTh sortKey="sites" sort={sort} onSort={onSort} className="py-1 px-2 text-right w-14 whitespace-nowrap">Sites</SortableTh>
+                      <SortableTh sortKey="remaining" sort={sort} onSort={onSort} className="py-1 px-2 text-right w-24 whitespace-nowrap">Remaining</SortableTh>
+                      <SortableTh sortKey="ship" sort={sort} onSort={onSort} className="py-1 px-2 text-right w-24 whitespace-nowrap">In Ship</SortableTh>
+                      <SortableTh sortKey="carriers" sort={sort} onSort={onSort} className="py-1 px-2 text-right w-24 whitespace-nowrap">On Carriers</SortableTh>
+                      <SortableTh sortKey="net" sort={sort} onSort={onSort} className="py-1 px-2 text-right w-24 whitespace-nowrap">Net Deficit</SortableTh>
+                      <th className="py-1 pl-2 text-right w-20 whitespace-nowrap">Source</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#242936]/50">
+                  <tbody className="divide-y divide-hairline/50">
                     {groupByCategory
                       ? combinedGrouped.map((grp) => {
                           const grpKey = `rollup:${grp.category}`;
@@ -679,78 +726,78 @@ export function HaulingTab({
                             <Fragment key={grp.category}>
                               <tr
                                 onClick={() => catCollapse.toggle(grpKey)}
-                                className="bg-[#090A0D] hover:bg-[#161922] cursor-pointer"
+                                className="bg-surface-canvas hover:bg-surface-hover cursor-pointer"
                               >
                                 <td
                                   colSpan={2}
-                                  className="py-1 px-2 text-[10px] uppercase tracking-wider"
+                                  className="py-1 px-2 text-caption uppercase tracking-wider"
                                 >
                                   <span className="inline-flex items-center gap-1.5">
                                     {grpMin ? (
-                                      <ChevronRight className="w-3 h-3 text-[#8B93A7]" />
+                                      <ChevronRight className="w-3 h-3 text-ink-secondary" />
                                     ) : (
-                                      <ChevronDown className="w-3 h-3 text-[#8B93A7]" />
+                                      <ChevronDown className="w-3 h-3 text-ink-secondary" />
                                     )}
                                     <span
                                       className="w-2 h-2 rounded-full"
                                       style={{ backgroundColor: grp.accent }}
                                     />
-                                    <span className="text-[#EDF2FA]">
+                                    <span className="text-ink">
                                       {grp.category} ({grp.items.length})
                                     </span>
                                     {grpMin && grpShip > 0 && (
-                                      <span className="px-1 text-[9px] bg-[#4FB39A]/15 text-[#4FB39A] border border-[#4FB39A]/40">
+                                      <span className="px-1 text-caption bg-status-complete/15 text-status-complete border border-status-complete/40">
                                         SHIP +{grpShip.toLocaleString()}t
                                       </span>
                                     )}
                                   </span>
                                 </td>
-                                <td className="py-1 px-2 text-right text-[10px] text-[#8B93A7] whitespace-nowrap">
+                                <td className="py-1 px-2 text-right text-caption text-ink-secondary whitespace-nowrap">
                                   {grpRem.toLocaleString()} t
                                 </td>
-                                <td className="py-1 px-2 text-right text-[10px] text-[#4FB39A] font-semibold whitespace-nowrap">
+                                <td className="py-1 px-2 text-right text-caption text-status-complete font-semibold whitespace-nowrap">
                                   {grpShip > 0 ? `+${grpShip.toLocaleString()} t` : "--"}
                                 </td>
-                                <td className="py-1 px-2 text-right text-[10px] text-[#6CC6FF] whitespace-nowrap">
+                                <td className="py-1 px-2 text-right text-caption text-accent-hi whitespace-nowrap">
                                   {grpCarriers > 0 ? `${grpCarriers.toLocaleString()} t` : "--"}
                                 </td>
                                 <td
-                                  className={`py-1 px-2 text-right text-[10px] font-semibold whitespace-nowrap ${
-                                    grpNet === 0 ? "text-[#4FB39A]" : "text-[#F04E5E]"
+                                  className={`py-1 px-2 text-right text-caption font-semibold whitespace-nowrap ${
+                                    grpNet === 0 ? "text-status-complete" : "text-status-warning"
                                   }`}
                                 >
                                   {grpNet.toLocaleString()} t
                                 </td>
-                                <td className="py-1 pl-2 text-right text-[9px] text-[#5A6275]">
+                                <td className="py-1 pl-2 text-right text-caption text-ink-muted">
                                   {grpMin ? "EXPAND" : "HIDE"}
                                 </td>
                               </tr>
                               {!grpMin &&
                                 grp.items.map(({ item: r, meta }) => (
                                   <tr key={r.symbol} className={buyHereRowClass(isBuyableHere(r.symbol, r.name) ? findBuyable(dockedIndex, r.symbol, r.name) : undefined)}>
-                                    <td className="py-1 pl-4 pr-3 text-[#E6E8EE]">
-                                      {r.name}{" "}
+                                    <td className="py-1 pl-4 pr-3 text-ink">
+                                      {r.name}{" "}<DiscussWithNadirAction compact entity={{ kind: "hauling_row", id: r.symbol, displayName: r.name }} />{" "}
                                       <BuyHereBadge symbol={r.symbol} name={r.name} />{" "}
-                                      <span className="text-[9px] text-[#8B93A7]">
+                                      <span className="text-caption text-ink-secondary">
                                         [{meta.producedBy[0] ?? "Market"}]
                                       </span>
                                     </td>
-                                    <td className="py-1 px-2 text-right text-[#8B93A7]">
+                                    <td className="py-1 px-2 text-right text-ink-secondary">
                                       {r.depotCount ?? 1}
                                     </td>
-                                    <td className="py-1 px-2 text-right text-[#E6E8EE] whitespace-nowrap">
+                                    <td className="py-1 px-2 text-right text-ink whitespace-nowrap">
                                       {r.rawRemaining.toLocaleString()} t
                                     </td>
                                     <td className="py-1 px-2 text-right whitespace-nowrap">
                                       {r.inShipCargo > 0 ? (
-                                        <span className="text-[#4FB39A] font-semibold">
+                                        <span className="text-status-complete font-semibold">
                                           +{r.inShipCargo.toLocaleString()} t
                                         </span>
                                       ) : (
-                                        <span className="text-[#5A6275]">--</span>
+                                        <span className="text-ink-muted">--</span>
                                       )}
                                     </td>
-                                    <td className="py-1 px-2 text-right text-[#6CC6FF] whitespace-nowrap">
+                                    <td className="py-1 px-2 text-right text-accent-hi whitespace-nowrap">
                                       {r.stagedOnCarriers > 0
                                         ? `${r.stagedOnCarriers.toLocaleString()} t`
                                         : "--"}
@@ -758,8 +805,8 @@ export function HaulingTab({
                                     <td
                                       className={`py-1 px-2 text-right font-semibold whitespace-nowrap ${
                                         r.netDeficit === 0
-                                          ? "text-[#4FB39A]"
-                                          : "text-[#F04E5E]"
+                                          ? "text-status-complete"
+                                          : "text-status-warning"
                                       }`}
                                     >
                                       {r.netDeficit.toLocaleString()} t
@@ -774,13 +821,13 @@ export function HaulingTab({
                                               deficit: r.netDeficit,
                                             })
                                           }
-                                          className="px-2 py-0.5 border border-[#3B9EFF]/50 bg-[#3B9EFF]/10 text-[#6CC6FF] hover:bg-[#3B9EFF]/20 text-[10px] inline-flex items-center gap-1 cursor-pointer"
+                                          className="px-2 py-0.5 border border-accent/50 bg-accent/10 text-accent-hi hover:bg-accent/20 text-caption inline-flex items-center gap-1 cursor-pointer"
                                         >
                                           <Search className="w-2.5 h-2.5" />
                                           <span>Find</span>
                                         </button>
                                       ) : (
-                                        <CheckCircle2 className="w-3.5 h-3.5 text-[#4FB39A] inline" />
+                                        <CheckCircle2 className="w-3.5 h-3.5 text-status-complete inline" />
                                       )}
                                     </td>
                                   </tr>
@@ -790,26 +837,26 @@ export function HaulingTab({
                         })
                       : combinedRows.map((r) => (
                           <tr key={r.symbol} className={buyHereRowClass(isBuyableHere(r.symbol, r.name) ? findBuyable(dockedIndex, r.symbol, r.name) : undefined)}>
-                            <td className="py-1 pr-3 text-[#E6E8EE]">
-                              {r.name}
+                            <td className="py-1 pr-3 text-ink">
+                              {r.name}{" "}<DiscussWithNadirAction compact entity={{ kind: "hauling_row", id: r.symbol, displayName: r.name }} />
                               <BuyHereBadge symbol={r.symbol} name={r.name} />
                             </td>
-                            <td className="py-1 px-2 text-right text-[#8B93A7]">
+                            <td className="py-1 px-2 text-right text-ink-secondary">
                               {r.depotCount ?? 1}
                             </td>
-                            <td className="py-1 px-2 text-right text-[#E6E8EE] whitespace-nowrap">
+                            <td className="py-1 px-2 text-right text-ink whitespace-nowrap">
                               {r.rawRemaining.toLocaleString()} t
                             </td>
                             <td className="py-1 px-2 text-right whitespace-nowrap">
                               {r.inShipCargo > 0 ? (
-                                <span className="text-[#4FB39A] font-semibold">
+                                <span className="text-status-complete font-semibold">
                                   +{r.inShipCargo.toLocaleString()} t
                                 </span>
                               ) : (
-                                <span className="text-[#5A6275]">--</span>
+                                <span className="text-ink-muted">--</span>
                               )}
                             </td>
-                            <td className="py-1 px-2 text-right text-[#6CC6FF] whitespace-nowrap">
+                            <td className="py-1 px-2 text-right text-accent-hi whitespace-nowrap">
                               {r.stagedOnCarriers > 0
                                 ? `${r.stagedOnCarriers.toLocaleString()} t`
                                 : "--"}
@@ -817,8 +864,8 @@ export function HaulingTab({
                             <td
                               className={`py-1 px-2 text-right font-semibold whitespace-nowrap ${
                                 r.netDeficit === 0
-                                  ? "text-[#4FB39A]"
-                                  : "text-[#F04E5E]"
+                                  ? "text-status-complete"
+                                  : "text-status-warning"
                               }`}
                             >
                               {r.netDeficit.toLocaleString()} t
@@ -833,33 +880,34 @@ export function HaulingTab({
                                       deficit: r.netDeficit,
                                     })
                                   }
-                                  className="px-2 py-0.5 border border-[#3B9EFF]/50 bg-[#3B9EFF]/10 text-[#6CC6FF] hover:bg-[#3B9EFF]/20 text-[10px] inline-flex items-center gap-1 cursor-pointer"
+                                  className="px-2 py-0.5 border border-accent/50 bg-accent/10 text-accent-hi hover:bg-accent/20 text-caption inline-flex items-center gap-1 cursor-pointer"
                                 >
                                   <Search className="w-2.5 h-2.5" />
                                   <span>Find</span>
                                 </button>
                               ) : (
-                                <CheckCircle2 className="w-3.5 h-3.5 text-[#4FB39A] inline" />
+                                <CheckCircle2 className="w-3.5 h-3.5 text-status-complete inline" />
                               )}
                             </td>
                           </tr>
                         ))}
                   </tbody>
                 </table>
+                </div>
               </div>
             )}
           </section>
         )}
 
       {/* Individual Live Active Construction Depots */}
-      <section className="bg-[#101218] border border-[#242936]">
-        <div className="px-4 py-2.5 border-b border-[#242936] flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-[#EDF2FA]">
+      <section className="relic-panel relic-hud-frame">
+        <div className="px-4 py-2.5 border-b border-hairline flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-ink">
             <EdIcon name="hauling" size={15} />
             <span>Active Construction Depots ({activeDepots.length})</span>
           </div>
           <div className="flex items-center gap-3">
-            <span className="hidden md:inline text-[10px] font-mono-tabular text-[#8B93A7]">
+            <span className="hidden md:inline text-caption font-mono-tabular text-ink-secondary">
               NET DEFICIT = REQUIRED − PROVIDED − YTEC CARRIER HOLDS
             </span>
             {activeDepots.length > 0 && (
@@ -870,7 +918,7 @@ export function HaulingTab({
                     ? depotCollapse.expandAll()
                     : depotCollapse.collapseAll(depotIds)
                 }
-                className="px-2 py-0.5 text-[10px] font-mono-tabular uppercase border border-[#242936] bg-[#090A0D] text-[#6CC6FF] hover:border-[#3B9EFF] cursor-pointer"
+                className="px-2 py-0.5 text-caption font-mono-tabular uppercase border border-hairline bg-surface-canvas text-accent-hi hover:border-accent cursor-pointer"
               >
                 {allDepotsMinimized ? "Expand All" : "Minimize All"}
               </button>
@@ -879,13 +927,15 @@ export function HaulingTab({
         </div>
 
         {activeDepots.length === 0 ? (
-          <div className="p-5 text-xs font-mono-tabular text-[#8B93A7]">
-            No active HIP 88323 depots detected yet. Dock at any construction site
-            in HIP 88323 (or sync Global YTEC state) to populate live commodity
-            progress automatically.
+          <div className="relic-empty m-3 p-5 text-xs font-mono-tabular">
+            No construction sites in {activeSystemName} have reported live commodity needs
+            yet. Dock at an active construction depot to populate progress automatically;
+            {plannedSlotsCount > 0
+              ? ` ${plannedSlotsCount} planned slot${plannedSlotsCount === 1 ? "" : "s"} are listed under Planning.`
+              : " planned slots are listed under Planning."}
           </div>
         ) : (
-          <div className="divide-y divide-[#242936]">
+          <div className="divide-y divide-hairline">
             {activeDepots.map((depot) => {
               const rawRows = computeNetDepotDeficits(
                 depot,
@@ -895,9 +945,14 @@ export function HaulingTab({
               const pinnedRows = pinnedOnly
                 ? rawRows.filter((r) => pinnedSet.has(r.symbol))
                 : rawRows;
+              const activeFilteredRows = filterCompletedManifestRows(
+                pinnedRows,
+                hideCompletedRows
+              );
+              const hiddenCompletedCount = pinnedRows.length - activeFilteredRows.length;
               const rows = buyableFilterActive
-                ? pinnedRows.filter((r) => !!findBuyable(dockedIndex, r.symbol, r.name))
-                : pinnedRows;
+                ? activeFilteredRows.filter((r) => !!findBuyable(dockedIndex, r.symbol, r.name))
+                : activeFilteredRows;
               const claimedFor = (r: NetDepotCommodity) =>
                 claims
                   .filter(
@@ -950,10 +1005,10 @@ export function HaulingTab({
                     )
                   : 0;
               const depotBorderAccent = depot.complete
-                ? "border-l-[#4FB39A]"
+                ? "border-l-status-complete"
                 : rawRows.length === 0
-                  ? "border-l-[#D99B38]"
-                  : "border-l-[#3B9EFF]";
+                  ? "border-l-status-active"
+                  : "border-l-accent";
 
               return (
                 <div
@@ -973,7 +1028,7 @@ export function HaulingTab({
                     className="flex flex-wrap items-center justify-between gap-2.5 cursor-pointer select-none group"
                   >
                     <div className="flex items-start gap-2 min-w-0">
-                      <span className="mt-0.5 text-[#8B93A7] group-hover:text-[#EDF2FA]">
+                      <span className="mt-0.5 text-ink-secondary group-hover:text-ink">
                         {minimized ? (
                           <ChevronRight className="w-4 h-4" />
                         ) : (
@@ -982,15 +1037,25 @@ export function HaulingTab({
                       </span>
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm font-semibold text-[#EDF2FA]">
+                          <span className="text-sm font-semibold text-ink">
                             {depot.stationName}
                           </span>
+                          <PlannedNameSubtag
+                              target={{
+                                key: `depot:${depot.marketId}`,
+                                marketId: depot.marketId,
+                                bodyId: depot.bodyId,
+                                realName: depot.stationName,
+                                kind: "depot",
+                              }}
+                          />
+                          <DiscussWithNadirAction entity={{ kind: "depot", id: String(depot.marketId), displayName: depot.stationName }} />
                           <span
                             title={`${inferred.reason}${inferred.variants.length ? ` · Models: ${inferred.variants.join(" / ")}` : ""}`}
-                            className={`px-1.5 py-0.5 text-[10px] font-mono-tabular border ${
+                            className={`px-1.5 py-0.5 text-caption font-mono-tabular border ${
                               inferred.confirmed
-                                ? "border-[#4FB39A]/50 bg-[#4FB39A]/15 text-[#4FB39A]"
-                                : "border-[#D99B38]/45 bg-[#D99B38]/12 text-[#F5C97B]"
+                                ? "border-status-complete/50 bg-status-complete/15 text-status-complete"
+                                : "border-status-active/45 bg-status-active/12 text-status-active"
                             }`}
                           >
                             {inferred.tier ? `T${inferred.tier} ` : ""}
@@ -1004,17 +1069,17 @@ export function HaulingTab({
                                 e.stopPropagation();
                                 onFocusBody(hostBody.bodyId);
                               }}
-                              className="px-1.5 py-0.5 text-[10px] font-mono-tabular bg-[#161922] border border-[#242936] text-[#6CC6FF] hover:border-[#3B9EFF] cursor-pointer"
+                              className="px-1.5 py-0.5 text-caption font-mono-tabular bg-surface-elevated border border-hairline text-accent-hi hover:border-accent cursor-pointer"
                             >
                               {hostBody.name}
                             </button>
                           )}
                           {minimized && rawRows.length > 0 && (
                             <span
-                              className={`px-1.5 py-0.5 text-[10px] font-mono-tabular border ${
+                              className={`px-1.5 py-0.5 text-caption font-mono-tabular border ${
                                 depotDeficit === 0
-                                  ? "border-[#4FB39A]/40 bg-[#4FB39A]/10 text-[#4FB39A]"
-                                  : "border-[#D93848]/40 bg-[#D93848]/10 text-[#F04E5E]"
+                                  ? "border-status-complete/40 bg-status-complete/10 text-status-complete"
+                                  : "border-status-critical/40 bg-status-critical/10 text-status-warning"
                               }`}
                             >
                               {depotRemaining.toLocaleString()} t rem ·{" "}
@@ -1022,12 +1087,12 @@ export function HaulingTab({
                             </span>
                           )}
                           {minimized && depotShipMatch > 0 && (
-                            <span className="px-1.5 py-0.5 text-[10px] font-mono-tabular border border-[#4FB39A]/50 bg-[#4FB39A]/15 text-[#4FB39A]">
+                            <span className="px-1.5 py-0.5 text-caption font-mono-tabular border border-status-complete/50 bg-status-complete/15 text-status-complete">
                               SHIP +{depotShipMatch.toLocaleString()}t
                             </span>
                           )}
                         </div>
-                        <div className="text-[10px] font-mono-tabular text-[#8B93A7] flex items-center gap-2 flex-wrap mt-0.5">
+                        <div className="text-caption font-mono-tabular text-ink-secondary flex items-center gap-2 flex-wrap mt-0.5">
                           <span>
                             Market #{depot.marketId} ·{" "}
                             {rawRows.length > 0 || depot.complete
@@ -1046,7 +1111,7 @@ export function HaulingTab({
                                 await setDepotBuildType(depot.marketId, val);
                                 await onRefresh();
                               }}
-                              className="bg-[#090A0D] border border-[#242936] px-1.5 py-0.5 text-[10px] text-[#E6E8EE] cursor-pointer"
+                              className="bg-surface-canvas border border-hairline px-1.5 py-0.5 text-caption text-ink cursor-pointer"
                             >
                               <option value="">
                                 Auto-Detect ({inferred.buildType})
@@ -1066,25 +1131,25 @@ export function HaulingTab({
                     </div>
 
                     <div className="flex items-center gap-2.5 shrink-0">
-                      <span className="text-[10px] font-mono-tabular text-[#EDF2FA] font-semibold w-10 text-right">
+                      <span className="text-caption font-mono-tabular text-ink font-semibold w-10 text-right">
                         {depotDonePct.toFixed(0)}%
                       </span>
-                      <div className="w-36 h-2 bg-[#090A0D] border border-[#242936] flex overflow-hidden">
+                      <div className="w-36 h-2 bg-surface-canvas border border-hairline flex overflow-hidden">
                         <div
                           className={`h-full ${
-                            depot.complete ? "bg-[#4FB39A]" : "bg-[#3B9EFF]"
+                            depot.complete ? "bg-status-complete" : "bg-accent"
                           }`}
                           style={{ width: `${depotDonePct}%` }}
                         />
                         {depotStagedPct > 0 && (
                           <div
                             title={`Staged in ship/carriers: ${depotStagedCover.toLocaleString()} t`}
-                            className="h-full bg-[#4FB39A]/60"
+                            className="h-full bg-status-complete/60"
                             style={{ width: `${depotStagedPct}%` }}
                           />
                         )}
                       </div>
-                      <span className="text-[10px] font-mono-tabular text-[#8B93A7] uppercase w-12 text-right">
+                      <span className="text-caption font-mono-tabular text-ink-secondary uppercase w-12 text-right">
                         {minimized ? "Expand" : "Hide"}
                       </span>
                     </div>
@@ -1092,33 +1157,54 @@ export function HaulingTab({
 
                   {!minimized &&
                     (rawRows.length === 0 && !depot.complete ? (
-                      <div className="p-3 bg-[#161922]/70 border border-[#242936] text-[11px] font-mono-tabular text-[#8B93A7]">
+                      <div className="relic-empty p-3 text-caption font-mono-tabular">
                         Detected from docking telemetry, but Elite Dangerous did
                         not emit a commodity manifest packet during that visit.
                         Re-dock or open Construction Services in-game to populate
                         required haulage.
                       </div>
                     ) : rows.length === 0 && pinnedOnly ? (
-                      <div className="p-3 bg-[#161922]/70 border border-[#242936] text-[11px] font-mono-tabular text-[#8B93A7]">
+                      <div className="relic-empty p-3 text-caption font-mono-tabular">
                         No pinned commodities in this depot. Turn off Pinned Only
                         to view all {rawRows.length} items.
                       </div>
+                    ) : rows.length === 0 && hideCompletedRows && hiddenCompletedCount > 0 ? (
+                      <div className="p-3 bg-surface-elevated/70 border border-hairline text-caption font-mono-tabular text-status-complete flex items-center justify-between gap-2">
+                        <span>
+                          All {hiddenCompletedCount} commodities in this view are delivered (0 t remaining).
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateCurrentDisplayProfile({ hideCompletedRows: false })
+                          }
+                          className="px-2 py-0.5 border border-status-complete/50 bg-status-complete/10 text-status-complete text-caption uppercase cursor-pointer"
+                        >
+                          Show Completed
+                        </button>
+                      </div>
                     ) : (
                       <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse font-mono-tabular text-[11px]">
-                          <thead className="text-[10px] text-[#8B93A7] uppercase border-b border-[#242936]">
+                        {hiddenCompletedCount > 0 && (
+                          <div className="mb-1.5 text-caption font-mono-tabular text-ink-muted">
+                            Hiding {hiddenCompletedCount} completed (0 t) commodit{hiddenCompletedCount === 1 ? "y" : "ies"}
+                          </div>
+                        )}
+                        <div className="relic-manifest-wrap">
+                        <table className="relic-manifest-table w-full text-left border-collapse font-mono-tabular text-caption">
+                          <thead className="text-caption text-ink-secondary uppercase border-b border-hairline">
                             <tr>
-                              <SortableTh sortKey="name" sort={sort} onSort={onSort} align="left" className="py-1 pr-3">Commodity</SortableTh>
-                              <SortableTh sortKey="delivered" sort={sort} onSort={onSort} className="py-1 px-2 text-right w-28">Delivered</SortableTh>
-                              <SortableTh sortKey="remaining" sort={sort} onSort={onSort} className="py-1 px-2 text-right w-24">Remaining</SortableTh>
-                              <SortableTh sortKey="ship" sort={sort} onSort={onSort} className="py-1 px-2 text-right w-24">In Ship</SortableTh>
-                              <SortableTh sortKey="carriers" sort={sort} onSort={onSort} className="py-1 px-2 text-right w-24">On Carriers</SortableTh>
-                              <SortableTh sortKey="net" sort={sort} onSort={onSort} className="py-1 px-2 text-right w-24">Net Deficit</SortableTh>
-                              <SortableTh sortKey="claimed" sort={sort} onSort={onSort} className="py-1 px-2 text-right w-20">Claimed</SortableTh>
-                              <th className="py-1 pl-2 text-right w-36">Actions</th>
+                              <SortableTh sortKey="name" sort={sort} onSort={onSort} align="left" className="py-1 pr-3 relic-col-commodity">Commodity</SortableTh>
+                              <SortableTh sortKey="delivered" sort={sort} onSort={onSort} className="py-1 px-2 text-right w-28 whitespace-nowrap">Delivered</SortableTh>
+                              <SortableTh sortKey="remaining" sort={sort} onSort={onSort} className="py-1 px-2 text-right w-24 whitespace-nowrap">Remaining</SortableTh>
+                              <SortableTh sortKey="ship" sort={sort} onSort={onSort} className="py-1 px-2 text-right w-24 whitespace-nowrap">In Ship</SortableTh>
+                              <SortableTh sortKey="carriers" sort={sort} onSort={onSort} className="py-1 px-2 text-right w-24 whitespace-nowrap">On Carriers</SortableTh>
+                              <SortableTh sortKey="net" sort={sort} onSort={onSort} className="py-1 px-2 text-right w-24 whitespace-nowrap">Net Deficit</SortableTh>
+                              <SortableTh sortKey="claimed" sort={sort} onSort={onSort} className="py-1 px-2 text-right w-20 whitespace-nowrap">Claimed</SortableTh>
+                              <th className="py-1 pl-2 text-right w-36 whitespace-nowrap">Actions</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-[#242936]/50">
+                          <tbody className="divide-y divide-hairline/50">
                             {groupByCategory
                               ? groupedRows.map((grp) => {
                                   const catKey = `${depot.marketId}:${grp.category}`;
@@ -1143,52 +1229,52 @@ export function HaulingTab({
                                     <Fragment key={grp.category}>
                                       <tr
                                         onClick={() => catCollapse.toggle(catKey)}
-                                        className="bg-[#090A0D] hover:bg-[#161922] cursor-pointer"
+                                        className="bg-surface-canvas hover:bg-surface-hover cursor-pointer"
                                       >
                                         <td
                                           colSpan={2}
-                                          className="py-1 px-2 text-[10px] uppercase tracking-wider"
+                                          className="py-1 px-2 text-caption uppercase tracking-wider"
                                         >
                                           <span className="inline-flex items-center gap-1.5">
                                             {catMin ? (
-                                              <ChevronRight className="w-3 h-3 text-[#8B93A7]" />
+                                              <ChevronRight className="w-3 h-3 text-ink-secondary" />
                                             ) : (
-                                              <ChevronDown className="w-3 h-3 text-[#8B93A7]" />
+                                              <ChevronDown className="w-3 h-3 text-ink-secondary" />
                                             )}
                                             <span
                                               className="w-2 h-2 rounded-full"
                                               style={{ backgroundColor: grp.accent }}
                                             />
-                                            <span className="text-[#EDF2FA]">
+                                            <span className="text-ink">
                                               {grp.category} ({grp.items.length})
                                             </span>
                                             {catMin && catShip > 0 && (
-                                              <span className="px-1 text-[9px] bg-[#4FB39A]/15 text-[#4FB39A] border border-[#4FB39A]/40">
+                                              <span className="px-1 text-caption bg-status-complete/15 text-status-complete border border-status-complete/40">
                                                 SHIP +{catShip.toLocaleString()}t
                                               </span>
                                             )}
                                           </span>
                                         </td>
-                                        <td className="py-1 px-2 text-right text-[10px] text-[#8B93A7] whitespace-nowrap">
+                                        <td className="py-1 px-2 text-right text-caption text-ink-secondary whitespace-nowrap">
                                           {catRem.toLocaleString()} t
                                         </td>
-                                        <td className="py-1 px-2 text-right text-[10px] text-[#4FB39A] font-semibold whitespace-nowrap">
+                                        <td className="py-1 px-2 text-right text-caption text-status-complete font-semibold whitespace-nowrap">
                                           {catShip > 0 ? `+${catShip.toLocaleString()} t` : "--"}
                                         </td>
-                                        <td className="py-1 px-2 text-right text-[10px] text-[#6CC6FF] whitespace-nowrap">
+                                        <td className="py-1 px-2 text-right text-caption text-accent-hi whitespace-nowrap">
                                           {catCarriers > 0 ? `${catCarriers.toLocaleString()} t` : "--"}
                                         </td>
                                         <td
-                                          className={`py-1 px-2 text-right text-[10px] font-semibold whitespace-nowrap ${
+                                          className={`py-1 px-2 text-right text-caption font-semibold whitespace-nowrap ${
                                             catNet === 0
-                                              ? "text-[#4FB39A]"
-                                              : "text-[#F04E5E]"
+                                              ? "text-status-complete"
+                                              : "text-status-warning"
                                           }`}
                                         >
                                           {catNet.toLocaleString()} t
                                         </td>
                                         <td />
-                                        <td className="py-1 pl-2 text-right text-[9px] text-[#5A6275]">
+                                        <td className="py-1 pl-2 text-right text-caption text-ink-muted">
                                           {catMin ? "EXPAND" : "HIDE"}
                                         </td>
                                       </tr>
@@ -1208,6 +1294,7 @@ export function HaulingTab({
                                 )}
                           </tbody>
                         </table>
+                        </div>
                       </div>
                     ))}
                 </div>
@@ -1219,28 +1306,28 @@ export function HaulingTab({
 
       {/* Completed Constructions Archive (separated from active hauling priority) */}
       {completedDepots.length > 0 && (
-        <section className="bg-[#101218] border border-[#242936]">
+        <section className="relic-panel relic-hud-frame">
           <button
             type="button"
             onClick={() => sections.toggle("completed_depots")}
-            className="w-full px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-[#161922]/60 transition-colors cursor-pointer"
+            className="w-full px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-surface-hover/60 transition-colors cursor-pointer"
           >
-            <span className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-[#EDF2FA]">
+            <span className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-ink">
               {completedCollapsed ? (
-                <ChevronRight className="w-3.5 h-3.5 text-[#8B93A7]" />
+                <ChevronRight className="w-3.5 h-3.5 text-ink-secondary" />
               ) : (
-                <ChevronDown className="w-3.5 h-3.5 text-[#8B93A7]" />
+                <ChevronDown className="w-3.5 h-3.5 text-ink-secondary" />
               )}
-              <CheckCircle2 className="w-3.5 h-3.5 text-[#4FB39A]" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-status-complete" />
               <span>Completed Constructions ({completedDepots.length})</span>
             </span>
-            <span className="text-[10px] font-mono-tabular text-[#8B93A7]">
+            <span className="text-caption font-mono-tabular text-ink-secondary">
               {completedCollapsed ? "EXPAND ARCHIVE" : "COLLAPSE ARCHIVE"}
             </span>
           </button>
 
           {!completedCollapsed && (
-            <div className="border-t border-[#242936] divide-y divide-[#242936]">
+            <div className="border-t border-hairline divide-y divide-hairline">
               {completedDepots.map((depot) => {
                 const hostBody =
                   depot.bodyId != null ? bodyById.get(depot.bodyId) : undefined;
@@ -1252,17 +1339,27 @@ export function HaulingTab({
                 return (
                   <div
                     key={depot.marketId}
-                    className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-l-2 border-l-[#4FB39A] font-mono-tabular"
+                    className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-l-2 border-l-status-complete font-mono-tabular"
                   >
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs font-semibold text-[#EDF2FA]">
+                        <span className="text-xs font-semibold text-ink">
                           {depot.stationName}
                         </span>
-                        <span className="px-1.5 py-0.5 text-[10px] border border-[#4FB39A]/45 bg-[#4FB39A]/12 text-[#4FB39A]">
+                        <PlannedNameSubtag
+                            target={{
+                              key: `depot:${depot.marketId}`,
+                              marketId: depot.marketId,
+                              bodyId: depot.bodyId,
+                              realName: depot.stationName,
+                              kind: "depot",
+                            }}
+                        />
+                        <DiscussWithNadirAction entity={{ kind: "depot", id: String(depot.marketId), displayName: depot.stationName }} />
+                        <span className="px-1.5 py-0.5 text-caption border border-status-complete/45 bg-status-complete/12 text-status-complete">
                           {depot.failed ? "FAILED" : "COMPLETE"}
                         </span>
-                        <span className="px-1.5 py-0.5 text-[10px] border border-[#242936] bg-[#090A0D] text-[#8B93A7]">
+                        <span className="px-1.5 py-0.5 text-caption border border-hairline bg-surface-canvas text-ink-secondary">
                           {inferred.tier ? `T${inferred.tier} ` : ""}
                           {inferred.buildType}
                         </span>
@@ -1270,13 +1367,13 @@ export function HaulingTab({
                           <button
                             type="button"
                             onClick={() => onFocusBody(hostBody.bodyId)}
-                            className="px-1.5 py-0.5 text-[10px] bg-[#161922] border border-[#242936] text-[#6CC6FF] hover:border-[#3B9EFF] cursor-pointer"
+                            className="px-1.5 py-0.5 text-caption bg-surface-elevated border border-hairline text-accent-hi hover:border-accent cursor-pointer"
                           >
                             {hostBody.name}
                           </button>
                         )}
                       </div>
-                      <div className="text-[10px] text-[#8B93A7]">
+                      <div className="text-caption text-ink-secondary">
                         Market #{depot.marketId}
                         {totalDelivered > 0
                           ? ` · ${totalDelivered.toLocaleString()} t delivered`
@@ -1284,7 +1381,7 @@ export function HaulingTab({
                         {depot.sourceCmdr ? ` · Logged by ${depot.sourceCmdr}` : ""}
                       </div>
                     </div>
-                    <CheckCircle2 className="w-4 h-4 text-[#4FB39A] shrink-0" />
+                    <CheckCircle2 className="w-4 h-4 text-status-complete shrink-0" />
                   </div>
                 );
               })}

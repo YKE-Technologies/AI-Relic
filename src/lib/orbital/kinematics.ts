@@ -249,7 +249,7 @@ export function evaluatePilotTrack(
   nowEpochS: number,
   precomputedWorldM?: Map<number, Vec3>
 ): EvaluatedPilotTrack | null {
-  if (!anchor.inHip88323 || anchor.mode === "offline" || bodies.length === 0) {
+  if (anchor.mode === "offline" || bodies.length === 0) {
     return null;
   }
 

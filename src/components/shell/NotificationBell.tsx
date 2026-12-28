@@ -52,31 +52,31 @@ export function NotificationBell() {
         aria-label="Event notifications"
         className={`relative p-1.5 border transition-colors cursor-pointer ${
           open
-            ? "border-[#3B9EFF]/60 bg-[#3B9EFF]/15 text-[#6CC6FF]"
-            : "border-[#242936] bg-[#090A0D] text-[#8B93A7] hover:text-[#6CC6FF] hover:border-[#3B9EFF]/60"
+            ? "border-accent/60 bg-accent/15 text-accent-hi"
+            : "border-hairline bg-surface-canvas text-ink-secondary hover:text-accent-hi hover:border-accent/60"
         }`}
       >
         <Bell className="w-3.5 h-3.5" />
         {unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-1 rounded-full bg-[#3B9EFF] text-[#07080B] text-[9px] font-mono-tabular font-bold flex items-center justify-center">
+          <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-1 rounded-full bg-accent text-action-ink text-micro font-mono-tabular font-bold flex items-center justify-center">
             {unreadCount > 9 ? "9+" : unreadCount}
           </span>
         )}
       </button>
 
       {open && (
-        <div className="fixed top-12 right-4 z-[70] w-96 max-w-[calc(100vw-2rem)] bg-[#11141C] border border-[#2B3345] shadow-[0_16px_40px_rgba(0,0,0,0.7)]">
-          <div className="px-3.5 py-2.5 border-b border-[#242936] flex items-center justify-between gap-2">
+        <div className="fixed top-12 right-4 z-[70] w-96 max-w-[calc(100vw-2rem)] bg-surface-panel border border-line-strong shadow-[0_16px_40px_rgba(0,0,0,0.7)]">
+          <div className="px-3.5 py-2.5 border-b border-hairline flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Bell className="w-3.5 h-3.5 text-[#6CC6FF]" />
-              <span className="text-xs font-display font-semibold text-[#EEF1F7]">
+              <Bell className="w-3.5 h-3.5 text-accent-hi" />
+              <span className="text-xs font-display font-semibold text-ink">
                 Event Feed
               </span>
-              <span className="text-[10px] font-mono-tabular text-[#656E85]">
+              <span className="text-micro font-mono-tabular text-ink-tertiary">
                 ({history.length})
               </span>
             </div>
-            <div className="flex items-center gap-1.5 text-[10px] font-mono-tabular">
+            <div className="flex items-center gap-1.5 text-micro font-mono-tabular">
               {isDev && (
                 <>
                   <button
@@ -91,7 +91,7 @@ export function NotificationBell() {
                         dedupeKey: `dev:test:${Date.now()}`,
                       })
                     }
-                    className="px-2 py-0.5 border border-[#3B9EFF]/45 bg-[#3B9EFF]/10 text-[#6CC6FF] hover:bg-[#3B9EFF]/20 cursor-pointer"
+                    className="px-2 py-0.5 border border-accent/45 bg-accent/10 text-accent-hi hover:bg-accent/20 cursor-pointer"
                   >
                     Test
                   </button>
@@ -113,7 +113,7 @@ export function NotificationBell() {
                         });
                       }, 3000);
                     }}
-                    className="px-2 py-0.5 border border-[#4FB39A]/45 bg-[#4FB39A]/10 text-[#4FB39A] hover:bg-[#4FB39A]/20 disabled:opacity-50 cursor-pointer"
+                    className="px-2 py-0.5 border border-status-complete/45 bg-status-complete/10 text-status-complete hover:bg-status-complete/20 disabled:opacity-50 cursor-pointer"
                   >
                     {delayArmed ? "3s..." : "Test 3s"}
                   </button>
@@ -124,7 +124,7 @@ export function NotificationBell() {
                   type="button"
                   onClick={clearHistory}
                   title="Clear notification history"
-                  className="p-1 border border-[#242936] text-[#8B93A7] hover:text-[#F04E5E] hover:border-[#D93848]/50 cursor-pointer"
+                  className="p-1 border border-hairline text-ink-secondary hover:text-status-warning hover:border-status-critical/50 cursor-pointer"
                 >
                   <Trash2 className="w-3 h-3" />
                 </button>
@@ -133,8 +133,8 @@ export function NotificationBell() {
           </div>
 
           {/* Category Mute Toggles */}
-          <div className="px-3.5 py-2 border-b border-[#242936] bg-[#0B0D12] space-y-1.5">
-            <div className="text-[9.5px] font-mono-tabular uppercase tracking-wider text-[#656E85]">
+          <div className="px-3.5 py-2 border-b border-hairline bg-surface-inset space-y-1.5">
+            <div className="text-micro font-mono-tabular uppercase tracking-wider text-ink-tertiary">
               Active Channels (click to mute)
             </div>
             <div className="flex flex-wrap gap-1">
@@ -146,10 +146,10 @@ export function NotificationBell() {
                     type="button"
                     onClick={() => toggleCategoryMute(c.category)}
                     title={c.description}
-                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-mono-tabular border cursor-pointer transition-colors ${
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-micro font-mono-tabular border cursor-pointer transition-colors ${
                       muted
-                        ? "border-[#242936] bg-[#07080B] text-[#5A6275] line-through"
-                        : "border-[#2B3345] bg-[#141821] text-[#C8D0E0] hover:border-[#3B9EFF]/60"
+                        ? "border-hairline bg-surface-canvas text-ink-tertiary line-through"
+                        : "border-line-strong bg-surface-elevated text-ink hover:border-accent/60"
                     }`}
                   >
                     {muted && <BellOff className="w-2.5 h-2.5" />}
@@ -161,9 +161,9 @@ export function NotificationBell() {
           </div>
 
           {/* Recent Events List */}
-          <div className="max-h-72 overflow-y-auto divide-y divide-[#1D2230]">
+          <div className="max-h-72 overflow-y-auto divide-y divide-hairline">
             {history.length === 0 ? (
-              <div className="px-3.5 py-6 text-center text-xs text-[#656E85]">
+              <div className="px-3.5 py-6 text-center text-xs text-ink-tertiary">
                 No colony events captured yet. New depots, completions, wars,
                 BGS shifts, and carrier jumps appear here automatically.
               </div>
@@ -181,17 +181,17 @@ export function NotificationBell() {
                     }
                     setOpen(false);
                   }}
-                  className="w-full text-left px-3.5 py-2.5 hover:bg-[#161B26] transition-colors cursor-pointer"
+                  className="w-full text-left px-3.5 py-2.5 hover:bg-surface-hover transition-colors cursor-pointer"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-display font-medium text-[#EEF1F7] truncate">
+                    <span className="text-caption font-display font-medium text-ink truncate">
                       {evt.title}
                     </span>
-                    <span className="text-[9px] font-mono-tabular uppercase text-[#656E85] shrink-0">
+                    <span className="text-micro font-mono-tabular uppercase text-ink-tertiary shrink-0">
                       {new Date(evt.createdAtMs).toISOString().slice(11, 19)} UTC
                     </span>
                   </div>
-                  <p className="text-[11px] text-[#9AA3B8] leading-snug mt-0.5">
+                  <p className="text-caption text-ink-secondary leading-snug mt-0.5">
                     {evt.detail}
                   </p>
                 </button>
