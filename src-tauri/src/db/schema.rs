@@ -231,6 +231,38 @@ pub fn initialize_schema_and_seed(conn: &Connection) -> Result<(), String> {
             PRIMARY KEY (epoch, recipient_user_id)
         );
 
+        CREATE TABLE IF NOT EXISTS comms_outbox (
+            message_id TEXT PRIMARY KEY,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            last_error TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS squadron_activity_totals (
+            user_id TEXT NOT NULL,
+            window_key TEXT NOT NULL,
+            cmdr_name TEXT NOT NULL,
+            colony_tons INTEGER NOT NULL DEFAULT 0,
+            colony_deliveries INTEGER NOT NULL DEFAULT 0,
+            colony_built_slots INTEGER NOT NULL DEFAULT 0,
+            mining_refined_tons INTEGER NOT NULL DEFAULT 0,
+            mining_raw_collected INTEGER NOT NULL DEFAULT 0,
+            mining_cores_cracked INTEGER NOT NULL DEFAULT 0,
+            missions_active INTEGER NOT NULL DEFAULT 0,
+            missions_completed INTEGER NOT NULL DEFAULT 0,
+            missions_failed INTEGER NOT NULL DEFAULT 0,
+            missions_abandoned INTEGER NOT NULL DEFAULT 0,
+            missions_reward_credits INTEGER NOT NULL DEFAULT 0,
+            missions_donated_credits INTEGER NOT NULL DEFAULT 0,
+            trade_bought_tons INTEGER NOT NULL DEFAULT 0,
+            trade_sold_tons INTEGER NOT NULL DEFAULT 0,
+            trade_realized_pnl_credits INTEGER NOT NULL DEFAULT 0,
+            last_activity_at TEXT,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, window_key)
+        );
+
         CREATE TABLE IF NOT EXISTS planet_captures (
             file_path TEXT PRIMARY KEY,
             file_name TEXT NOT NULL,

@@ -16,6 +16,7 @@ import {
   setActiveSystem,
   setJournalPath,
   setTelemetryPrivacy as ipcSetTelemetryPrivacy,
+  syncGlobalState as ipcSyncGlobalState,
   syncLivePresence as ipcSyncLivePresence,
   type SystemImportProgressEvent,
 } from "../lib/ipc";
@@ -37,6 +38,11 @@ import {
   loadPersistedChatEntries,
   savePersistedChatEntries,
 } from "../lib/relic/conversationMemory";
+import type {
+  OnlinePresenceMember,
+  RealtimeConnectionState,
+  TypingIndicatorEvent,
+} from "../lib/comms/realtime";
 import type {
   AiCoreStatus,
   AuthStatusBundle,
@@ -218,6 +224,9 @@ interface AppStoreState {
   commsUnreadCount: number;
   commsUnreadByRoom: Record<string, number>;
   commsRealtimeNonce: number;
+  realtimeStatus: RealtimeConnectionState;
+  onlinePresenceByUserId: Record<string, OnlinePresenceMember>;
+  typingByRoom: Record<string, TypingIndicatorEvent[]>;
   commsDrawer: CommsDrawerTarget | null;
   sourcingDrawer: SourcingDrawerTarget | null;
   pendingPlanningFocus: PlanningFocusRequest | null;
@@ -312,6 +321,11 @@ interface AppStoreState {
   incrementCommsUnread: (roomId?: string) => void;
   clearCommsUnread: (roomId?: string) => void;
   bumpCommsRealtime: () => void;
+  setRealtimeStatus: (status: RealtimeConnectionState) => void;
+  setOnlinePresence: (members: OnlinePresenceMember[]) => void;
+  recordTypingIndicator: (ev: TypingIndicatorEvent) => void;
+  pruneExpiredTyping: (nowMs?: number) => void;
+  resetSocialRuntimeState: () => void;
   openDirectMessage: (peerUserId: string) => void;
   openCommsDrawer: (target: CommsDrawerTarget) => void;
   closeCommsDrawer: () => void;
@@ -472,6 +486,9 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   commsUnreadCount: 0,
   commsUnreadByRoom: {},
   commsRealtimeNonce: 0,
+  realtimeStatus: "disconnected",
+  onlinePresenceByUserId: {},
+  typingByRoom: {},
   commsDrawer: null,
   sourcingDrawer: null,
   pendingPlanningFocus: null,
@@ -1174,6 +1191,53 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     }),
   bumpCommsRealtime: () =>
     set((s) => ({ commsRealtimeNonce: s.commsRealtimeNonce + 1 })),
+  setRealtimeStatus: (realtimeStatus) => set({ realtimeStatus }),
+  setOnlinePresence: (members) => {
+    const next: Record<string, OnlinePresenceMember> = {};
+    for (const m of members) {
+      next[m.userId] = m;
+    }
+    set({ onlinePresenceByUserId: next });
+  },
+  recordTypingIndicator: (ev) =>
+    set((s) => {
+      const existing = (s.typingByRoom[ev.roomId] ?? []).filter(
+        (item) => item.userId !== ev.userId && ev.atMs - item.atMs < 4_500
+      );
+      return {
+        typingByRoom: {
+          ...s.typingByRoom,
+          [ev.roomId]: [...existing, ev],
+        },
+      };
+    }),
+  pruneExpiredTyping: (nowMs = Date.now()) =>
+    set((s) => {
+      const keys = Object.keys(s.typingByRoom);
+      if (keys.length === 0) return s;
+      let changed = false;
+      const next: Record<string, TypingIndicatorEvent[]> = {};
+      for (const roomId of keys) {
+        const alive = (s.typingByRoom[roomId] ?? []).filter(
+          (item) => nowMs - item.atMs < 4_500
+        );
+        if (alive.length !== (s.typingByRoom[roomId] ?? []).length) {
+          changed = true;
+        }
+        if (alive.length > 0) {
+          next[roomId] = alive;
+        }
+      }
+      return changed ? { typingByRoom: next } : s;
+    }),
+  resetSocialRuntimeState: () =>
+    set({
+      commsUnreadCount: 0,
+      commsUnreadByRoom: {},
+      realtimeStatus: "disconnected",
+      onlinePresenceByUserId: {},
+      typingByRoom: {},
+    }),
 
   setSettingsOpen: (open) => set({ settingsOpen: open }),
   setSettingsTab: (tab) => set({ settingsTab: tab }),
@@ -1194,6 +1258,18 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     set({ activeLayer: layer });
     try {
       await persistActiveLayer(layer);
+      const st = get();
+      if (
+        layer === "global" &&
+        st.authStatus?.ytec.approved &&
+        !st.snapshot?.localOnlyMode
+      ) {
+        try {
+          await ipcSyncGlobalState();
+        } catch {
+          // Fall back to cached SQLite global layer if offline
+        }
+      }
       const snap = await getSystemSnapshot(layer);
       set((s) => {
         const staleSnapshot =

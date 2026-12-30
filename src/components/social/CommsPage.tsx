@@ -28,16 +28,23 @@ import {
   X,
 } from "lucide-react";
 import {
+  backupE2eeIdentity,
   deleteCommsMessage,
   getE2eeIdentity,
+  getE2eeKeyBackupStatus,
   getRealtimeAuthTicket,
+  getVoiceIceServers,
   listCommsMessages,
+  restoreE2eeIdentity,
+  retryCommsOutbox,
   rotateSquadronChannelKey,
   sendChannelMessage,
   sendEncryptedDm,
   setVoiceWingUrl,
+  syncCommsDelta,
   syncGlobalState,
 } from "../../lib/ipc";
+import { emitTypingIndicator } from "../../lib/comms/realtime";
 import { inferDepotBuildType } from "../../lib/trailblazers/planner";
 import { extractJumpTag, labelForJumpView } from "../../lib/comms/shareCard";
 import {
@@ -50,6 +57,7 @@ import type {
   CommsAttachment,
   CommsMessageDto,
   E2eeIdentityInfo,
+  E2eeKeyBackupStatus,
 } from "../../lib/types";
 import { useAppStore } from "../../store/appStore";
 
@@ -129,6 +137,9 @@ export function CommsPage() {
   const activeCommsPeerId = useAppStore((s) => s.activeCommsPeerId);
   const commsUnreadByRoom = useAppStore((s) => s.commsUnreadByRoom);
   const commsRealtimeNonce = useAppStore((s) => s.commsRealtimeNonce);
+  const realtimeStatus = useAppStore((s) => s.realtimeStatus);
+  const onlinePresenceByUserId = useAppStore((s) => s.onlinePresenceByUserId);
+  const typingByRoom = useAppStore((s) => s.typingByRoom);
   const setActiveCommsRoom = useAppStore((s) => s.setActiveCommsRoom);
   const setActiveView = useAppStore((s) => s.setActiveView);
   const setSelectedBodyId = useAppStore((s) => s.setSelectedBodyId);
@@ -152,7 +163,14 @@ export function CommsPage() {
 
   const [identity, setIdentity] = useState<E2eeIdentityInfo | null>(null);
   const [identityLoadErr, setIdentityLoadErr] = useState<string | null>(null);
+  const [backupStatus, setBackupStatus] = useState<E2eeKeyBackupStatus | null>(null);
+  const [vaultMode, setVaultMode] = useState<"closed" | "backup" | "restore">("closed");
+  const [vaultPassphrase, setVaultPassphrase] = useState("");
+  const [vaultBusy, setVaultBusy] = useState(false);
+  const [vaultNotice, setVaultNotice] = useState<string | null>(null);
   const [messages, setMessages] = useState<CommsMessageDto[]>([]);
+  const [pendingOutboxCount, setPendingOutboxCount] = useState(0);
+  const [retryingOutbox, setRetryingOutbox] = useState(false);
   const [safetyNumber, setSafetyNumber] = useState<string | null>(null);
   const [channelKeyEpoch, setChannelKeyEpoch] = useState<number | null>(null);
   const [channelKeyFp, setChannelKeyFp] = useState<string | null>(null);
@@ -353,12 +371,23 @@ export function CommsPage() {
     const client = voiceClientRef.current;
     if (!client) return;
     try {
-      const ticket = await getRealtimeAuthTicket();
+      const [ticket, customIce] = await Promise.all([
+        getRealtimeAuthTicket(),
+        getVoiceIceServers().catch(() => []),
+      ]);
       if (!ticket) {
         setErr("Sign in as an approved YTEC member to join Native Voice Wing.");
         return;
       }
-      await client.join(ticket, profile?.cmdrName ?? "YTEC Pilot");
+      const extraIceServers: RTCIceServer[] = customIce.map((s) => ({
+        urls: s.urls,
+        ...(s.username ? { username: s.username } : {}),
+        ...(s.credential ? { credential: s.credential } : {}),
+      }));
+      await client.join(ticket, profile?.cmdrName ?? "YTEC Pilot", {
+        extraIceServers,
+        fetchFreshTicket: getRealtimeAuthTicket,
+      });
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     }
@@ -441,6 +470,7 @@ export function CommsPage() {
       const bundle = await listCommsMessages(activeCommsRoomId, peerPub);
       if (seq !== loadRoomSeqRef.current) return;
       setMessages(bundle.messages);
+      setPendingOutboxCount(bundle.pendingOutboxCount ?? 0);
       setSafetyNumber(bundle.safetyNumber);
       setChannelKeyEpoch(bundle.channelKeyEpoch ?? null);
       setChannelKeyFp(bundle.channelKeyFingerprint ?? null);
@@ -516,20 +546,91 @@ export function CommsPage() {
       });
   }, []);
 
+  const refreshKeyBackupStatus = useCallback(async () => {
+    if (!authStatus?.ytec.approved || snapshot?.localOnlyMode) {
+      setBackupStatus(null);
+      return;
+    }
+    try {
+      const st = await getE2eeKeyBackupStatus();
+      setBackupStatus(st);
+    } catch {
+      // Non-fatal while offline
+    }
+  }, [authStatus?.ytec.approved, snapshot?.localOnlyMode]);
+
+  useEffect(() => {
+    void refreshKeyBackupStatus();
+  }, [refreshKeyBackupStatus, identity?.publicKeyB64]);
+
+  const handleVaultSubmit = async () => {
+    if (vaultBusy) return;
+    setVaultBusy(true);
+    setErr(null);
+    setVaultNotice(null);
+    try {
+      if (vaultMode === "backup") {
+        const st = await backupE2eeIdentity(vaultPassphrase);
+        setBackupStatus(st);
+        setVaultNotice(
+          `Encrypted key backup synced (${st.localFingerprint}). Enter the same recovery passphrase on your laptop to decrypt all history.`
+        );
+      } else if (vaultMode === "restore") {
+        const restored = await restoreE2eeIdentity(vaultPassphrase);
+        setIdentity(restored);
+        await refreshKeyBackupStatus();
+        await loadRoom();
+        setVaultNotice(
+          `Restored E2EE identity (${restored.fingerprint}). All matching DMs and Squadron dispatches are now unlocked on this device.`
+        );
+      }
+      setVaultPassphrase("");
+      setVaultMode("closed");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setVaultBusy(false);
+    }
+  };
+
+  const handleRetryOutbox = async () => {
+    setRetryingOutbox(true);
+    setErr(null);
+    try {
+      await retryCommsOutbox();
+      await loadRoom();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRetryingOutbox(false);
+    }
+  };
+
   useEffect(() => {
     void loadRoom();
   }, [loadRoom, commsRealtimeNonce]);
 
-  // Lightweight background refresh while Comms is open so new dispatches appear automatically
+  // Fallback delta sync only when Realtime WebSocket is disconnected/reconnecting
   useEffect(() => {
-    if (!authStatus?.ytec.signedIn || !authStatus.ytec.approved) return;
+    if (!authStatus?.ytec.signedIn || !authStatus.ytec.approved || snapshot?.localOnlyMode) {
+      return;
+    }
+    if (realtimeStatus === "connected") return;
     const id = window.setInterval(() => {
       if (document.visibilityState === "visible") {
-        void loadRoom();
+        void syncCommsDelta()
+          .then(() => loadRoom())
+          .catch(() => {});
       }
-    }, 8_000);
+    }, 25_000);
     return () => window.clearInterval(id);
-  }, [authStatus?.ytec.signedIn, authStatus?.ytec.approved, loadRoom]);
+  }, [
+    authStatus?.ytec.signedIn,
+    authStatus?.ytec.approved,
+    snapshot?.localOnlyMode,
+    realtimeStatus,
+    loadRoom,
+  ]);
 
   useEffect(() => {
     if (feedRef.current) {
@@ -909,9 +1010,19 @@ export function CommsPage() {
                 }`}
               >
                 <span className="flex items-center gap-1.5 min-w-0">
-                  {liveByCmdr.has(member.cmdrName.trim().toLowerCase()) ? (
+                  {onlinePresenceByUserId[member.userId] ||
+                  liveByCmdr.has(member.cmdrName.trim().toLowerCase()) ? (
                     <span
-                      title={`Live in system: ${liveByCmdr.get(member.cmdrName.trim().toLowerCase())}`}
+                      title={
+                        liveByCmdr.get(member.cmdrName.trim().toLowerCase()) ??
+                        [
+                          onlinePresenceByUserId[member.userId]?.shipType,
+                          onlinePresenceByUserId[member.userId]?.systemName,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ") ??
+                        "Online now"
+                      }
                       className="w-2 h-2 rounded-full bg-status-complete shrink-0"
                     />
                   ) : (
@@ -1192,6 +1303,48 @@ export function CommsPage() {
           </div>
 
           <div className="flex items-center gap-1.5 font-mono-tabular text-micro shrink-0">
+            {authStatus?.ytec.approved && !snapshot?.localOnlyMode && (
+              <span
+                title={
+                  realtimeStatus === "connected"
+                    ? "Live Realtime Gateway connected (instant messages, presence & typing)"
+                    : `Realtime Gateway: ${realtimeStatus}`
+                }
+                className={`px-2 py-1 border inline-flex items-center gap-1.5 whitespace-nowrap uppercase ${
+                  realtimeStatus === "connected"
+                    ? "border-status-complete/45 bg-status-complete/10 text-status-complete"
+                    : realtimeStatus === "reconnecting" || realtimeStatus === "connecting"
+                      ? "border-status-active/50 bg-status-active/10 text-status-active"
+                      : "border-hairline bg-surface-canvas text-ink-tertiary"
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    realtimeStatus === "connected"
+                      ? "bg-status-complete"
+                      : realtimeStatus === "reconnecting" || realtimeStatus === "connecting"
+                        ? "bg-status-active animate-pulse"
+                        : "bg-ink-tertiary"
+                  }`}
+                />
+                <span>
+                  {realtimeStatus === "connected"
+                    ? `LIVE · ${Math.max(1, Object.keys(onlinePresenceByUserId).length)} ONLINE`
+                    : realtimeStatus.toUpperCase()}
+                </span>
+              </span>
+            )}
+            {pendingOutboxCount > 0 && (
+              <button
+                type="button"
+                disabled={retryingOutbox}
+                onClick={() => void handleRetryOutbox()}
+                title="Retry queued outbound messages that failed to upload"
+                className="px-2 py-1 border border-status-active/60 bg-status-active/12 text-status-active hover:bg-status-active/20 uppercase whitespace-nowrap cursor-pointer disabled:opacity-40"
+              >
+                {retryingOutbox ? "Retrying..." : `Retry Queued (${pendingOutboxCount})`}
+              </button>
+            )}
             <div className="relative">
               <Search className="w-3 h-3 text-ink-tertiary absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -1323,54 +1476,148 @@ export function CommsPage() {
           </div>
         )}
 
-        {showKeyDetails && (
-          <div className="px-4 py-2 border-b border-status-complete/35 bg-status-complete/8 flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-micro shrink-0">
-            <div className="flex items-center gap-2 text-status-complete flex-wrap">
-              <KeyRound className="w-3.5 h-3.5 shrink-0" />
-              {isDmRoom ? (
-                <span>
-                  End-to-End Encrypted · Device key:{" "}
-                  <span
-                    className={
-                      identityLoadErr && !identity
-                        ? "text-status-warning"
-                        : "text-ink"
-                    }
-                  >
-                    {identityLoadErr && !identity
-                      ? identityLoadErr
-                      : (identity?.fingerprint ?? "initializing")}
-                  </span>
-                </span>
-              ) : (
-                <span>
-                  Squadron Channel E2EE ·{" "}
-                  <span className="text-ink">
-                    {channelKeyEpoch
-                      ? `Epoch #${channelKeyEpoch} · ${channelKeyFp ?? "verified"}`
-                      : "Initializes automatically on first dispatch"}
-                  </span>
-                </span>
-              )}
+        {backupStatus?.hasRemoteBackup && !backupStatus.matchesLocal && (
+          <div className="px-4 py-2 border-b border-status-active/45 bg-status-active/10 flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-micro shrink-0">
+            <div className="text-status-active">
+              Multi-Device E2EE Backup detected ({backupStatus.remoteFingerprint}) that differs from this PC ({backupStatus.localFingerprint}). Restore it to decrypt messages sent to your other device.
             </div>
-            {isDmRoom && safetyNumber ? (
-              <div className="text-ink">
-                SAFETY NUMBER:{" "}
-                <span className="text-status-complete font-semibold tracking-wider">
-                  {safetyNumber}
-                </span>
+            <button
+              type="button"
+              onClick={() => {
+                setShowKeyDetails(true);
+                setVaultMode("restore");
+              }}
+              className="px-2.5 py-1 border border-status-active/60 bg-surface-canvas text-status-active hover:bg-status-active/20 uppercase cursor-pointer"
+            >
+              Restore Key Backup
+            </button>
+          </div>
+        )}
+
+        {showKeyDetails && (
+          <div className="px-4 py-2 border-b border-status-complete/35 bg-status-complete/8 space-y-2 font-mono-tabular text-micro shrink-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-status-complete flex-wrap">
+                <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                {isDmRoom ? (
+                  <span>
+                    End-to-End Encrypted · Device key:{" "}
+                    <span
+                      className={
+                        identityLoadErr && !identity
+                          ? "text-status-warning"
+                          : "text-ink"
+                      }
+                    >
+                      {identityLoadErr && !identity
+                        ? identityLoadErr
+                        : (identity?.fingerprint ?? "initializing")}
+                    </span>
+                  </span>
+                ) : (
+                  <span>
+                    Squadron Channel E2EE ·{" "}
+                    <span className="text-ink">
+                      {channelKeyEpoch
+                        ? `Epoch #${channelKeyEpoch} · ${channelKeyFp ?? "verified"}`
+                        : "Initializes automatically on first dispatch"}
+                    </span>
+                  </span>
+                )}
               </div>
-            ) : !isDmRoom &&
-              (!authStatus?.ytec.signedIn || authStatus.ytec.role === "architect") ? (
-              <button
-                type="button"
-                disabled={rotatingChannelKey}
-                onClick={() => void handleRotateChannelKey()}
-                className="px-2 py-0.5 border border-status-complete/50 bg-surface-canvas text-status-complete hover:bg-status-complete/15 uppercase cursor-pointer disabled:opacity-40"
-              >
-                {rotatingChannelKey ? "Rotating..." : "Rotate Channel Key"}
-              </button>
-            ) : null}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {isDmRoom && safetyNumber ? (
+                  <div className="text-ink mr-1">
+                    SAFETY NUMBER:{" "}
+                    <span className="text-status-complete font-semibold tracking-wider">
+                      {safetyNumber}
+                    </span>
+                  </div>
+                ) : null}
+                {authStatus?.ytec.approved && !snapshot?.localOnlyMode && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setVaultMode((m) => (m === "backup" ? "closed" : "backup"))
+                      }
+                      className="px-2 py-0.5 border border-accent/50 bg-surface-canvas text-accent-hi hover:bg-accent/15 uppercase cursor-pointer"
+                    >
+                      {backupStatus?.matchesLocal ? "Update Key Backup" : "Back Up Key"}
+                    </button>
+                    {backupStatus?.hasRemoteBackup && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setVaultMode((m) => (m === "restore" ? "closed" : "restore"))
+                        }
+                        className="px-2 py-0.5 border border-status-active/55 bg-surface-canvas text-status-active hover:bg-status-active/15 uppercase cursor-pointer"
+                      >
+                        Restore Key
+                      </button>
+                    )}
+                  </>
+                )}
+                {!isDmRoom &&
+                (!authStatus?.ytec.signedIn || authStatus.ytec.role === "architect") ? (
+                  <button
+                    type="button"
+                    disabled={rotatingChannelKey}
+                    onClick={() => void handleRotateChannelKey()}
+                    className="px-2 py-0.5 border border-status-complete/50 bg-surface-canvas text-status-complete hover:bg-status-complete/15 uppercase cursor-pointer disabled:opacity-40"
+                  >
+                    {rotatingChannelKey ? "Rotating..." : "Rotate Channel Key"}
+                  </button>
+                ) : null}
+              </div>
+            </div>
+
+            {vaultNotice && (
+              <div className="px-2.5 py-1 border border-status-complete/45 bg-surface-canvas text-status-complete">
+                {vaultNotice}
+              </div>
+            )}
+
+            {vaultMode !== "closed" && (
+              <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-status-complete/25">
+                <span className="text-ink-secondary">
+                  {vaultMode === "backup"
+                    ? "Encrypt your X25519 key locally (PBKDF2-SHA256 + AES-256-GCM) for Desktop/Laptop sync:"
+                    : "Enter your Recovery Passphrase to unlock your backed-up X25519 key on this device:"}
+                </span>
+                <input
+                  type="password"
+                  value={vaultPassphrase}
+                  disabled={vaultBusy}
+                  onChange={(e) => setVaultPassphrase(e.target.value)}
+                  placeholder="Recovery passphrase (min 8 chars)"
+                  className="flex-1 min-w-[200px] bg-surface-canvas border border-hairline px-2 py-1 text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-accent"
+                />
+                <button
+                  type="button"
+                  disabled={vaultBusy || vaultPassphrase.length < 8}
+                  onClick={() => void handleVaultSubmit()}
+                  className="px-2.5 py-1 border border-status-complete/60 bg-status-complete/15 text-status-complete hover:bg-status-complete/25 uppercase cursor-pointer disabled:opacity-40"
+                >
+                  {vaultBusy
+                    ? "Working..."
+                    : vaultMode === "backup"
+                      ? "Encrypt & Upload"
+                      : "Decrypt & Restore"}
+                </button>
+                <button
+                  type="button"
+                  disabled={vaultBusy}
+                  onClick={() => {
+                    setVaultMode("closed");
+                    setVaultPassphrase("");
+                  }}
+                  className="px-2 py-1 border border-hairline text-ink-secondary uppercase cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -1537,6 +1784,18 @@ export function CommsPage() {
                         <span className="inline-flex items-center gap-0.5 px-1 border border-accent/45 text-accent-hi text-micro">
                           <Pin className="w-2.5 h-2.5" />
                           <span>PIN</span>
+                        </span>
+                      )}
+                      {m.deliveryState && m.deliveryState !== "sent" && (
+                        <span
+                          title={m.deliveryError ?? "Queued for automatic delivery retry"}
+                          className={`inline-flex items-center gap-0.5 px-1 border text-micro uppercase ${
+                            m.deliveryState === "failed"
+                              ? "border-status-critical/55 text-status-warning"
+                              : "border-status-active/55 text-status-active"
+                          }`}
+                        >
+                          {m.deliveryState === "failed" ? "RETRY NEEDED" : "QUEUED"}
                         </span>
                       )}
                     </div>
@@ -2056,6 +2315,15 @@ export function CommsPage() {
             </div>
           )}
 
+          {(typingByRoom[activeCommsRoomId] ?? []).length > 0 && (
+            <div className="text-micro font-mono-tabular text-accent-hi pb-1">
+              {(typingByRoom[activeCommsRoomId] ?? [])
+                .map((t) => `CMDR ${t.cmdrName}`)
+                .join(", ")}{" "}
+              {(typingByRoom[activeCommsRoomId] ?? []).length === 1 ? "is" : "are"} typing...
+            </div>
+          )}
+
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -2067,7 +2335,13 @@ export function CommsPage() {
               type="text"
               value={draft}
               disabled={sending}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setDraft(next);
+                if (next.trim().length > 0 && profile?.cmdrName) {
+                  emitTypingIndicator(activeCommsRoomId, profile.cmdrName);
+                }
+              }}
               placeholder={
                 isDmRoom
                   ? activeDmPeer?.userId === myUserId

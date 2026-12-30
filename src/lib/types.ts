@@ -427,6 +427,22 @@ export interface E2eeIdentityInfo {
   storedInKeyring: boolean;
 }
 
+export interface E2eeKeyBackupStatus {
+  hasRemoteBackup: boolean;
+  remotePubkeyB64: string | null;
+  remoteFingerprint: string | null;
+  localPubkeyB64: string;
+  localFingerprint: string;
+  matchesLocal: boolean;
+  updatedAt: string | null;
+}
+
+export interface VoiceIceServerConfig {
+  urls: string[];
+  username?: string | null;
+  credential?: string | null;
+}
+
 export type CommsAttachment =
   | {
       kind: "body";
@@ -491,6 +507,8 @@ export interface CommsMessageDto {
   text: string;
   encrypted: boolean;
   decryptionFailed: boolean;
+  deliveryState?: "sent" | "pending" | "failed" | string;
+  deliveryError?: string | null;
   attachment: CommsAttachment | null;
   createdAt: string;
 }
@@ -501,6 +519,7 @@ export interface CommsRoomBundle {
   voiceWingUrl: string | null;
   channelKeyEpoch?: number | null;
   channelKeyFingerprint?: string | null;
+  pendingOutboxCount?: number;
 }
 
 export interface SquadronChannelKeyInfo {
@@ -709,6 +728,50 @@ export interface ManagedSystem {
   adoptedAt: string;
 }
 
+export interface PilotActivityTotalsRow {
+  userId: string;
+  windowKey: string;
+  cmdrName: string;
+  colonyTons: number;
+  colonyDeliveries: number;
+  colonyBuiltSlots: number;
+  miningRefinedTons: number;
+  miningRawCollected: number;
+  miningCoresCracked: number;
+  missionsActive: number;
+  missionsCompleted: number;
+  missionsFailed: number;
+  missionsAbandoned: number;
+  missionsRewardCredits: number;
+  missionsDonatedCredits: number;
+  tradeBoughtTons: number;
+  tradeSoldTons: number;
+  tradeRealizedPnlCredits: number;
+  lastActivityAt?: string | null;
+  updatedAt: string;
+}
+
+export interface SquadronCollectiveTotals {
+  windowKey: string;
+  pilotCount: number;
+  colonyTons: number;
+  colonyDeliveries: number;
+  colonyBuiltSlots: number;
+  miningRefinedTons: number;
+  miningRawCollected: number;
+  miningCoresCracked: number;
+  missionsActive: number;
+  missionsCompleted: number;
+  missionsFailed: number;
+  missionsAbandoned: number;
+  missionsRewardCredits: number;
+  missionsDonatedCredits: number;
+  tradeBoughtTons: number;
+  tradeSoldTons: number;
+  tradeRealizedPnlCredits: number;
+  byPilot: PilotActivityTotalsRow[];
+}
+
 export interface SystemSnapshot {
   systemName: string;
   systemAddress: number;
@@ -741,6 +804,8 @@ export interface SystemSnapshot {
   importWarning?: string | null;
   /** Plan 42: current plotted route (NavRoute.json + route events). Null/absent when no route is plotted. */
   navRoute?: NavRouteSnapshot | null;
+  /** Stage 2 Collective YTEC Database: cross-pilot aggregated totals across approved squadron members. */
+  squadronTotals?: SquadronCollectiveTotals | null;
 }
 
 /** Plan 42: one plotted hop from NavRoute.json. starPos is Elite left-handed galactic LY [x, y, z]. */

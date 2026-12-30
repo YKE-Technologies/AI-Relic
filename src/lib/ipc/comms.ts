@@ -4,6 +4,7 @@ import type {
   CommsRoomBundle,
   CreateFlightLogInput,
   E2eeIdentityInfo,
+  E2eeKeyBackupStatus,
   FlightLogEntry,
   SquadronEventRecord,
   SquadronInitiative,
@@ -11,6 +12,7 @@ import type {
   UpdateFlightLogPatch,
   UpsertSquadronEventInput,
   UpsertSquadronInitiativeInput,
+  VoiceIceServerConfig,
 } from "../types";
 import { invoke, isTauriRuntime } from "./client";
 // --- Phase 8: Social Comms & Native Rust E2EE IPC ---
@@ -307,6 +309,80 @@ export async function getRealtimeAuthTicket(): Promise<RealtimeAuthTicket | null
     return invoke<RealtimeAuthTicket | null>("get_realtime_auth_ticket");
   }
   return null;
+}
+
+export async function syncCommsDelta(): Promise<number> {
+  if (isTauriRuntime()) {
+    return invoke<number>("sync_comms_delta");
+  }
+  return 0;
+}
+
+export async function retryCommsOutbox(): Promise<number> {
+  if (isTauriRuntime()) {
+    return invoke<number>("retry_comms_outbox");
+  }
+  return 0;
+}
+
+export async function distributeMissingChannelKeys(
+  targetUserId?: string | null
+): Promise<number> {
+  if (isTauriRuntime()) {
+    return invoke<number>("distribute_missing_channel_keys", {
+      targetUserId: targetUserId ?? null,
+    });
+  }
+  return 0;
+}
+
+export async function getE2eeKeyBackupStatus(): Promise<E2eeKeyBackupStatus> {
+  if (isTauriRuntime()) {
+    return invoke<E2eeKeyBackupStatus>("get_e2ee_key_backup_status");
+  }
+  return {
+    hasRemoteBackup: false,
+    remotePubkeyB64: null,
+    remoteFingerprint: null,
+    localPubkeyB64: "PREVIEW",
+    localFingerprint: "A4F2-9C18-7E01-44B9",
+    matchesLocal: false,
+    updatedAt: null,
+  };
+}
+
+export async function backupE2eeIdentity(
+  passphrase: string
+): Promise<E2eeKeyBackupStatus> {
+  if (isTauriRuntime()) {
+    return invoke<E2eeKeyBackupStatus>("backup_e2ee_identity", { passphrase });
+  }
+  throw new Error("E2EE key backup requires the desktop Tauri runtime.");
+}
+
+export async function restoreE2eeIdentity(
+  passphrase: string
+): Promise<E2eeIdentityInfo> {
+  if (isTauriRuntime()) {
+    return invoke<E2eeIdentityInfo>("restore_e2ee_identity", { passphrase });
+  }
+  throw new Error("E2EE key restore requires the desktop Tauri runtime.");
+}
+
+export async function getVoiceIceServers(): Promise<VoiceIceServerConfig[]> {
+  if (isTauriRuntime()) {
+    return invoke<VoiceIceServerConfig[]>("get_voice_ice_servers");
+  }
+  return [];
+}
+
+export async function setVoiceIceServers(
+  servers: VoiceIceServerConfig[]
+): Promise<VoiceIceServerConfig[]> {
+  if (isTauriRuntime()) {
+    return invoke<VoiceIceServerConfig[]>("set_voice_ice_servers", { servers });
+  }
+  return servers;
 }
 
 

@@ -4,9 +4,17 @@ export interface VoicePeerState {
   userId: string;
   cmdrName: string;
   connected: boolean;
+  connectionState: "connecting" | "connected" | "reconnecting" | "failed";
   muted: boolean;
   volume: number; // 0.0 .. 1.5
   hasVideo: boolean;
+}
+
+export interface VoiceJoinOptions {
+  /** Optional custom STUN/TURN servers (e.g. self-hosted coturn) merged with default STUN. */
+  extraIceServers?: RTCIceServer[];
+  /** Optional ticket refresher used to rotate the WebSocket JWT every 45 minutes. */
+  fetchFreshTicket?: () => Promise<RealtimeAuthTicket | null>;
 }
 
 export interface RemoteScreenStream {
@@ -37,16 +45,21 @@ interface SignalPayload {
   muted?: boolean;
 }
 
-const ICE_SERVERS: RTCIceServer[] = [
+const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   { urls: "stun:stun.l.google.com:19302" },
   { urls: "stun:stun1.l.google.com:19302" },
 ];
+
+const MAX_ICE_RESTARTS = 2;
 
 interface PeerConnEntry {
   userId: string;
   cmdrName: string;
   pc: RTCPeerConnection;
   connected: boolean;
+  connectionState: VoicePeerState["connectionState"];
+  iceRestartCount: number;
+  iceRestartTimer: ReturnType<typeof setTimeout> | null;
   muted: boolean;
   volume: number;
   audioEl: HTMLAudioElement;
@@ -58,20 +71,25 @@ interface PeerConnEntry {
 }
 
 /**
- * Stage A Native Built-In VOIP (Plan 13):
- * Zero-cost P2P WebRTC audio + screen-share mesh using Supabase Realtime Broadcast for SDP/ICE signaling.
- * WebView2 natively provides Opus audio, AEC, and DTLS-SRTP encryption.
+ * Stage A Native Built-In VOIP (Plan 13 + hardened NAT/ICE recovery):
+ * P2P WebRTC audio + screen-share mesh using Supabase Realtime Broadcast for SDP/ICE signaling.
+ * Supports configurable TURN/STUN relays, automatic ICE restart on transient drops, and
+ * 45-minute JWT refresh on the signaling WebSocket.
  */
 export class VoiceWingClient {
   private ws: WebSocket | null = null;
   private hbTimer: ReturnType<typeof setInterval> | null = null;
+  private tokenTimer: ReturnType<typeof setInterval> | null = null;
   private localStream: MediaStream | null = null;
   private localScreenStream: MediaStream | null = null;
   private audioCtx: AudioContext | null = null;
   private peers = new Map<string, PeerConnEntry>();
   /** Plan 55 M55.1 (D1): Queue ICE candidates arriving before a peer entry exists. */
   private earlyIce = new Map<string, RTCIceCandidateInit[]>();
+  private iceServers: RTCIceServer[] = DEFAULT_ICE_SERVERS;
+  private fetchFreshTicket: (() => Promise<RealtimeAuthTicket | null>) | null = null;
   private refCounter = 1;
+  private joinRef = "1";
   private joinNonce = 0;
   private ticket: RealtimeAuthTicket | null = null;
   private selfCmdr = "YTEC Pilot";
@@ -110,6 +128,7 @@ export class VoiceWingClient {
         userId: p.userId,
         cmdrName: p.cmdrName,
         connected: p.connected,
+        connectionState: p.connectionState,
         muted: p.muted,
         volume: p.volume,
         hasVideo: Boolean(p.remoteVideoStream),
@@ -117,11 +136,20 @@ export class VoiceWingClient {
     });
   }
 
-  async join(ticket: RealtimeAuthTicket, cmdrName: string): Promise<void> {
+  async join(
+    ticket: RealtimeAuthTicket,
+    cmdrName: string,
+    options?: VoiceJoinOptions
+  ): Promise<void> {
     this.leave();
     const myNonce = ++this.joinNonce;
     this.ticket = ticket;
     this.selfCmdr = cmdrName || "YTEC Pilot";
+    this.iceServers = [
+      ...DEFAULT_ICE_SERVERS,
+      ...(options?.extraIceServers ?? []),
+    ];
+    this.fetchFreshTicket = options?.fetchFreshTicket ?? null;
     this.status = "connecting";
     this.error = null;
     this.emit();
@@ -182,6 +210,7 @@ export class VoiceWingClient {
 
     ws.onopen = () => {
       if (this.ws !== ws) return;
+      this.joinRef = String(this.refCounter++);
       ws.send(
         JSON.stringify({
           topic: "realtime:ytec-voice-wing",
@@ -192,7 +221,8 @@ export class VoiceWingClient {
             },
             access_token: ticket.accessToken,
           },
-          ref: String(this.refCounter++),
+          ref: this.joinRef,
+          join_ref: this.joinRef,
         })
       );
 
@@ -208,6 +238,29 @@ export class VoiceWingClient {
           );
         }
       }, 25_000);
+
+      if (this.fetchFreshTicket) {
+        this.tokenTimer = globalThis.setInterval(() => {
+          if (this.ws !== ws || ws.readyState !== WebSocket.OPEN || !this.fetchFreshTicket) {
+            return;
+          }
+          void this.fetchFreshTicket()
+            .then((fresh) => {
+              if (!fresh || this.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
+              this.ticket = fresh;
+              ws.send(
+                JSON.stringify({
+                  topic: "realtime:ytec-voice-wing",
+                  event: "access_token",
+                  payload: { access_token: fresh.accessToken },
+                  ref: String(this.refCounter++),
+                  join_ref: this.joinRef,
+                })
+              );
+            })
+            .catch(() => {});
+        }, 45 * 60 * 1000);
+      }
 
       this.status = "connected";
       this.emit();
@@ -269,7 +322,7 @@ export class VoiceWingClient {
       return existing;
     }
 
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    const pc = new RTCPeerConnection({ iceServers: this.iceServers });
     const audioEl = document.createElement("audio");
     audioEl.autoplay = true;
     audioEl.muted = this.deafened;
@@ -282,6 +335,9 @@ export class VoiceWingClient {
       cmdrName: remoteCmdr || "YTEC Pilot",
       pc,
       connected: false,
+      connectionState: "connecting",
+      iceRestartCount: 0,
+      iceRestartTimer: null,
       muted: false,
       volume: 1.0,
       audioEl,
@@ -312,11 +368,75 @@ export class VoiceWingClient {
       }
     };
 
+    const clearRestartTimer = () => {
+      if (entry.iceRestartTimer !== null) {
+        globalThis.clearTimeout(entry.iceRestartTimer);
+        entry.iceRestartTimer = null;
+      }
+    };
+
+    const attemptIceRestart = async () => {
+      if (this.peers.get(remoteId) !== entry || !this.ticket) return;
+      if (entry.iceRestartCount >= MAX_ICE_RESTARTS) {
+        entry.connectionState = "failed";
+        this.removePeer(remoteId);
+        return;
+      }
+      entry.iceRestartCount += 1;
+      entry.connectionState = "reconnecting";
+      this.emit();
+      try {
+        if (typeof entry.pc.restartIce === "function") {
+          entry.pc.restartIce();
+        }
+        const offer = await entry.pc.createOffer({ iceRestart: true });
+        await entry.pc.setLocalDescription(offer);
+        this.sendSignal({
+          kind: "offer",
+          fromId: this.ticket.userId,
+          fromCmdr: this.selfCmdr,
+          toId: remoteId,
+          sdp: offer,
+        });
+      } catch {
+        // Wait for connectionState transition or peer renegotiation
+      }
+    };
+
     pc.onconnectionstatechange = () => {
-      entry.connected = pc.connectionState === "connected";
-      if (pc.connectionState === "failed" || pc.connectionState === "closed") {
+      const state = pc.connectionState;
+      if (state === "connected") {
+        clearRestartTimer();
+        entry.connected = true;
+        entry.connectionState = "connected";
+        entry.iceRestartCount = 0;
+        this.emit();
+      } else if (state === "disconnected") {
+        entry.connected = false;
+        entry.connectionState = "reconnecting";
+        this.emit();
+        if (entry.iceRestartTimer === null) {
+          entry.iceRestartTimer = globalThis.setTimeout(() => {
+            entry.iceRestartTimer = null;
+            if (entry.pc.connectionState === "disconnected") {
+              void attemptIceRestart();
+            }
+          }, 4_000);
+        }
+      } else if (state === "failed") {
+        clearRestartTimer();
+        entry.connected = false;
+        if (entry.iceRestartCount < MAX_ICE_RESTARTS) {
+          void attemptIceRestart();
+        } else {
+          this.removePeer(remoteId);
+        }
+      } else if (state === "closed") {
+        clearRestartTimer();
         this.removePeer(remoteId);
       } else {
+        entry.connected = false;
+        entry.connectionState = "connecting";
         this.emit();
       }
     };
@@ -370,6 +490,10 @@ export class VoiceWingClient {
     this.earlyIce.delete(remoteId);
     const entry = this.peers.get(remoteId);
     if (!entry) return;
+    if (entry.iceRestartTimer !== null) {
+      globalThis.clearTimeout(entry.iceRestartTimer);
+      entry.iceRestartTimer = null;
+    }
     try {
       entry.pc.close();
     } catch {
@@ -651,6 +775,11 @@ export class VoiceWingClient {
       globalThis.clearInterval(this.hbTimer);
       this.hbTimer = null;
     }
+    if (this.tokenTimer !== null) {
+      globalThis.clearInterval(this.tokenTimer);
+      this.tokenTimer = null;
+    }
+    this.fetchFreshTicket = null;
     if (this.ws) {
       try {
         this.ws.close();

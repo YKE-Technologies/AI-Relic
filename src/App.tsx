@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useRef } from "react";
 import {
   adaptWindowToDisplay,
+  distributeMissingChannelKeys,
   getCurrentDisplay,
   getRealtimeAuthTicket,
   listDisplays,
@@ -10,10 +11,14 @@ import {
   subscribeJournalPushEvents,
   subscribeSystemImportProgress,
   subscribeTelemetryPushEvents,
+  syncCommsDelta,
   syncGlobalState,
   syncLiveGalnet,
 } from "./lib/ipc";
-import { connectCommsRealtime } from "./lib/comms/realtime";
+import {
+  connectSocialGateway,
+  publishGatewayPresence,
+} from "./lib/comms/realtime";
 import {
   isWelcomeDismissed,
   WelcomeSignInModal,
@@ -333,13 +338,36 @@ export function App() {
         cleanupDisplay = unsub;
       }
     });
+    let journalPushTimer: number | null = null;
     void subscribeJournalPushEvents(() => {
       void refreshJournalStatus();
+      const st = useAppStore.getState();
+      if (
+        st.authStatus?.ytec.approved &&
+        !st.snapshot?.localOnlyMode &&
+        journalPushTimer === null
+      ) {
+        journalPushTimer = window.setTimeout(() => {
+          journalPushTimer = null;
+          const cur = useAppStore.getState();
+          if (cur.authStatus?.ytec.approved && !cur.snapshot?.localOnlyMode) {
+            void syncGlobalState()
+              .then(() => useAppStore.getState().loadSnapshot())
+              .catch(() => {});
+          }
+        }, 4_000);
+      }
     }).then((unsub) => {
       if (cancelled) {
         unsub();
       } else {
-        cleanupJournal = unsub;
+        cleanupJournal = () => {
+          if (journalPushTimer !== null) {
+            window.clearTimeout(journalPushTimer);
+            journalPushTimer = null;
+          }
+          unsub();
+        };
       }
     });
     void subscribeTelemetryPushEvents((snap) => {
@@ -435,15 +463,22 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
 
-    // Periodic 15-second multi-commander presence heartbeat when signed into YTEC Supabase
+    // Periodic multi-commander kinematic presence heartbeat when signed into YTEC Supabase.
+    // Runs every 45s while the Realtime Gateway is connected (instant online/offline lives on
+    // WebSocket Presence with zero Postgres writes) and 15s when reconnecting.
     // Plan 52 F-05: strictly paused while Hard Local-Only Mode is active.
+    let presenceTickCount = 0;
     const presenceTimer = window.setInterval(() => {
+      presenceTickCount += 1;
       const st = useAppStore.getState();
       if (
         st.authStatus?.ytec.signedIn &&
         st.authStatus.ytec.approved &&
         !st.snapshot?.localOnlyMode
       ) {
+        if (st.realtimeStatus === "connected" && presenceTickCount % 3 !== 0) {
+          return;
+        }
         void syncLivePresence();
       }
     }, 15_000);
@@ -597,8 +632,16 @@ export default App;
 function AppRealtimeAndWelcomeBridge() {
   const authStatus = useAppStore((s) => s.authStatus);
   const localOnlyMode = useAppStore((s) => s.snapshot?.localOnlyMode ?? false);
+  const activeProfile = useAppStore((s) => s.snapshot?.activeProfile ?? null);
+  const systemName = useAppStore((s) => s.snapshot?.systemName ?? null);
+  const selfAnchor = useAppStore((s) => s.liveTelemetry?.selfAnchor ?? null);
   const incrementCommsUnread = useAppStore((s) => s.incrementCommsUnread);
   const bumpCommsRealtime = useAppStore((s) => s.bumpCommsRealtime);
+  const setRealtimeStatus = useAppStore((s) => s.setRealtimeStatus);
+  const setOnlinePresence = useAppStore((s) => s.setOnlinePresence);
+  const recordTypingIndicator = useAppStore((s) => s.recordTypingIndicator);
+  const pruneExpiredTyping = useAppStore((s) => s.pruneExpiredTyping);
+  const resetSocialRuntimeState = useAppStore((s) => s.resetSocialRuntimeState);
   const signInModalOpen = useAppStore((s) => s.signInModalOpen);
   const setSignInModalOpen = useAppStore((s) => s.setSignInModalOpen);
 
@@ -612,12 +655,41 @@ function AppRealtimeAndWelcomeBridge() {
   }, [authStatus, setSignInModalOpen]);
 
   useEffect(() => {
-    if (!authStatus?.ytec.approved || localOnlyMode) return;
-    const disconnect = connectCommsRealtime(
+    if (!authStatus?.ytec.approved || localOnlyMode) {
+      resetSocialRuntimeState();
+      return;
+    }
+    const isArchitect = authStatus.ytec.role === "architect";
+    const curState = useAppStore.getState();
+    const initProf = curState.snapshot?.activeProfile;
+    const initAnchor = curState.liveTelemetry?.selfAnchor;
+    let opSyncTimer: number | null = null;
+    let opSyncInFlight = false;
+    const scheduleOperationalSync = (delayMs: number) => {
+      if (opSyncTimer !== null) return;
+      opSyncTimer = window.setTimeout(() => {
+        opSyncTimer = null;
+        if (opSyncInFlight) return;
+        const st = useAppStore.getState();
+        if (!st.authStatus?.ytec.approved || st.snapshot?.localOnlyMode) return;
+        opSyncInFlight = true;
+        void syncGlobalState()
+          .then(() => {
+            bumpCommsRealtime();
+            return useAppStore.getState().loadSnapshot();
+          })
+          .catch(() => {})
+          .finally(() => {
+            opSyncInFlight = false;
+          });
+      }, delayMs);
+    };
+
+    const gateway = connectSocialGateway(
       () => getRealtimeAuthTicket(),
       (ev, selfUserId) => {
         if (ev.senderId === selfUserId) return;
-        void syncGlobalState()
+        void syncCommsDelta()
           .then(() => {
             bumpCommsRealtime();
             const cur = useAppStore.getState();
@@ -642,17 +714,89 @@ function AppRealtimeAndWelcomeBridge() {
             }
           })
           .catch(() => {});
+      },
+      {
+        subscribeMembers: isArchitect,
+        initialPresence: {
+          cmdrName: initProf?.cmdrName ?? authStatus.ytec.cmdrName ?? "YTEC Pilot",
+          handle: initProf?.handle ?? null,
+          shipType: initAnchor?.shipType ?? null,
+          systemName: curState.snapshot?.systemName ?? null,
+          mode: initAnchor?.mode ?? null,
+        },
+        onStatusChange: (status) => setRealtimeStatus(status),
+        onPresenceChange: (members) => setOnlinePresence(members),
+        onTyping: (ev) => recordTypingIndicator(ev),
+        onConnected: () => {
+          // Pull full shared Global state automatically on boot, sign-in, and reconnect
+          scheduleOperationalSync(250);
+        },
+        onOperationalChange: () => {
+          // Debounce bursts from live plans/depots/carriers/claims/roleplay updates
+          scheduleOperationalSync(1_500);
+        },
+        onMessageDelete: () => {
+          void syncCommsDelta()
+            .then(() => bumpCommsRealtime())
+            .catch(() => {});
+        },
+        onMemberChange: () => {
+          window.dispatchEvent(new CustomEvent("airelic:approvals-changed"));
+        },
+        onChannelKeyChange: () => {
+          void syncCommsDelta()
+            .then(() => bumpCommsRealtime())
+            .catch(() => {});
+        },
+        onProfileKeyChange: (newcomerUserId) => {
+          void distributeMissingChannelKeys(newcomerUserId)
+            .then(() => useAppStore.getState().loadSnapshot())
+            .catch(() => {});
+        },
       }
     );
 
+    const typingPruneTimer = window.setInterval(() => {
+      pruneExpiredTyping(Date.now());
+    }, 2_000);
+
     return () => {
-      disconnect();
+      if (opSyncTimer !== null) window.clearTimeout(opSyncTimer);
+      window.clearInterval(typingPruneTimer);
+      gateway.disconnect();
     };
   }, [
     authStatus?.ytec.approved,
+    authStatus?.ytec.role,
+    authStatus?.ytec.cmdrName,
     localOnlyMode,
     incrementCommsUnread,
     bumpCommsRealtime,
+    setRealtimeStatus,
+    setOnlinePresence,
+    recordTypingIndicator,
+    pruneExpiredTyping,
+    resetSocialRuntimeState,
+  ]);
+
+  // Keep Realtime Presence metadata in sync with active ship, system, and flight mode
+  useEffect(() => {
+    if (!authStatus?.ytec.approved || localOnlyMode || !activeProfile) return;
+    publishGatewayPresence({
+      cmdrName: activeProfile.cmdrName,
+      handle: activeProfile.handle ?? null,
+      shipType: selfAnchor?.shipType ?? null,
+      systemName: systemName ?? null,
+      mode: selfAnchor?.mode ?? null,
+    });
+  }, [
+    authStatus?.ytec.approved,
+    localOnlyMode,
+    activeProfile?.cmdrName,
+    activeProfile?.handle,
+    selfAnchor?.shipType,
+    selfAnchor?.mode,
+    systemName,
   ]);
 
   if (!signInModalOpen) return null;

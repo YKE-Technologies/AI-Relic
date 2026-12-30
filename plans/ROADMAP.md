@@ -72,7 +72,7 @@ flowchart TD
   S14["Stage 14 (v1.7-v1.8.1): Operational Overhaul, FinTech Trade & Theme v2 (Done)<br/>Plans 79-83, 85"] --> S15
   S15["Stage 15 (v1.8.2-v1.9): Release AI Isolation, Bridge v2 & YTEC Roleplay (Done)<br/>Plans 86, 87"] --> S16
   S16["Stage 16 (Launch Gate): Squadron v1.0 Launch Readiness & Multi-User Polish<br/>Plan 88 (P0: NavRail, Zero-Friction Onboarding, Approvals, Shared Roleplay Sync, 2-Account QA)"] --> S17
-  S17["Post-Launch Backlog: Discord Relay, Event Engine, Milky Way Atlas & Corp Ledger<br/>Plan 89 (P1 Discord) · Plan 90 (P1 Events) · Plan 84 (P1 Atlas) · Plan 78 (Cloud Held)"]
+  S17["Post-Launch Backlog: Ergonomic UI v3, Discord Relay, Event Engine & Milky Way Atlas<br/>Plan 91 (P0 Ergonomics/Config) · Plan 89 (P1 Discord) · Plan 90 (P1 Events) · Plan 84 (P1 Atlas) · Plan 78 (Cloud Held)"]
 ```
 
 ---
@@ -187,4 +187,4 @@ Before advancing from any roadmap stage to the next (or moving a plan from `plan
 
 ## Post-Launch Backlog (`v1.9+`)
 **Status:** `planned` (`plans/backlog/`)
-**Linked Plans:** [[89-ytec-discord-relay-galnet-and-ops-dispatch]] (P1 server-side Discord Relay replacing the dead GalNet bot + anti-noise edit-in-place Hauling/Carrier/Initiative boards and Trade/Engineering/BGS digests, rack-portable), [[90-dynamic-cross-domain-squadron-event-engine]] (P1 Dynamic Cross-Domain Event Engine spanning Hauling, Mining, Engineering, Trade, Expedition Waypoints, BGS, and Roleplay with live contextual banners and Chronicle AARs), [[84-galactic-map-rebuild-lifetime-flight-history-and-rte-engine]] (P1 YTEC Living Atlas & lifetime flight history engine, awaiting Open Decisions D1–D3), [[78-unified-corporation-contribution-rewards-promotions]] (cloud sharing phase on hold).
+**Linked Plans:** [[91-ergonomic-reading-monochrome-additive-design-system-and-appearance-config]] (P0 6-pass spec: APCA-W3 + OKLCH monochrome base + additive chromatic/gradient engine, 12/13/14px ergonomic reading scale, 14-archetype Element Standard, and universal `appearance.json` Theme Studio), [[89-ytec-discord-relay-galnet-and-ops-dispatch]] (P1 server-side Discord Relay replacing the dead GalNet bot + anti-noise edit-in-place Hauling/Carrier/Initiative boards and Trade/Engineering/BGS digests, rack-portable), [[90-dynamic-cross-domain-squadron-event-engine]] (P1 Dynamic Cross-Domain Event Engine spanning Hauling, Mining, Engineering, Trade, Expedition Waypoints, BGS, and Roleplay with live contextual banners and Chronicle AARs), [[84-galactic-map-rebuild-lifetime-flight-history-and-rte-engine]] (P1 YTEC Living Atlas & lifetime flight history engine, awaiting Open Decisions D1–D3), [[78-unified-corporation-contribution-rewards-promotions]] (cloud sharing phase on hold).

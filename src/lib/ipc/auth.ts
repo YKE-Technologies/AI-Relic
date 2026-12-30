@@ -169,8 +169,12 @@ export async function listYtecMembersAdmin(): Promise<YtecMemberAdminRow[]> {
 export async function setYtecMemberApproval(
   userId: string,
   approved: boolean,
-  role: "architect" | "hauler" | "pending"
+  role: "architect" | "hauler"
 ): Promise<void> {
   return invoke<void>("set_ytec_member_approval", { userId, approved, role });
+}
+
+export async function removeYtecMemberAdmin(userId: string): Promise<void> {
+  return invoke<void>("remove_ytec_member_admin", { userId });
 }
 

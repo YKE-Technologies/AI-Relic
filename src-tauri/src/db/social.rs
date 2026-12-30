@@ -1,6 +1,7 @@
 use super::load_pilot_state;
 use super::types::{
-    CommsMessageRecord, SquadronChannelKeyRecord, UserProfile, UserProfilePatch,
+    CommsMessageRecord, PilotActivityTotalsRow, SquadronChannelKeyRecord,
+    SquadronCollectiveTotals, UserProfile, UserProfilePatch,
 };
 use crate::journal::models::PilotState;
 use chrono::Utc;
@@ -90,10 +91,98 @@ pub fn load_roster_profiles(conn: &Connection) -> Result<Vec<UserProfile>, Strin
         .map_err(|e| format!("query roster: {e}"))?
         .collect();
     let mut list = rows.map_err(|e| format!("collect roster: {e}"))?;
+    let synced_tons_by_uid: std::collections::HashMap<String, i64> = conn
+        .prepare(
+            "SELECT user_id, colony_tons FROM squadron_activity_totals WHERE window_key = 'all'",
+        )
+        .ok()
+        .and_then(|mut s| {
+            s.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
+                .ok()
+                .map(|it| it.filter_map(Result::ok).collect())
+        })
+        .unwrap_or_default();
     for p in &mut list {
-        p.total_delivered_tons = sum_delivered_tons_for_cmdr(conn, &p.cmdr_name);
+        let local_tons = sum_delivered_tons_for_cmdr(conn, &p.cmdr_name);
+        let synced_tons = synced_tons_by_uid.get(&p.user_id).copied().unwrap_or(0);
+        p.total_delivered_tons = local_tons.max(synced_tons);
     }
     Ok(list)
+}
+
+pub fn load_squadron_collective_totals(
+    conn: &Connection,
+    window_key: &str,
+) -> SquadronCollectiveTotals {
+    let mut out = SquadronCollectiveTotals {
+        window_key: window_key.to_string(),
+        ..Default::default()
+    };
+    let Ok(mut stmt) = conn.prepare(
+        r#"
+        SELECT user_id, window_key, cmdr_name,
+               colony_tons, colony_deliveries, colony_built_slots,
+               mining_refined_tons, mining_raw_collected, mining_cores_cracked,
+               missions_active, missions_completed, missions_failed, missions_abandoned,
+               missions_reward_credits, missions_donated_credits,
+               trade_bought_tons, trade_sold_tons, trade_realized_pnl_credits,
+               last_activity_at, updated_at
+        FROM squadron_activity_totals
+        WHERE window_key = ?1
+        ORDER BY colony_tons DESC, mining_refined_tons DESC, cmdr_name ASC
+        "#,
+    ) else {
+        return out;
+    };
+    let rows: Vec<PilotActivityTotalsRow> = stmt
+        .query_map(params![window_key], |r| {
+            Ok(PilotActivityTotalsRow {
+                user_id: r.get(0)?,
+                window_key: r.get(1)?,
+                cmdr_name: r.get(2)?,
+                colony_tons: r.get(3)?,
+                colony_deliveries: r.get(4)?,
+                colony_built_slots: r.get(5)?,
+                mining_refined_tons: r.get(6)?,
+                mining_raw_collected: r.get(7)?,
+                mining_cores_cracked: r.get(8)?,
+                missions_active: r.get(9)?,
+                missions_completed: r.get(10)?,
+                missions_failed: r.get(11)?,
+                missions_abandoned: r.get(12)?,
+                missions_reward_credits: r.get(13)?,
+                missions_donated_credits: r.get(14)?,
+                trade_bought_tons: r.get(15)?,
+                trade_sold_tons: r.get(16)?,
+                trade_realized_pnl_credits: r.get(17)?,
+                last_activity_at: r.get(18)?,
+                updated_at: r.get(19)?,
+            })
+        })
+        .ok()
+        .map(|it| it.filter_map(Result::ok).collect())
+        .unwrap_or_default();
+
+    out.pilot_count = rows.len();
+    for row in &rows {
+        out.colony_tons += row.colony_tons;
+        out.colony_deliveries += row.colony_deliveries;
+        out.colony_built_slots += row.colony_built_slots;
+        out.mining_refined_tons += row.mining_refined_tons;
+        out.mining_raw_collected += row.mining_raw_collected;
+        out.mining_cores_cracked += row.mining_cores_cracked;
+        out.missions_active += row.missions_active;
+        out.missions_completed += row.missions_completed;
+        out.missions_failed += row.missions_failed;
+        out.missions_abandoned += row.missions_abandoned;
+        out.missions_reward_credits += row.missions_reward_credits;
+        out.missions_donated_credits += row.missions_donated_credits;
+        out.trade_bought_tons += row.trade_bought_tons;
+        out.trade_sold_tons += row.trade_sold_tons;
+        out.trade_realized_pnl_credits += row.trade_realized_pnl_credits;
+    }
+    out.by_pilot = rows;
+    out
 }
 
 /// Migrates any locally customized fields & ownership from `local:default` into an
@@ -575,8 +664,128 @@ pub fn list_comms_messages_for_room(
 }
 
 pub fn delete_comms_message(conn: &Connection, id: &str) -> Result<(), String> {
+    let _ = conn.execute("DELETE FROM comms_outbox WHERE message_id = ?1", params![id]);
     conn.execute("DELETE FROM comms_messages WHERE id = ?1", params![id])
         .map_err(|e| format!("delete comms message {id}: {e}"))?;
+    Ok(())
+}
+
+pub fn load_comms_message_by_id(
+    conn: &Connection,
+    id: &str,
+) -> Result<Option<CommsMessageRecord>, String> {
+    conn.query_row(
+        r#"
+        SELECT id, room_id, room_kind, sender_id, sender_cmdr, sender_handle, recipient_id,
+               body_text, ciphertext_b64, nonce_b64, sender_pubkey_b64, recipient_pubkey_b64,
+               key_epoch, attachment_json, created_at
+        FROM comms_messages
+        WHERE id = ?1
+        "#,
+        params![id],
+        |r| {
+            Ok(CommsMessageRecord {
+                id: r.get(0)?,
+                room_id: r.get(1)?,
+                room_kind: r.get(2)?,
+                sender_id: r.get(3)?,
+                sender_cmdr: r.get(4)?,
+                sender_handle: r.get(5)?,
+                recipient_id: r.get(6)?,
+                body_text: r.get(7)?,
+                ciphertext_b64: r.get(8)?,
+                nonce_b64: r.get(9)?,
+                sender_pubkey_b64: r.get(10)?,
+                recipient_pubkey_b64: r.get(11)?,
+                key_epoch: r.get(12)?,
+                attachment_json: r.get(13)?,
+                created_at: r.get(14)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(|e| format!("load comms message by id: {e}"))
+}
+
+#[derive(Debug, Clone)]
+pub struct CommsOutboxEntry {
+    pub message_id: String,
+    pub attempts: i64,
+    pub last_error: Option<String>,
+}
+
+pub fn enqueue_comms_outbox(
+    conn: &Connection,
+    message_id: &str,
+    last_error: Option<&str>,
+) -> Result<(), String> {
+    let now = Utc::now().to_rfc3339();
+    conn.execute(
+        r#"
+        INSERT INTO comms_outbox (message_id, attempts, last_error, created_at, updated_at)
+        VALUES (?1, 1, ?2, ?3, ?3)
+        ON CONFLICT(message_id) DO UPDATE SET
+            attempts = comms_outbox.attempts + 1,
+            last_error = excluded.last_error,
+            updated_at = excluded.updated_at
+        "#,
+        params![message_id, last_error, now],
+    )
+    .map_err(|e| format!("enqueue comms_outbox: {e}"))?;
+    Ok(())
+}
+
+pub fn remove_comms_outbox(conn: &Connection, message_id: &str) -> Result<(), String> {
+    conn.execute(
+        "DELETE FROM comms_outbox WHERE message_id = ?1",
+        params![message_id],
+    )
+    .map_err(|e| format!("remove comms_outbox: {e}"))?;
+    Ok(())
+}
+
+pub fn load_comms_outbox_entries(conn: &Connection) -> Vec<CommsOutboxEntry> {
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT message_id, attempts, last_error FROM comms_outbox ORDER BY created_at ASC",
+    ) else {
+        return Vec::new();
+    };
+    stmt.query_map([], |r| {
+        Ok(CommsOutboxEntry {
+            message_id: r.get(0)?,
+            attempts: r.get(1)?,
+            last_error: r.get(2)?,
+        })
+    })
+    .ok()
+    .map(|rows| rows.filter_map(Result::ok).collect())
+    .unwrap_or_default()
+}
+
+pub fn load_comms_outbox_map(
+    conn: &Connection,
+) -> std::collections::HashMap<String, CommsOutboxEntry> {
+    load_comms_outbox_entries(conn)
+        .into_iter()
+        .map(|e| (e.message_id.clone(), e))
+        .collect()
+}
+
+/// Clears strictly remote-backed social caches on account sign-out or account switch
+/// so another account signing in on the same PC never sees stale messages or wrapped keys.
+/// Local journals, career history, hangar, construction plans, and local logs remain untouched.
+pub fn clear_remote_social_cache_on_sign_out(conn: &Connection) -> Result<(), String> {
+    conn.execute_batch(
+        r#"
+        DELETE FROM comms_messages;
+        DELETE FROM comms_outbox;
+        DELETE FROM squadron_channel_keys;
+        DELETE FROM squadron_activity_totals;
+        "#,
+    )
+    .map_err(|e| format!("clear remote social cache: {e}"))?;
+    let _ = super::set_setting_str(conn, COMMS_TOMBSTONES_KEY, "[]");
+    let _ = clear_channel_key_rewrap_pending(conn);
     Ok(())
 }
 
@@ -809,5 +1018,46 @@ mod social_audit_tests {
         let recent = list_comms_messages_for_room(&conn, "channel:colony-ops", 3).unwrap();
         let ids: Vec<&str> = recent.iter().map(|m| m.id.as_str()).collect();
         assert_eq!(ids, vec!["m-3", "m-4", "m-5"]);
+    }
+
+    #[test]
+    fn comms_outbox_tracks_retries_and_sign_out_clears_remote_social_cache() {
+        let conn = Connection::open_in_memory().unwrap();
+        initialize_schema_and_seed(&conn).unwrap();
+
+        let rec = CommsMessageRecord {
+            id: "dm-outbox-1".to_string(),
+            room_id: "dm:a__b".to_string(),
+            room_kind: "dm".to_string(),
+            sender_id: "a".to_string(),
+            sender_cmdr: "CMDR A".to_string(),
+            sender_handle: None,
+            recipient_id: Some("b".to_string()),
+            body_text: None,
+            ciphertext_b64: Some("ct".to_string()),
+            nonce_b64: Some("nonce".to_string()),
+            sender_pubkey_b64: Some("spub".to_string()),
+            recipient_pubkey_b64: Some("rpub".to_string()),
+            key_epoch: None,
+            attachment_json: None,
+            created_at: "2026-12-30T12:00:00Z".to_string(),
+        };
+        insert_comms_message(&conn, &rec).unwrap();
+        enqueue_comms_outbox(&conn, &rec.id, Some("network timeout")).unwrap();
+        enqueue_comms_outbox(&conn, &rec.id, Some("still offline")).unwrap();
+
+        let map = load_comms_outbox_map(&conn);
+        let entry = map.get("dm-outbox-1").expect("outbox row present");
+        assert_eq!(entry.attempts, 2);
+        assert_eq!(entry.last_error.as_deref(), Some("still offline"));
+
+        let loaded = load_comms_message_by_id(&conn, "dm-outbox-1")
+            .unwrap()
+            .expect("message present");
+        assert_eq!(loaded.room_id, "dm:a__b");
+
+        clear_remote_social_cache_on_sign_out(&conn).unwrap();
+        assert!(load_comms_outbox_entries(&conn).is_empty());
+        assert!(load_comms_message_by_id(&conn, "dm-outbox-1").unwrap().is_none());
     }
 }

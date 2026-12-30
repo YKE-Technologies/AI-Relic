@@ -141,9 +141,23 @@ fn jwt_expires_within_secs(token: &str, margin_secs: i64) -> bool {
     Utc::now().timestamp() + margin_secs >= exp
 }
 
+static REFRESH_LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
+
+fn refresh_lock() -> &'static tokio::sync::Mutex<()> {
+    REFRESH_LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
 /// Returns the active YTEC Supabase session, transparently refreshing the 1-hour JWT
 /// via `grant_type=refresh_token` whenever it is within 3 minutes of expiry.
+/// Serialized via `REFRESH_LOCK` so concurrent callers (presence, approvals, realtime, sync)
+/// never race the same single-use Supabase refresh token.
 pub async fn ensure_fresh_session() -> Option<YtecSession> {
+    let session = load_session()?;
+    if !session.approved || !jwt_expires_within_secs(&session.access_token, 180) {
+        return Some(session);
+    }
+    let _guard = refresh_lock().lock().await;
+    // Double-check after acquiring lock in case another task already refreshed the session.
     let mut session = load_session()?;
     if !session.approved || !jwt_expires_within_secs(&session.access_token, 180) {
         return Some(session);
@@ -151,15 +165,11 @@ pub async fn ensure_fresh_session() -> Option<YtecSession> {
     let Some(ref refresh_tok) = session.refresh_token else {
         return Some(session);
     };
-    let Ok(client) = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(12))
-        .build()
-    else {
-        return Some(session);
-    };
+    let client = crate::shared_http_client();
     let base = session.supabase_url.trim_end_matches('/');
     let Ok(resp) = client
         .post(format!("{base}/auth/v1/token?grant_type=refresh_token"))
+        .timeout(std::time::Duration::from_secs(12))
         .header("apikey", &session.anon_key)
         .json(&json!({ "refresh_token": refresh_tok }))
         .send()
@@ -175,6 +185,40 @@ pub async fn ensure_fresh_session() -> Option<YtecSession> {
             session.access_token = new_access.to_string();
             if let Some(new_refresh) = body.get("refresh_token").and_then(Value::as_str) {
                 session.refresh_token = Some(new_refresh.to_string());
+            }
+            // Refresh live role/approval state from `ytec_members` so promotions or revocations propagate.
+            let encoded_uid: String =
+                url::form_urlencoded::byte_serialize(session.user_id.as_bytes()).collect();
+            if let Ok(mem_resp) = client
+                .get(format!(
+                    "{base}/rest/v1/ytec_members?user_id=eq.{encoded_uid}&select=cmdr_name,role,approved"
+                ))
+                .timeout(std::time::Duration::from_secs(8))
+                .header("apikey", &session.anon_key)
+                .bearer_auth(&session.access_token)
+                .send()
+                .await
+            {
+                if mem_resp.status().is_success() {
+                    if let Ok(rows) = mem_resp.json::<Vec<Value>>().await {
+                        if let Some(row) = rows.first() {
+                            if let Some(approved) = row.get("approved").and_then(Value::as_bool) {
+                                session.approved = approved;
+                            }
+                            if let Some(role) = row.get("role").and_then(Value::as_str) {
+                                session.role = role.to_string();
+                            }
+                            if let Some(cmdr) = row
+                                .get("cmdr_name")
+                                .and_then(Value::as_str)
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                            {
+                                session.cmdr_name = Some(cmdr.to_string());
+                            }
+                        }
+                    }
+                }
             }
             let _ = save_session(&session);
         }

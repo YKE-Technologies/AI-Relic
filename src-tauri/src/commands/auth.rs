@@ -147,13 +147,31 @@ pub(super) fn load_ytec_supabase_config(state: &State<'_, AppState>) -> Result<(
     ))
 }
 
+fn isolate_social_cache_if_account_changed(
+    state: &State<'_, AppState>,
+    previous_user_id: Option<&str>,
+    next_user_id: &str,
+) {
+    if previous_user_id.is_some_and(|prev| prev != next_user_id) {
+        if let Ok(conn) = state.db.lock() {
+            let _ = db::clear_remote_social_cache_on_sign_out(&conn);
+        }
+        if let Ok(mut rt) = state.live_telemetry.lock() {
+            rt.remote_anchors.clear();
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn sign_in_discord_ytec(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<YtecAuthStatus, String> {
+    let prev_uid = discord_ytec::load_session().map(|s| s.user_id);
     let (url, anon) = load_ytec_supabase_config(&state)?;
     let session = discord_ytec::run_discord_oauth_login(&url, &anon).await?;
+    isolate_social_cache_if_account_changed(&state, prev_uid.as_deref(), &session.user_id);
+    publish_identity_if_approved(&state, &session).await;
     sync_ai_core_to_active_account(&app, &state);
     Ok(session.to_auth_status())
 }
@@ -165,9 +183,12 @@ pub async fn sign_in_email_ytec(
     email: String,
     password: String,
 ) -> Result<YtecAuthStatus, String> {
+    let prev_uid = discord_ytec::load_session().map(|s| s.user_id);
     let (url, anon) = load_ytec_supabase_config(&state)?;
     let session =
         discord_ytec::sign_in_with_email_password(&url, &anon, &email, &password).await?;
+    isolate_social_cache_if_account_changed(&state, prev_uid.as_deref(), &session.user_id);
+    publish_identity_if_approved(&state, &session).await;
     sync_ai_core_to_active_account(&app, &state);
     Ok(session.to_auth_status())
 }
@@ -180,6 +201,7 @@ pub async fn sign_up_email_ytec(
     password: String,
     cmdr_name: Option<String>,
 ) -> Result<YtecEmailSignUpResult, String> {
+    let prev_uid = discord_ytec::load_session().map(|s| s.user_id);
     let (url, anon) = load_ytec_supabase_config(&state)?;
     let result = discord_ytec::sign_up_with_email_password(
         &url,
@@ -190,6 +212,12 @@ pub async fn sign_up_email_ytec(
     )
     .await?;
     if result.status == "signed_in" {
+        if let Some(ref uid) = result.user_id {
+            isolate_social_cache_if_account_changed(&state, prev_uid.as_deref(), uid);
+        }
+        if let Some(sess) = discord_ytec::load_session() {
+            publish_identity_if_approved(&state, &sess).await;
+        }
         sync_ai_core_to_active_account(&app, &state);
     }
     Ok(result)
@@ -215,6 +243,9 @@ pub async fn verify_email_signup_ytec(
     let result =
         discord_ytec::verify_email_signup_code(&url, &anon, &email, &code_or_link).await?;
     if result.status == "signed_in" {
+        if let Some(sess) = discord_ytec::load_session() {
+            publish_identity_if_approved(&state, &sess).await;
+        }
         sync_ai_core_to_active_account(&app, &state);
     }
     Ok(result)
@@ -246,6 +277,12 @@ pub async fn update_ytec_password(new_password: String) -> Result<String, String
 #[tauri::command]
 pub fn sign_out_ytec(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     discord_ytec::sign_out()?;
+    if let Ok(conn) = state.db.lock() {
+        let _ = db::clear_remote_social_cache_on_sign_out(&conn);
+    }
+    if let Ok(mut rt) = state.live_telemetry.lock() {
+        rt.remote_anchors.clear();
+    }
     sync_ai_core_to_active_account(&app, &state);
     Ok(())
 }
@@ -325,23 +362,76 @@ pub async fn sync_global_state(
         }
     }
 
-    let (managed_names, depots, depot_link_meta, carriers) = {
+    let (
+        managed_systems_local,
+        colony_regions_local,
+        managed_names,
+        depots,
+        depot_link_meta,
+        carriers,
+        local_bgs_push,
+        local_markets_push,
+        local_stations_push,
+        local_activity_push,
+    ) = {
         let conn = state
             .db
             .lock()
             .map_err(|_| "Database lock poisoned".to_string())?;
-        let managed_names: Vec<String> = db::list_managed_systems(&conn)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|m| m.name)
-            .collect();
+        let managed_list = db::list_managed_systems(&conn).unwrap_or_default();
+        let regions_list = db::list_colony_regions(&conn).unwrap_or_default();
+        let managed_names: Vec<String> = managed_list.iter().map(|m| m.name.clone()).collect();
+        let fallback_cmdr = session
+            .cmdr_name
+            .as_deref()
+            .unwrap_or("YTEC Pilot");
         (
+            managed_list,
+            regions_list,
             managed_names,
             db::load_all_active_depots_with_system(&conn)?,
             db::load_depot_link_sync_meta(&conn)?,
             db::load_fleet_carriers(&conn)?,
+            ytec_client::collect_local_bgs_snapshots_for_push(&conn, 60),
+            ytec_client::collect_local_station_markets_for_push(&conn, 40),
+            ytec_client::collect_local_system_stations_for_push(&conn, 150),
+            ytec_client::build_local_pilot_activity_totals_for_push(
+                &conn,
+                &session.user_id,
+                fallback_cmdr,
+            ),
         )
     };
+
+    // Architects also propagate any locally imported managed_systems & colony_regions to the YTEC cloud
+    if session.role == "architect" {
+        if !colony_regions_local.is_empty() {
+            let _ = ytec_client::push_colony_regions_batch(
+                &session,
+                &colony_regions_local,
+                session.cmdr_name.as_deref(),
+            )
+            .await;
+        }
+        if !managed_systems_local.is_empty() {
+            let _ = ytec_client::push_managed_systems_batch(
+                &session,
+                &managed_systems_local,
+                session.cmdr_name.as_deref(),
+            )
+            .await;
+        }
+    }
+
+    // Stage 2 Collective Database push (BGS, atomic markets, observed stations, owner-partitioned totals)
+    ytec_client::push_ytec_collective_tables(
+        &session,
+        &local_bgs_push,
+        &local_markets_push,
+        &local_stations_push,
+        &local_activity_push,
+    )
+    .await;
 
     let (plans, g_depots, g_carriers, g_claims) = ytec_client::sync_global_ytec(
         &session,
@@ -351,12 +441,22 @@ pub async fn sync_global_state(
         &carriers,
     )
     .await?;
-    // Plan 54 (D1 & D2): retry any pending remote comms deletes and pending E2EE channel-key
-    // re-wraps BEFORE fetching and merging remote state so neither can resurrect or overwrite.
+    // Plan 54 (D1 & D2) + Social Outbox: flush queued outbound messages, retry pending remote
+    // comms deletes, and push pending E2EE channel-key re-wraps BEFORE fetching remote state.
+    let _ = flush_comms_outbox(&state, &session).await;
     retry_pending_comms_deletes(&state, &session).await;
     retry_pending_channel_key_rewrap(&state, &session).await;
 
-    let (g_regions, g_managed, g_squadron, g_profiles, g_channel_keys, g_comms, g_roleplay) = tokio::join!(
+    let (
+        g_regions,
+        g_managed,
+        g_squadron,
+        g_profiles,
+        g_channel_keys,
+        g_comms,
+        g_roleplay,
+        g_collective,
+    ) = tokio::join!(
         ytec_client::pull_colony_regions(&session),
         ytec_client::pull_managed_systems(&session),
         ytec_client::pull_squadron_registry(&session),
@@ -364,16 +464,16 @@ pub async fn sync_global_state(
         ytec_client::fetch_channel_key_envelopes(&session),
         ytec_client::fetch_comms_messages(&session),
         ytec_client::pull_squadron_roleplay_tables(&session),
+        ytec_client::pull_ytec_collective_tables(&session),
     );
-    let current_pubkey = e2ee::load_or_create_identity()
-        .ok()
-        .map(|(_, info)| info.public_key_b64);
-
     let (summary, local_initiatives_for_push, cmdr_for_push) = {
         let conn = state
             .db
             .lock()
             .map_err(|_| "Database lock poisoned".to_string())?;
+        let current_pubkey = ensure_profile_pubkey(&conn, Some(&session))
+            .ok()
+            .map(|(_, _, info)| info.public_key_b64);
         let s = ytec_client::apply_global_sync_to_sqlite(
             &conn, &plans, &g_depots, &g_carriers, &g_claims,
         )?;
@@ -412,6 +512,13 @@ pub async fn sync_global_state(
             &g_roleplay.3,
             &g_roleplay.4,
         );
+        let _ = ytec_client::merge_ytec_collective_into_sqlite(
+            &conn,
+            &g_collective.0,
+            &g_collective.1,
+            &g_collective.2,
+            &g_collective.3,
+        );
         let inits = db::list_squadron_initiatives(&conn).unwrap_or_default();
         let cmdr = session
             .cmdr_name
@@ -432,6 +539,10 @@ pub async fn sync_global_state(
             .await;
         }
     }
+
+    // Zero-click E2EE mesh: ensure own pubkey is published and wrap active channel key for any newcomers.
+    publish_identity_if_approved(&state, &session).await;
+    let _ = auto_distribute_channel_keys_for_missing_members(&state, &session, None).await;
 
     let _ = app.emit("sync://status", &summary);
     Ok(summary)

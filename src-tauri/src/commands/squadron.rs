@@ -1210,6 +1210,21 @@ pub async fn set_ytec_member_approval(
 }
 
 #[tauri::command]
+pub async fn remove_ytec_member_admin(
+    state: State<'_, AppState>,
+    user_id: String,
+) -> Result<(), String> {
+    {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        db::require_online_mode(&conn)?;
+    }
+    let session = discord_ytec::ensure_fresh_session()
+        .await
+        .ok_or_else(|| "Sign in to YKE Technologies Cloud first.".to_string())?;
+    ytec_client::remove_ytec_member_admin(&session, &user_id).await
+}
+
+#[tauri::command]
 pub fn get_squadron_roleplay_bundle(
     state: State<'_, AppState>,
 ) -> Result<db::SquadronRoleplayBundle, String> {

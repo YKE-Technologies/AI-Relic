@@ -398,6 +398,54 @@ pub struct ManagedSystem {
     pub adopted_at: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PilotActivityTotalsRow {
+    pub user_id: String,
+    pub window_key: String,
+    pub cmdr_name: String,
+    pub colony_tons: i64,
+    pub colony_deliveries: i64,
+    pub colony_built_slots: i64,
+    pub mining_refined_tons: i64,
+    pub mining_raw_collected: i64,
+    pub mining_cores_cracked: i64,
+    pub missions_active: i64,
+    pub missions_completed: i64,
+    pub missions_failed: i64,
+    pub missions_abandoned: i64,
+    pub missions_reward_credits: i64,
+    pub missions_donated_credits: i64,
+    pub trade_bought_tons: i64,
+    pub trade_sold_tons: i64,
+    pub trade_realized_pnl_credits: i64,
+    pub last_activity_at: Option<String>,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SquadronCollectiveTotals {
+    pub window_key: String,
+    pub pilot_count: usize,
+    pub colony_tons: i64,
+    pub colony_deliveries: i64,
+    pub colony_built_slots: i64,
+    pub mining_refined_tons: i64,
+    pub mining_raw_collected: i64,
+    pub mining_cores_cracked: i64,
+    pub missions_active: i64,
+    pub missions_completed: i64,
+    pub missions_failed: i64,
+    pub missions_abandoned: i64,
+    pub missions_reward_credits: i64,
+    pub missions_donated_credits: i64,
+    pub trade_bought_tons: i64,
+    pub trade_sold_tons: i64,
+    pub trade_realized_pnl_credits: i64,
+    pub by_pilot: Vec<PilotActivityTotalsRow>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SystemSnapshot {
@@ -431,4 +479,7 @@ pub struct SystemSnapshot {
     /// Plan 42: current plotted route (NavRoute.json + route events). None when no route is plotted.
     #[serde(default)]
     pub nav_route: Option<crate::journal::nav_route::NavRouteSnapshot>,
+    /// Stage 2 Collective YTEC Database: aggregated cross-pilot activity totals across all approved members.
+    #[serde(default)]
+    pub squadron_totals: Option<SquadronCollectiveTotals>,
 }

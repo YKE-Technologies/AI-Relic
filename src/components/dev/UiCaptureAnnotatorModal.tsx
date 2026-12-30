@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  appendDevNote,
   deleteUiReviewSnapshot,
   listUiReviewSnapshots,
   readUiReviewSnapshot,
@@ -174,6 +175,7 @@ function formatStamp(ms: number): string {
 export interface UiCaptureAnnotatorModalProps {
   open: boolean;
   initialStem: string | null;
+  activeView?: string;
   onClose: () => void;
   onRequestCaptureNow: () => Promise<string | null>;
 }
@@ -181,10 +183,12 @@ export interface UiCaptureAnnotatorModalProps {
 export function UiCaptureAnnotatorModal({
   open,
   initialStem,
+  activeView,
   onClose,
   onRequestCaptureNow,
 }: UiCaptureAnnotatorModalProps) {
   const [items, setItems] = useState<UiReviewSnapshotInfo[]>([]);
+  const [pageFilter, setPageFilter] = useState<"all" | "page">("all");
   const [selectedStem, setSelectedStem] = useState<string | null>(initialStem);
   const [detail, setDetail] = useState<UiReviewSnapshotDetail | null>(null);
   const [loadingList, setLoadingList] = useState(false);
@@ -205,6 +209,7 @@ export function UiCaptureAnnotatorModal({
   const imgRef = useRef<HTMLImageElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const textInputRef = useRef<HTMLInputElement | null>(null);
+  const lastLoggedNoteByStemRef = useRef<Record<string, string>>({});
 
   const refreshList = useCallback(async (preferStem?: string | null) => {
     setLoadingList(true);
@@ -427,19 +432,37 @@ export function UiCaptureAnnotatorModal({
       }
 
       const dataUrl = offscreen.toDataURL("image/png");
+      const trimmedNote = userNotes.trim();
       await saveUiReviewAnnotation(
         detail.stem,
         dataUrl,
         JSON.stringify(annotations),
-        userNotes
+        trimmedNote
       );
+
+      // Keep ui-captures/DEV_NOTES.md indexed with every annotated screenshot note
+      // so all page notes + image links can be reviewed together in the next session.
+      if (trimmedNote && lastLoggedNoteByStemRef.current[detail.stem] !== trimmedNote) {
+        const currentItem = items.find((i) => i.stem === detail.stem);
+        const pageLabel = currentItem?.viewName || activeView || "capture";
+        const ctxLine = `Annotated Screenshot: ui-captures/${detail.stem}_annotated.png · Drawings: ${annotations.length}`;
+        try {
+          await appendDevNote(pageLabel, ctxLine, trimmedNote);
+          lastLoggedNoteByStemRef.current[detail.stem] = trimmedNote;
+        } catch {
+          // Non-fatal: sidecar JSON + annotated PNG are already saved.
+        }
+      }
+
       setDirty(false);
       setSavedFlash(true);
       window.setTimeout(() => setSavedFlash(false), 1600);
       await refreshList(detail.stem);
       useToastStore.getState().pushSimpleToast({
         title: "Annotated Snapshot Saved",
-        detail: `Saved ${detail.stem}_annotated.png + notes to ui-captures/.`,
+        detail: trimmedNote
+          ? `Saved ${detail.stem}_annotated.png + page note to ui-captures/ & DEV_NOTES.md.`
+          : `Saved ${detail.stem}_annotated.png to ui-captures/.`,
         severity: "success",
         durationMs: 3000,
       });
@@ -453,7 +476,7 @@ export function UiCaptureAnnotatorModal({
     } finally {
       setSaving(false);
     }
-  }, [detail, annotations, userNotes, saving, refreshList]);
+  }, [detail, annotations, userNotes, saving, refreshList, items, activeView]);
 
   useEffect(() => {
     if (!open) return;
@@ -489,6 +512,16 @@ export function UiCaptureAnnotatorModal({
     await deleteUiReviewSnapshot(stem);
     await refreshList(selectedStem === stem ? null : selectedStem);
   };
+
+  const activeViewNorm = activeView?.trim().toLowerCase() ?? "";
+  const pageItemsCount = activeViewNorm
+    ? items.filter((i) => i.viewName.toLowerCase() === activeViewNorm).length
+    : 0;
+  const visibleItems =
+    pageFilter === "page" && activeViewNorm
+      ? items.filter((i) => i.viewName.toLowerCase() === activeViewNorm)
+      : items;
+  const selectedItemInfo = items.find((i) => i.stem === selectedStem) ?? null;
 
   if (!open) return null;
 
@@ -572,13 +605,43 @@ export function UiCaptureAnnotatorModal({
             </button>
           </div>
 
+          {activeViewNorm && (
+            <div className="px-2.5 py-1.5 border-b border-hairline flex items-center gap-1 font-mono-tabular text-micro">
+              <button
+                type="button"
+                onClick={() => setPageFilter("all")}
+                className={`flex-1 px-2 py-1 border uppercase cursor-pointer ${
+                  pageFilter === "all"
+                    ? "border-accent/60 bg-accent/15 text-accent-hi"
+                    : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
+                }`}
+              >
+                All ({items.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setPageFilter("page")}
+                className={`flex-1 px-2 py-1 border uppercase truncate cursor-pointer ${
+                  pageFilter === "page"
+                    ? "border-accent/60 bg-accent/15 text-accent-hi"
+                    : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
+                }`}
+                title={`Filter captures for page "${activeView}"`}
+              >
+                {activeView} ({pageItemsCount})
+              </button>
+            </div>
+          )}
+
           <div className="flex-1 overflow-y-auto p-2 space-y-1">
-            {items.length === 0 ? (
+            {visibleItems.length === 0 ? (
               <div className="p-3 text-caption font-mono-tabular text-ink-tertiary leading-relaxed">
-                No screenshots in ui-captures/ yet. Click the camera icon or press Ctrl+Shift+S on any page.
+                {pageFilter === "page" && activeView
+                  ? `No screenshots for "${activeView}" yet. Click Capture Current above.`
+                  : "No screenshots in ui-captures/ yet. Click the camera icon or press Ctrl+Shift+S on any page."}
               </div>
             ) : (
-              items.map((item) => {
+              visibleItems.map((item) => {
                 const active = item.stem === selectedStem;
                 return (
                   <div
@@ -595,12 +658,20 @@ export function UiCaptureAnnotatorModal({
                         {item.viewName}
                       </span>
                       <div className="flex items-center gap-1 shrink-0">
-                        {(item.hasAnnotated || item.hasNotes) && (
+                        {item.hasNotes && (
                           <span
-                            title={`${item.annotationCount} drawings${item.hasNotes ? " + note" : ""}`}
+                            title="Has attached page note"
+                            className="px-1 text-micro uppercase border border-status-active/60 bg-status-active/15 text-status-active"
+                          >
+                            Note
+                          </span>
+                        )}
+                        {(item.hasAnnotated || item.annotationCount > 0) && (
+                          <span
+                            title={`${item.annotationCount} drawing${item.annotationCount === 1 ? "" : "s"}`}
                             className="px-1 text-micro uppercase border border-status-warning/60 bg-status-warning/15 text-status-critical"
                           >
-                            Marked
+                            {item.annotationCount > 0 ? `${item.annotationCount}×` : "Draw"}
                           </span>
                         )}
                         <button
@@ -620,7 +691,7 @@ export function UiCaptureAnnotatorModal({
                       {formatStamp(item.modifiedMs)}
                     </div>
                     {item.notePreview && (
-                      <div className="mt-1 text-micro text-ink truncate">
+                      <div className="mt-1 text-micro text-ink line-clamp-2">
                         {item.notePreview}
                       </div>
                     )}
@@ -750,7 +821,7 @@ export function UiCaptureAnnotatorModal({
                   alt={detail.fileName}
                   onLoad={redrawOverlay}
                   draggable={false}
-                  className="block max-w-full max-h-[calc(100vh-220px)] object-contain select-none"
+                  className="block max-w-full max-h-[calc(100vh-270px)] object-contain select-none"
                 />
                 <canvas
                   ref={canvasRef}
@@ -790,21 +861,33 @@ export function UiCaptureAnnotatorModal({
             )}
           </div>
 
-          {/* Bottom Issue Notes Bar */}
-          <div className="px-4 py-2.5 border-t border-hairline bg-surface-panel flex items-center gap-3 shrink-0">
-            <span className="text-micro font-mono-tabular uppercase tracking-wider text-ink-secondary shrink-0">
-              Issue Note:
-            </span>
-            <input
-              type="text"
+          {/* Bottom Page-Dedicated Screenshot Notes Panel */}
+          <div className="px-4 py-2.5 border-t border-hairline bg-surface-panel space-y-1.5 shrink-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-micro font-mono-tabular">
+              <span className="uppercase tracking-wider text-status-active font-semibold">
+                Page Note · {selectedItemInfo?.viewName ?? activeView ?? "capture"}
+                {annotations.length > 0 ? ` · ${annotations.length} drawing${annotations.length === 1 ? "" : "s"}` : ""}
+              </span>
+              <span className="text-ink-tertiary">
+                Saved to sidecar JSON + indexed in ui-captures/DEV_NOTES.md (Ctrl+Enter / Ctrl+S)
+              </span>
+            </div>
+            <textarea
+              rows={3}
               disabled={!detail}
               value={userNotes}
               onChange={(e) => {
                 setUserNotes(e.target.value);
                 setDirty(true);
               }}
-              placeholder="Describe what's broken or needs polish here (saved into ui-captures/*.json for next session)..."
-              className="flex-1 bg-surface-canvas border border-hairline px-3 py-1.5 text-xs font-sans text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-accent disabled:opacity-40"
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                  e.preventDefault();
+                  void handleSave();
+                }
+              }}
+              placeholder="Write page-dedicated notes tied to this screenshot & markup (bugs, layout tweaks, polish ideas)..."
+              className="w-full resize-y min-h-[60px] max-h-36 bg-surface-canvas border border-hairline px-3 py-2 text-xs font-sans text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-accent disabled:opacity-40"
             />
           </div>
         </div>

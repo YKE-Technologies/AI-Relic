@@ -1126,6 +1126,7 @@ pub fn load_system_snapshot(
         public_assets_synced_at,
         import_warning: None,
         nav_route: crate::journal::nav_route::load_nav_route_snapshot(conn),
+        squadron_totals: Some(load_squadron_collective_totals(conn, "all")),
     })
 }
 

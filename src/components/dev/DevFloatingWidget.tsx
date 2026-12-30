@@ -43,6 +43,158 @@ const LayoutXrayOverlay = lazy(() =>
   }))
 );
 
+const DEV_WIDGET_POS_KEY = "airelic.devWidget.pos.v1";
+const DEV_WIDGET_MARGIN_X = 8;
+const DEV_WIDGET_MIN_TOP = 48;
+const DEV_WIDGET_MARGIN_BOTTOM = 12;
+const DEFAULT_PILL_SIZE = { width: 172, height: 34 };
+
+export interface DevWidgetViewport {
+  width: number;
+  height: number;
+}
+
+export interface DevWidgetSize {
+  width: number;
+  height: number;
+}
+
+export interface DevWidgetAnchor {
+  rx: number;
+  ry: number;
+}
+
+function getViewportBounds(): DevWidgetViewport {
+  if (typeof window === "undefined") {
+    return { width: 1280, height: 760 };
+  }
+  const docW = document.documentElement?.clientWidth || 0;
+  const docH = document.documentElement?.clientHeight || 0;
+  const width = docW > 0 ? docW : window.innerWidth || 1280;
+  const height = docH > 0 ? docH : window.innerHeight || 760;
+  return { width, height };
+}
+
+function widgetTravelRange(
+  viewport: DevWidgetViewport,
+  size: DevWidgetSize = DEFAULT_PILL_SIZE
+) {
+  const safeW = Number.isFinite(viewport.width) && viewport.width > 0 ? viewport.width : 1280;
+  const safeH = Number.isFinite(viewport.height) && viewport.height > 0 ? viewport.height : 760;
+  const pillW = Number.isFinite(size.width) && size.width > 0 ? size.width : DEFAULT_PILL_SIZE.width;
+  const pillH = Number.isFinite(size.height) && size.height > 0 ? size.height : DEFAULT_PILL_SIZE.height;
+  const minX = DEV_WIDGET_MARGIN_X;
+  const maxX = Math.max(minX, Math.floor(safeW - pillW - DEV_WIDGET_MARGIN_X));
+  const minY = DEV_WIDGET_MIN_TOP;
+  const maxY = Math.max(minY, Math.floor(safeH - pillH - DEV_WIDGET_MARGIN_BOTTOM));
+  return { minX, maxX, minY, maxY };
+}
+
+export function clampDevWidgetPosition(
+  pos: { x: number; y: number },
+  viewport: DevWidgetViewport,
+  size: DevWidgetSize = DEFAULT_PILL_SIZE
+): { x: number; y: number } {
+  const { minX, maxX, minY, maxY } = widgetTravelRange(viewport, size);
+  const rawX = Number.isFinite(pos.x) ? pos.x : minX;
+  const rawY = Number.isFinite(pos.y) ? pos.y : maxY;
+  return {
+    x: Math.round(Math.max(minX, Math.min(maxX, rawX))),
+    y: Math.round(Math.max(minY, Math.min(maxY, rawY))),
+  };
+}
+
+export function toDevWidgetAnchor(
+  pos: { x: number; y: number },
+  viewport: DevWidgetViewport,
+  size: DevWidgetSize = DEFAULT_PILL_SIZE
+): DevWidgetAnchor {
+  const { minX, maxX, minY, maxY } = widgetTravelRange(viewport, size);
+  const clamped = clampDevWidgetPosition(pos, viewport, size);
+  const spanX = maxX - minX;
+  const spanY = maxY - minY;
+  return {
+    rx: spanX > 0 ? (clamped.x - minX) / spanX : 0,
+    ry: spanY > 0 ? (clamped.y - minY) / spanY : 1,
+  };
+}
+
+export function fromDevWidgetAnchor(
+  anchor: DevWidgetAnchor,
+  viewport: DevWidgetViewport,
+  size: DevWidgetSize = DEFAULT_PILL_SIZE
+): { x: number; y: number } {
+  const { minX, maxX, minY, maxY } = widgetTravelRange(viewport, size);
+  const rx = Number.isFinite(anchor.rx) ? Math.max(0, Math.min(1, anchor.rx)) : 0;
+  const ry = Number.isFinite(anchor.ry) ? Math.max(0, Math.min(1, anchor.ry)) : 1;
+  return {
+    x: Math.round(minX + rx * (maxX - minX)),
+    y: Math.round(minY + ry * (maxY - minY)),
+  };
+}
+
+function loadInitialWidgetPlacement(): {
+  pos: { x: number; y: number };
+  anchor: DevWidgetAnchor;
+} {
+  const vp = getViewportBounds();
+  const defaultPos = clampDevWidgetPosition(
+    { x: 16, y: vp.height - 82 },
+    vp,
+    DEFAULT_PILL_SIZE
+  );
+  const defaultAnchor = toDevWidgetAnchor(defaultPos, vp, DEFAULT_PILL_SIZE);
+
+  if (typeof window === "undefined") {
+    return { pos: defaultPos, anchor: defaultAnchor };
+  }
+  try {
+    const raw = window.localStorage.getItem(DEV_WIDGET_POS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as {
+        x?: number;
+        y?: number;
+        rx?: number;
+        ry?: number;
+      };
+      if (
+        typeof parsed.rx === "number" &&
+        typeof parsed.ry === "number" &&
+        Number.isFinite(parsed.rx) &&
+        Number.isFinite(parsed.ry)
+      ) {
+        const anchor = {
+          rx: Math.max(0, Math.min(1, parsed.rx)),
+          ry: Math.max(0, Math.min(1, parsed.ry)),
+        };
+        return {
+          pos: fromDevWidgetAnchor(anchor, vp, DEFAULT_PILL_SIZE),
+          anchor,
+        };
+      }
+      if (
+        typeof parsed.x === "number" &&
+        typeof parsed.y === "number" &&
+        Number.isFinite(parsed.x) &&
+        Number.isFinite(parsed.y)
+      ) {
+        const clamped = clampDevWidgetPosition(
+          { x: parsed.x, y: parsed.y },
+          vp,
+          DEFAULT_PILL_SIZE
+        );
+        return {
+          pos: clamped,
+          anchor: toDevWidgetAnchor(clamped, vp, DEFAULT_PILL_SIZE),
+        };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return { pos: defaultPos, anchor: defaultAnchor };
+}
+
 export function extractStemFromPath(path: string | null): string | null {
   if (!path) return null;
   const base = path.split(/[\\/]/).pop() ?? "";
@@ -54,6 +206,7 @@ export async function runDevUiSnapshotCapture(opts: {
   activeView: string;
   xrayOn: boolean;
   openAnnotatorAfter?: boolean;
+  userNotes?: string;
   delayMs?: number;
 }): Promise<{ saved: string | null; stem: string | null; error: string | null }> {
   if (!opts.inTauri) {
@@ -64,16 +217,21 @@ export async function runDevUiSnapshotCapture(opts: {
     await new Promise((r) => setTimeout(r, delay));
   }
   try {
+    const trimmedNotes = opts.userNotes?.trim() ?? "";
     const ctx = {
       ...getAppContextSnapshot(),
+      activeView: opts.activeView,
+      ...(trimmedNotes ? { userNotes: trimmedNotes, annotations: [] } : {}),
       ...(opts.xrayOn ? { layoutXray: measureVisibleLayoutBoxes() } : {}),
     };
     const saved = await captureUiReviewSnapshot(opts.activeView, JSON.stringify(ctx));
     const stem = extractStemFromPath(saved);
     if (saved && !opts.openAnnotatorAfter) {
       useToastStore.getState().pushSimpleToast({
-        title: "UI Snapshot Saved",
-        detail: `Captured ${opts.activeView} + telemetry sidecar to ui-captures/.`,
+        title: trimmedNotes ? "Screenshot & Note Saved" : "UI Snapshot Saved",
+        detail: trimmedNotes
+          ? `Attached note to ${stem ?? opts.activeView}.png in ui-captures/.`
+          : `Captured ${opts.activeView} + telemetry sidecar to ui-captures/.`,
         severity: "success",
         durationMs: 3000,
       });
@@ -90,6 +248,10 @@ export async function runDevUiSnapshotCapture(opts: {
 
 export function DevFloatingWidget() {
   const activeView = useAppStore((s) => s.activeView);
+  const uiScale = useAppStore((s) => s.uiScale);
+  const displayFingerprint = useAppStore(
+    (s) => s.currentDisplay?.fingerprint ?? null
+  );
   const inTauri = isTauriRuntime();
 
   const [expanded, setExpanded] = useState(false);
@@ -101,29 +263,83 @@ export function DevFloatingWidget() {
   const [xrayOn, setXrayOn] = useState(() => isLayoutXrayEnabled());
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState("");
+  const [noteAttachShot, setNoteAttachShot] = useState(true);
   const [noteSaving, setNoteSaving] = useState(false);
   const [notesPreviewOpen, setNotesPreviewOpen] = useState(false);
   const [savedNotesText, setSavedNotesText] = useState("");
   const noteInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const pillRef = useRef<HTMLDivElement | null>(null);
 
-  // Draggable floating position (bottom-right offset by default, safely above footer)
-  const [pos, setPos] = useState<{ x: number; y: number }>(() => {
-    try {
-      const raw = window.localStorage.getItem("airelic.devWidget.pos.v1");
-      if (raw) {
-        const p = JSON.parse(raw) as { x: number; y: number };
-        if (Number.isFinite(p.x) && Number.isFinite(p.y)) return p;
-      }
-    } catch {
-      // ignore
+  // Draggable floating position with viewport-relative anchor so moving across monitors
+  // or changing display DPI/zoom keeps the widget strictly inside the visible viewport.
+  const initialPlacement = useRef<{
+    pos: { x: number; y: number };
+    anchor: DevWidgetAnchor;
+  } | null>(null);
+  if (initialPlacement.current === null) {
+    initialPlacement.current = loadInitialWidgetPlacement();
+  }
+  const [pos, setPos] = useState<{ x: number; y: number }>(
+    () => initialPlacement.current!.pos
+  );
+  const latestPosRef = useRef<{ x: number; y: number }>(initialPlacement.current.pos);
+  const anchorRef = useRef<DevWidgetAnchor>(initialPlacement.current.anchor);
+  const dragRef = useRef<{
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    pillSize: DevWidgetSize;
+  } | null>(null);
+
+  const measurePillSize = (): DevWidgetSize => {
+    const rect = pillRef.current?.getBoundingClientRect();
+    if (rect && rect.width > 0 && rect.height > 0) {
+      return { width: rect.width, height: rect.height };
     }
-    return { x: 16, y: Math.max(60, (typeof window !== "undefined" ? window.innerHeight : 760) - 82) };
-  });
-  const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+    return DEFAULT_PILL_SIZE;
+  };
+
+  const syncPositionToViewport = () => {
+    if (dragRef.current) return;
+    const vp = getViewportBounds();
+    const size = measurePillSize();
+    const next = fromDevWidgetAnchor(anchorRef.current, vp, size);
+    latestPosRef.current = next;
+    setPos((prev) => (prev.x === next.x && prev.y === next.y ? prev : next));
+  };
 
   useEffect(() => {
     return subscribeLayoutXray(() => setXrayOn(isLayoutXrayEnabled()));
   }, []);
+
+  // Re-clamp/re-project whenever the window resizes, crosses monitors, or changes DPI/zoom
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onViewportChange = () => syncPositionToViewport();
+    onViewportChange();
+    const rafId = window.requestAnimationFrame(onViewportChange);
+    // Follow-up timer catches async Tauri setUiZoom / adaptWindowToDisplay after monitor drag
+    const settleTimer = window.setTimeout(onViewportChange, 180);
+
+    window.addEventListener("resize", onViewportChange);
+    const vv = window.visualViewport;
+    vv?.addEventListener("resize", onViewportChange);
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined" && document.documentElement) {
+      ro = new ResizeObserver(onViewportChange);
+      ro.observe(document.documentElement);
+    }
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(settleTimer);
+      window.removeEventListener("resize", onViewportChange);
+      vv?.removeEventListener("resize", onViewportChange);
+      ro?.disconnect();
+    };
+  }, [uiScale, displayFingerprint]);
 
   // Plan 53 M53.2: hide transient dev floating overlays while the shared ControlBridgeListener captures
   useEffect(() => {
@@ -174,23 +390,52 @@ export function DevFloatingWidget() {
     });
   };
 
-  const handleSaveNote = async () => {
+  const handleSaveNote = async (opts?: { openAnnotatorAfter?: boolean }) => {
     const clean = noteDraft.trim();
     if (!clean || noteSaving) return;
+    const attachShot = inTauri && (opts?.openAnnotatorAfter || noteAttachShot);
     setNoteSaving(true);
     try {
       const ctx = getAppContextSnapshot();
-      const ctxLine = `Layer: ${ctx.navigation.activeLayer.toUpperCase()} · Scale: ${Math.round(ctx.viewport.uiScale * 100)}% · Viewport: ${ctx.viewport.innerWidth}×${ctx.viewport.innerHeight}${ctx.navigation.selectedBodyName ? ` · Body: ${ctx.navigation.selectedBodyName}` : ""}`;
+      let capturedStem: string | null = null;
+      if (attachShot) {
+        setExpanded(false);
+        setNoteOpen(false);
+        setCapturingHide(true);
+        try {
+          const cap = await runDevUiSnapshotCapture({
+            inTauri,
+            activeView,
+            xrayOn,
+            userNotes: clean,
+            openAnnotatorAfter: opts?.openAnnotatorAfter,
+          });
+          capturedStem = cap.stem;
+        } finally {
+          setCapturingHide(false);
+        }
+      }
+
+      const shotTag = capturedStem
+        ? `Screenshot: ui-captures/${capturedStem}.png · `
+        : "";
+      const ctxLine = `${shotTag}Layer: ${ctx.navigation.activeLayer.toUpperCase()} · Scale: ${Math.round(ctx.viewport.uiScale * 100)}% · Viewport: ${ctx.viewport.innerWidth}×${ctx.viewport.innerHeight}${ctx.navigation.selectedBodyName ? ` · Body: ${ctx.navigation.selectedBodyName}` : ""}`;
       await appendDevNote(activeView, ctxLine, clean);
       setNoteDraft("");
       const updated = await readDevNotes();
       setSavedNotesText(updated);
-      useToastStore.getState().pushSimpleToast({
-        title: "Dev Note Saved",
-        detail: `Logged for "${activeView}" in ui-captures/DEV_NOTES.md`,
-        severity: "success",
-        durationMs: 2600,
-      });
+
+      if (opts?.openAnnotatorAfter && capturedStem) {
+        setAnnotatorStem(capturedStem);
+        setAnnotatorOpen(true);
+      } else if (!attachShot) {
+        useToastStore.getState().pushSimpleToast({
+          title: "Dev Note Saved",
+          detail: `Logged for "${activeView}" in ui-captures/DEV_NOTES.md`,
+          severity: "success",
+          durationMs: 2600,
+        });
+      }
     } catch {
       // ignore
     } finally {
@@ -220,27 +465,52 @@ export function DevFloatingWidget() {
     dragRef.current = {
       startX: e.clientX,
       startY: e.clientY,
-      origX: pos.x,
-      origY: pos.y,
+      origX: latestPosRef.current.x,
+      origY: latestPosRef.current.y,
+      pillSize: measurePillSize(),
     };
   };
 
   const onDragMove = (e: React.PointerEvent) => {
     if (!dragRef.current) return;
-    const nx = Math.max(8, Math.min(window.innerWidth - 90, dragRef.current.origX + (e.clientX - dragRef.current.startX)));
-    const ny = Math.max(48, Math.min(window.innerHeight - 44, dragRef.current.origY + (e.clientY - dragRef.current.startY)));
-    setPos({ x: nx, y: ny });
+    const vp = getViewportBounds();
+    const next = clampDevWidgetPosition(
+      {
+        x: dragRef.current.origX + (e.clientX - dragRef.current.startX),
+        y: dragRef.current.origY + (e.clientY - dragRef.current.startY),
+      },
+      vp,
+      dragRef.current.pillSize
+    );
+    latestPosRef.current = next;
+    anchorRef.current = toDevWidgetAnchor(next, vp, dragRef.current.pillSize);
+    setPos(next);
   };
 
-  const onDragEnd = () => {
+  const finishDrag = () => {
     if (!dragRef.current) return;
     dragRef.current = null;
     try {
-      window.localStorage.setItem("airelic.devWidget.pos.v1", JSON.stringify(pos));
+      window.localStorage.setItem(
+        DEV_WIDGET_POS_KEY,
+        JSON.stringify({
+          x: latestPosRef.current.x,
+          y: latestPosRef.current.y,
+          rx: anchorRef.current.rx,
+          ry: anchorRef.current.ry,
+        })
+      );
     } catch {
       // ignore
     }
   };
+
+  const viewportNow = getViewportBounds();
+  const openPopoverBelow = pos.y < viewportNow.height * 0.45;
+  const alignPopoverRight = pos.x > viewportNow.width * 0.55;
+  const popoverPositionClass = `absolute z-10 ${
+    openPopoverBelow ? "top-full mt-1.5" : "bottom-full mb-1.5"
+  } ${alignPopoverRight ? "right-0" : "left-0"}`;
 
   return (
     <>
@@ -251,7 +521,9 @@ export function DevFloatingWidget() {
           className="fixed z-[72] select-none font-mono-tabular"
         >
           {noteOpen && (
-            <div className="mb-1.5 w-80 bg-surface-panel/98 border border-status-active/60 shadow-2xl p-3 space-y-2 text-caption">
+            <div
+              className={`${popoverPositionClass} w-80 bg-surface-panel/98 border border-status-active/60 shadow-2xl p-3 space-y-2 text-caption`}
+            >
               <div className="flex items-center justify-between gap-2 text-micro uppercase tracking-[0.14em]">
                 <span className="text-status-active inline-flex items-center gap-1.5">
                   <StickyNote className="w-3.5 h-3.5" />
@@ -281,6 +553,20 @@ export function DevFloatingWidget() {
                 placeholder={`Quick note for "${activeView}"... (Ctrl+Enter to save)`}
                 className="w-full resize-none bg-surface-canvas border border-hairline px-2.5 py-2 text-caption text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-status-active"
               />
+              {inTauri && (
+                <label className="flex items-center justify-between gap-2 text-micro text-ink-secondary cursor-pointer select-none">
+                  <span className="inline-flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={noteAttachShot}
+                      onChange={(e) => setNoteAttachShot(e.target.checked)}
+                      className="accent-accent cursor-pointer"
+                    />
+                    <span>Attach screenshot of "{activeView}"</span>
+                  </span>
+                  <span className="text-ink-tertiary">ui-captures/</span>
+                </label>
+              )}
               <div className="flex items-center justify-between gap-2 text-micro">
                 <button
                   type="button"
@@ -306,13 +592,25 @@ export function DevFloatingWidget() {
                       <span>Clear</span>
                     </button>
                   )}
+                  {inTauri && (
+                    <button
+                      type="button"
+                      disabled={noteSaving || !noteDraft.trim()}
+                      onClick={() => void handleSaveNote({ openAnnotatorAfter: true })}
+                      title="Capture screenshot with this note and open the annotator"
+                      className="px-2 py-1 border border-accent/60 bg-accent/15 text-accent-hi hover:bg-accent/25 uppercase inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                    >
+                      <Pencil className="w-3 h-3" />
+                      <span>Annotate</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={noteSaving || !noteDraft.trim()}
                     onClick={() => void handleSaveNote()}
                     className="px-2.5 py-1 border border-status-active/60 bg-status-active/15 text-status-active hover:bg-status-active/25 uppercase cursor-pointer disabled:opacity-40"
                   >
-                    {noteSaving ? "Saving..." : "Save Note"}
+                    {noteSaving ? "Saving..." : noteAttachShot && inTauri ? "Save + Shot" : "Save Note"}
                   </button>
                 </div>
               </div>
@@ -325,7 +623,9 @@ export function DevFloatingWidget() {
           )}
 
           {expanded && (
-            <div className="mb-1.5 w-56 bg-surface-panel border border-hairline shadow-2xl py-1 text-caption">
+            <div
+              className={`${popoverPositionClass} w-56 bg-surface-panel border border-hairline shadow-2xl py-1 text-caption`}
+            >
               <div className="px-2.5 py-1 flex items-center justify-between text-micro uppercase tracking-[0.14em] text-status-active border-b border-hairline/80">
                 <span>Dev Tools (Stripped in Build)</span>
                 <button
@@ -417,11 +717,16 @@ export function DevFloatingWidget() {
           )}
 
           {/* Compact Draggable Pill */}
-          <div className="inline-flex items-center bg-surface-panel/95 border border-status-active/50 shadow-lg text-micro">
+          <div
+            ref={pillRef}
+            className="inline-flex items-center bg-surface-panel/95 border border-status-active/50 shadow-lg text-micro"
+          >
             <div
               onPointerDown={onDragStart}
               onPointerMove={onDragMove}
-              onPointerUp={onDragEnd}
+              onPointerUp={finishDrag}
+              onPointerCancel={finishDrag}
+              onLostPointerCapture={finishDrag}
               title="Drag Dev Widget"
               className="px-1 py-1.5 text-ink-secondary hover:text-ink cursor-grab active:cursor-grabbing"
             >
@@ -441,7 +746,7 @@ export function DevFloatingWidget() {
                 <button
                   type="button"
                   onClick={openNoteComposer}
-                  title="Quick Page Note (Ctrl+Shift+N)"
+                  title="Quick Page Note + Screenshot (Ctrl+Shift+N)"
                   className={`px-2 py-1.5 border-l border-hairline cursor-pointer ${
                     noteOpen
                       ? "text-status-active bg-status-active/15"
@@ -449,6 +754,15 @@ export function DevFloatingWidget() {
                   }`}
                 >
                   <StickyNote className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  disabled={snapBusy}
+                  onClick={() => void handleUiSnapshot(true)}
+                  title="Capture & Annotate Page with Notes"
+                  className="px-2 py-1.5 border-l border-hairline cursor-pointer text-ink-secondary hover:text-status-active"
+                >
+                  <Pencil className="w-3 h-3" />
                 </button>
                 <button
                   type="button"
@@ -484,6 +798,7 @@ export function DevFloatingWidget() {
           <UiCaptureAnnotatorModal
             open={annotatorOpen}
             initialStem={annotatorStem}
+            activeView={activeView}
             onClose={() => setAnnotatorOpen(false)}
             onRequestCaptureNow={() => handleUiSnapshot(true)}
           />

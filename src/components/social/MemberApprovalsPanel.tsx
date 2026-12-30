@@ -14,12 +14,14 @@ import {
   KeyRound,
   RefreshCw,
   ShieldCheck,
+  Trash2,
   UserCheck,
   UserX,
   Users,
 } from "lucide-react";
 import {
   listYtecMembersAdmin,
+  removeYtecMemberAdmin,
   rotateSquadronChannelKey,
   setYtecMemberApproval,
   syncGlobalState,
@@ -38,10 +40,12 @@ export function MemberApprovalsPanel({ canManage }: { canManage: boolean }) {
   const localOnlyMode = useAppStore((s) => s.snapshot?.localOnlyMode ?? false);
   const signedIn = useAppStore((s) => s.authStatus?.ytec.signedIn ?? false);
   const approved = useAppStore((s) => s.authStatus?.ytec.approved ?? false);
+  const selfUserId = useAppStore((s) => s.snapshot?.activeProfile?.userId ?? null);
 
   const [members, setMembers] = useState<YtecMemberAdminRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [wrappingKeys, setWrappingKeys] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -72,19 +76,58 @@ export function MemberApprovalsPanel({ canManage }: { canManage: boolean }) {
   const handleUpdate = async (
     row: YtecMemberAdminRow,
     nextApproved: boolean,
-    nextRole: "architect" | "hauler" | "pending"
+    nextRole: "architect" | "hauler"
   ) => {
     setBusyId(row.userId);
+    setConfirmRemoveId(null);
     setErr(null);
     setMsg(null);
     try {
       await setYtecMemberApproval(row.userId, nextApproved, nextRole);
+      let rotatedSuffix = "";
+      if (!nextApproved) {
+        try {
+          const info = await rotateSquadronChannelKey();
+          rotatedSuffix = ` Channel E2EE rotated to Epoch #${info.epoch} automatically.`;
+        } catch {
+          rotatedSuffix = " Click Rotate E2EE Keys to lock out future dispatches.";
+        }
+      }
       await load();
       window.dispatchEvent(new CustomEvent("airelic:approvals-changed"));
       setMsg(
         nextApproved
-          ? `Approved ${row.cmdrName || row.discordHandle || row.userId} as ${nextRole}. Click "Wrap E2EE Keys" once they sign in.`
-          : `Updated approval status for ${row.cmdrName || row.discordHandle || row.userId}.`
+          ? `Approved ${row.cmdrName || row.discordHandle || row.userId} as ${nextRole}. E2EE keys will distribute automatically once they sign in.`
+          : `Revoked approval for ${row.cmdrName || row.discordHandle || row.userId}.${rotatedSuffix}`
+      );
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRemove = async (row: YtecMemberAdminRow) => {
+    setBusyId(row.userId);
+    setConfirmRemoveId(null);
+    setErr(null);
+    setMsg(null);
+    try {
+      const wasApproved = row.approved;
+      await removeYtecMemberAdmin(row.userId);
+      let rotatedSuffix = "";
+      if (wasApproved) {
+        try {
+          const info = await rotateSquadronChannelKey();
+          rotatedSuffix = ` Channel E2EE rotated to Epoch #${info.epoch} automatically.`;
+        } catch {
+          rotatedSuffix = " Click Rotate E2EE Keys to lock out future dispatches.";
+        }
+      }
+      await load();
+      window.dispatchEvent(new CustomEvent("airelic:approvals-changed"));
+      setMsg(
+        `Removed ${row.cmdrName || row.discordHandle || row.userId} from the YTEC member directory.${rotatedSuffix}`
       );
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -210,6 +253,26 @@ export function MemberApprovalsPanel({ canManage }: { canManage: boolean }) {
                         <ShieldCheck className="w-3 h-3" />
                         <span>Approve (Architect)</span>
                       </button>
+                      {confirmRemoveId === m.userId ? (
+                        <button
+                          type="button"
+                          disabled={busyId === m.userId}
+                          onClick={() => void handleRemove(m)}
+                          className="px-2 py-1 border border-status-critical bg-status-critical/20 text-status-warning uppercase cursor-pointer disabled:opacity-40"
+                        >
+                          Confirm Remove
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busyId === m.userId}
+                          onClick={() => setConfirmRemoveId(m.userId)}
+                          title="Reject and remove from member queue"
+                          className="p-1 border border-hairline bg-surface-panel text-ink-tertiary hover:text-status-warning hover:border-status-critical/55 cursor-pointer disabled:opacity-40"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -255,13 +318,39 @@ export function MemberApprovalsPanel({ canManage }: { canManage: boolean }) {
                       </button>
                       <button
                         type="button"
-                        disabled={busyId === m.userId}
-                        onClick={() => void handleUpdate(m, false, "pending")}
-                        title="Revoke approval"
-                        className="p-1 border border-hairline bg-surface-panel text-ink-tertiary hover:text-status-warning hover:border-status-critical/55 cursor-pointer disabled:opacity-40"
+                        disabled={busyId === m.userId || m.userId === selfUserId}
+                        onClick={() => void handleUpdate(m, false, "hauler")}
+                        title={
+                          m.userId === selfUserId
+                            ? "You cannot revoke your own Architect approval"
+                            : "Revoke approval (moves back to Pending)"
+                        }
+                        className="p-1 border border-hairline bg-surface-panel text-ink-tertiary hover:text-status-warning hover:border-status-critical/55 cursor-pointer disabled:opacity-30"
                       >
                         <UserX className="w-3 h-3" />
                       </button>
+                      {m.userId !== selfUserId && (
+                        confirmRemoveId === m.userId ? (
+                          <button
+                            type="button"
+                            disabled={busyId === m.userId}
+                            onClick={() => void handleRemove(m)}
+                            className="px-1.5 py-0.5 border border-status-critical bg-status-critical/20 text-status-warning uppercase cursor-pointer disabled:opacity-40"
+                          >
+                            Confirm
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busyId === m.userId}
+                            onClick={() => setConfirmRemoveId(m.userId)}
+                            title="Remove member from YTEC directory"
+                            className="p-1 border border-hairline bg-surface-panel text-ink-tertiary hover:text-status-warning hover:border-status-critical/55 cursor-pointer disabled:opacity-40"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )
+                      )}
                     </div>
                   </div>
                 ))}

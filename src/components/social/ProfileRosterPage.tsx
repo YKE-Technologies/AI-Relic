@@ -55,6 +55,7 @@ import { HangarPanel } from "./HangarPanel";
 import { OnFootCrewPanel } from "./OnFootCrewPanel";
 import { CareerTelemetryStrip } from "./CareerTelemetryStrip";
 import { CareerDashboardPanel } from "./CareerDashboardPanel";
+import { MemberApprovalsPanel } from "./MemberApprovalsPanel";
 import { useBridgeSubTab } from "../../lib/bridge/useBridgeSubTab";
 import { logSilentError } from "../../lib/diagnostics/errorReporter";
 import { usePersistedSubTab } from "../../lib/shell/subTabMemory";
@@ -173,6 +174,7 @@ export function ProfileRosterPage({
   const [passwordErr, setPasswordErr] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const liveTelemetry = useAppStore((s) => s.liveTelemetry);
+  const onlinePresenceByUserId = useAppStore((s) => s.onlinePresenceByUserId);
   const setTelemetryPrivacy = useAppStore((s) => s.setTelemetryPrivacy);
 
   const [e2eeIdentity, setE2eeIdentity] = useState<E2eeIdentityInfo | null>(
@@ -1317,10 +1319,41 @@ export function ProfileRosterPage({
                   ),
                 ]
               : roster;
+          const existingAnchorUids = new Set(
+            (liveTelemetry?.remoteAnchors ?? []).map((a) => a.userId)
+          );
+          if (liveTelemetry?.selfAnchor?.userId) {
+            existingAnchorUids.add(liveTelemetry.selfAnchor.userId);
+          }
+          const gatewayOnlineAnchors = Object.values(onlinePresenceByUserId)
+            .filter((m) => !existingAnchorUids.has(m.userId))
+            .map((m) => ({
+              userId: m.userId,
+              cmdrName: m.cmdrName,
+              handle: m.handle,
+              shipType: m.shipType,
+              isSelf: m.userId === profile?.userId,
+              systemAddress: null,
+              inHip88323: m.systemName?.toLowerCase() === "hip 88323",
+              mode: m.mode ?? "docked",
+              confidence: "sector_only" as const,
+              originBodyId: null,
+              originStationName: m.systemName,
+              destBodyId: null,
+              destName: null,
+              departedAtUtc: 0,
+              scoActive: false,
+              fuelBurnRateTps: 0,
+              latLonAlt: null,
+              paceFactor: 1,
+              privacyMode: "live_telemetry" as const,
+              updatedAt: m.onlineAt,
+            }));
           const presence = buildSquadronPresenceIndex({
             roster: effectiveRoster,
             remoteAnchors: [
               ...(liveTelemetry?.remoteAnchors ?? []),
+              ...gatewayOnlineAnchors,
               ...simBundle.remoteAnchors,
             ],
             selfAnchor: liveTelemetry?.selfAnchor,
@@ -1368,6 +1401,13 @@ export function ProfileRosterPage({
 
           return (
           <section className="space-y-4">
+            {/* Architect Member Approvals surfaced directly on Roster for zero-hunting access */}
+            <MemberApprovalsPanel
+              canManage={Boolean(
+                authStatus?.ytec.approved && authStatus.ytec.role === "architect"
+              )}
+            />
+
             {/* Plan 87 M87.3: Squadron Watch Header + Summary KPIs */}
             <div className="relic-panel relic-hud-frame p-4 space-y-3 font-mono-tabular">
               <div className="flex flex-wrap items-center justify-between gap-3">

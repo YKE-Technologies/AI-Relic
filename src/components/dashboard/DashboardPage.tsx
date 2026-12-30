@@ -250,6 +250,94 @@ export function DashboardPage() {
           </section>
         )}
 
+        {/* Stage 2: Global YTEC Collective Database Strip */}
+        {snapshot?.activeLayer === "global" && snapshot.squadronTotals && (
+          <section className="relic-panel relic-hud-frame border-accent/45 bg-accent/8 p-4 space-y-3 font-mono-tabular">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-caption uppercase tracking-[0.14em] text-accent-hi font-semibold">
+                <Globe2 className="w-3.5 h-3.5" />
+                <span>YTEC Collective Database // Global Squadron Totals</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-micro text-ink-secondary">
+                <span>
+                  {snapshot.squadronTotals.pilotCount} reporting pilot
+                  {snapshot.squadronTotals.pilotCount === 1 ? "" : "s"}
+                </span>
+                <span>·</span>
+                <span>
+                  {snapshot.stations.length} shared station
+                  {snapshot.stations.length === 1 ? "" : "s"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveView("roster")}
+                  className="px-2 py-0.5 border border-accent/50 bg-surface-canvas text-accent-hi hover:bg-accent/15 uppercase cursor-pointer"
+                >
+                  Roster Breakdown
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="border border-hairline bg-surface-canvas/85 p-2.5 space-y-0.5">
+                <div className="text-micro uppercase text-ink-secondary">Colony Hauled</div>
+                <div className="text-lg font-semibold text-ink">
+                  {snapshot.squadronTotals.colonyTons.toLocaleString()} t
+                </div>
+                <div className="text-micro text-ink-secondary">
+                  {snapshot.squadronTotals.colonyDeliveries.toLocaleString()} deliveries
+                </div>
+              </div>
+              <div className="border border-hairline bg-surface-canvas/85 p-2.5 space-y-0.5">
+                <div className="text-micro uppercase text-ink-secondary">Mining Output</div>
+                <div className="text-lg font-semibold text-ink">
+                  {snapshot.squadronTotals.miningRefinedTons.toLocaleString()} t
+                </div>
+                <div className="text-micro text-ink-secondary">
+                  {snapshot.squadronTotals.miningCoresCracked.toLocaleString()} cores ·{" "}
+                  {snapshot.squadronTotals.miningRawCollected.toLocaleString()} raw
+                </div>
+              </div>
+              <div className="border border-hairline bg-surface-canvas/85 p-2.5 space-y-0.5">
+                <div className="text-micro uppercase text-ink-secondary">Squadron Missions</div>
+                <div className="text-lg font-semibold text-status-complete">
+                  {snapshot.squadronTotals.missionsCompleted.toLocaleString()} done
+                </div>
+                <div className="text-micro text-ink-secondary">
+                  {snapshot.squadronTotals.missionsActive.toLocaleString()} active contracts
+                </div>
+              </div>
+              <div className="border border-hairline bg-surface-canvas/85 p-2.5 space-y-0.5">
+                <div className="text-micro uppercase text-ink-secondary">Trade Volume</div>
+                <div className="text-lg font-semibold text-accent-hi">
+                  {(
+                    snapshot.squadronTotals.tradeBoughtTons +
+                    snapshot.squadronTotals.tradeSoldTons
+                  ).toLocaleString()}{" "}
+                  t
+                </div>
+                <div className="text-micro text-ink-secondary">
+                  {snapshot.squadronTotals.tradeBoughtTons.toLocaleString()} bought ·{" "}
+                  {snapshot.squadronTotals.tradeSoldTons.toLocaleString()} sold
+                </div>
+              </div>
+            </div>
+            {snapshot.squadronTotals.byPilot.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-hairline/60 text-micro text-ink-secondary">
+                <span className="uppercase tracking-wider text-ink-tertiary mr-1">Pilots:</span>
+                {snapshot.squadronTotals.byPilot.slice(0, 8).map((row) => (
+                  <span
+                    key={row.userId}
+                    className="px-2 py-0.5 border border-hairline bg-surface-canvas/80 text-ink"
+                    title={`Colony: ${row.colonyTons.toLocaleString()} t | Mining: ${row.miningRefinedTons.toLocaleString()} t | Missions: ${row.missionsCompleted} | Trade: ${(row.tradeBoughtTons + row.tradeSoldTons).toLocaleString()} t`}
+                  >
+                    CMDR {row.cmdrName}: {row.colonyTons.toLocaleString()} t
+                  </span>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
         {/* 4-Column Operational KPI Strip */}
         <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 font-mono-tabular">
           <button

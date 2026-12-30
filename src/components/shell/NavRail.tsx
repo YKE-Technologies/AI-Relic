@@ -394,9 +394,19 @@ export function NavRail() {
             {missionBadge.passengers}
           </span>
         )}
+        {item.id === "roster" && pendingApprovalCount > 0 && (
+          <span
+            title={`${pendingApprovalCount} pending member approval${pendingApprovalCount === 1 ? "" : "s"} — open Roster`}
+            className={`${
+              navCollapsed ? "absolute top-1 right-1" : "ml-auto"
+            } px-1.5 py-0.2 rounded-full text-micro font-mono-tabular font-semibold leading-tight border border-status-active/70 bg-status-active/20 text-status-active`}
+          >
+            +{pendingApprovalCount}
+          </span>
+        )}
         {item.id === "squadron" && pendingApprovalCount > 0 && (
           <span
-            title={`${pendingApprovalCount} pending member approval${pendingApprovalCount === 1 ? "" : "s"} — open Squadron > Charter`}
+            title={`${pendingApprovalCount} pending member approval${pendingApprovalCount === 1 ? "" : "s"} — open Roster or Squadron > Charter`}
             className={`${
               navCollapsed ? "absolute top-1 right-1" : "ml-auto"
             } px-1.5 py-0.2 rounded-full text-micro font-mono-tabular font-semibold leading-tight border border-status-active/70 bg-status-active/20 text-status-active`}
@@ -445,19 +455,21 @@ export function NavRail() {
             type="button"
             onClick={() => groupCollapse.toggle(label)}
             aria-expanded={!collapsed}
-            className="w-full px-3.5 pt-1 pb-0.5 flex items-center justify-between text-caption font-mono-tabular uppercase tracking-[0.18em] text-ink-muted hover:text-ink-secondary transition-colors cursor-pointer"
+            className="w-full px-3.5 pt-1.5 pb-0.5 text-caption font-mono-tabular uppercase tracking-[0.18em] text-ink-muted hover:text-ink-secondary transition-colors cursor-pointer"
           >
-            <span className="inline-flex items-center gap-1.5">
-              <span>{label}</span>
-              {collapsed && hasActive && (
-                <span className={`w-1.5 h-1.5 rounded-full ${activeBarColor}`} />
+            <span className="w-full pb-1 border-b border-hairline/65 flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5">
+                <span>{label}</span>
+                {collapsed && hasActive && (
+                  <span className={`w-1.5 h-1.5 rounded-full ${activeBarColor}`} />
+                )}
+              </span>
+              {collapsed ? (
+                <ChevronRight className="w-3 h-3" />
+              ) : (
+                <ChevronDown className="w-3 h-3" />
               )}
             </span>
-            {collapsed ? (
-              <ChevronRight className="w-3 h-3" />
-            ) : (
-              <ChevronDown className="w-3 h-3" />
-            )}
           </button>
         )}
         {!collapsed && (
@@ -556,19 +568,21 @@ export function NavRail() {
                 <button
                   type="button"
                   onClick={() => groupCollapse.toggle(grp.label)}
-                  className="w-full px-3.5 pt-1 pb-0.5 flex items-center justify-between text-caption font-mono-tabular uppercase tracking-[0.18em] text-ink-muted hover:text-ink-secondary transition-colors cursor-pointer"
+                  className="w-full px-3.5 pt-1.5 pb-0.5 text-caption font-mono-tabular uppercase tracking-[0.18em] text-ink-muted hover:text-ink-secondary transition-colors cursor-pointer"
                 >
-                  <span className="inline-flex items-center gap-1.5">
-                    <span>{grp.label}</span>
-                    {collapsed && hasActive && (
-                      <span className={`w-1.5 h-1.5 rounded-full ${activeBarColor}`} />
+                  <span className="w-full pb-1 border-b border-hairline/65 flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span>{grp.label}</span>
+                      {collapsed && hasActive && (
+                        <span className={`w-1.5 h-1.5 rounded-full ${activeBarColor}`} />
+                      )}
+                    </span>
+                    {collapsed ? (
+                      <ChevronRight className="w-3 h-3" />
+                    ) : (
+                      <ChevronDown className="w-3 h-3" />
                     )}
                   </span>
-                  {collapsed ? (
-                    <ChevronRight className="w-3 h-3" />
-                  ) : (
-                    <ChevronDown className="w-3 h-3" />
-                  )}
                 </button>
               )}
               {!collapsed && visibleItems.map((item) => renderNavButton(item))}
@@ -590,19 +604,21 @@ export function NavRail() {
               <button
                 type="button"
                 onClick={() => groupCollapse.toggle("Squadron")}
-                className="w-full px-3.5 pb-0.5 flex items-center justify-between text-caption font-mono-tabular uppercase tracking-[0.18em] text-ink-muted hover:text-ink-secondary transition-colors cursor-pointer"
+                className="w-full px-3.5 pt-0.5 pb-0.5 text-caption font-mono-tabular uppercase tracking-[0.18em] text-ink-muted hover:text-ink-secondary transition-colors cursor-pointer"
               >
-                <span className="inline-flex items-center gap-1.5">
-                  <span>Squadron</span>
-                  {collapsed && hasActive && (
-                    <span className={`w-1.5 h-1.5 rounded-full ${activeBarColor}`} />
+                <span className="w-full pb-1 border-b border-hairline/65 flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>Squadron</span>
+                    {collapsed && hasActive && (
+                      <span className={`w-1.5 h-1.5 rounded-full ${activeBarColor}`} />
+                    )}
+                  </span>
+                  {collapsed ? (
+                    <ChevronRight className="w-3 h-3" />
+                  ) : (
+                    <ChevronDown className="w-3 h-3" />
                   )}
                 </span>
-                {collapsed ? (
-                  <ChevronRight className="w-3 h-3" />
-                ) : (
-                  <ChevronDown className="w-3 h-3" />
-                )}
               </button>
             );
           })()}

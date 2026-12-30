@@ -161,4 +161,50 @@ mod plan54_e2ee_sync_tests {
             "failed key fetch must not mint any local channel key epoch"
         );
     }
+
+    #[test]
+    fn mesh_key_targets_selects_only_uncovered_approved_members_with_pubkeys() {
+        let mk = |uid: &str, approved: bool, pubkey: Option<&str>| UserProfile {
+            user_id: uid.to_string(),
+            auth_provider: "discord_ytec".to_string(),
+            cmdr_name: format!("CMDR {uid}"),
+            handle: None,
+            squadron_title: None,
+            timezone: None,
+            bio: String::new(),
+            avatar_data_url: None,
+            encryption_pubkey: pubkey.map(str::to_string),
+            discord_handle: None,
+            role: "hauler".to_string(),
+            approved,
+            ship_cargo_capacity: 720,
+            default_pad_size: "L".to_string(),
+            default_sourcing_ly: 50,
+            home_carrier_market_id: None,
+            pinned_commodities: vec![],
+            total_delivered_tons: 0,
+            updated_at: "2026-12-30T00:00:00Z".to_string(),
+        };
+        let roster = vec![
+            mk("self-uid", true, Some("PUB_SELF")),
+            mk("already-covered", true, Some("PUB_OLD")),
+            mk("newcomer", true, Some("PUB_NEW")),
+            mk("unapproved", false, Some("PUB_PEND")),
+            mk("no-key-yet", true, None),
+            mk("local:default", true, Some("PUB_LOCAL")),
+        ];
+        let mut covered = std::collections::HashSet::new();
+        covered.insert("already-covered".to_string());
+
+        let targets = compute_missing_channel_key_targets(&roster, "self-uid", &covered, None);
+        assert_eq!(targets, vec![("newcomer".to_string(), "PUB_NEW".to_string())]);
+
+        let targeted_miss = compute_missing_channel_key_targets(
+            &roster,
+            "self-uid",
+            &covered,
+            Some("already-covered"),
+        );
+        assert!(targeted_miss.is_empty());
+    }
 }
