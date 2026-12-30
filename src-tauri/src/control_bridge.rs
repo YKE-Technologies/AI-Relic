@@ -560,6 +560,7 @@ pub fn spawn_sync_control_bridge_to_active_account(app: AppHandle) {
 /// Plan 53 D3 (locked): release builds expose ONLY UI, state, capture, and diagnostics tools.
 pub fn build_tools_list(include_debug_tools: bool) -> Vec<Value> {
     #[cfg_attr(not(debug_assertions), allow(unused_mut))]
+    #[cfg_attr(not(feature = "ai-core"), allow(unused_mut))]
     let mut tools = vec![
         json!({
             "name": "get_bridge_status",

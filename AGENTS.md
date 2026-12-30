@@ -25,7 +25,7 @@ Every architectural, mathematical, and visual decision is self-contained inside 
 - **Shared YTEC Backend:** Private Supabase project (Postgres + RLS + Discord OAuth + YTEC allowlist). Optional **Local-Only Mode** disables all outbound cloud sync and presence.
 - **Directory Map:**
   - `src/` — Frontend: `components/` (`ai`, `archive`, `bgs`, `bridge`, `carriers`, `commodities`, `construction`, `dashboard`, `dev`, `economy`, `engineering`, `galaxy`, `map3d`, `mining`, `missions`, `orrery2d`, `planetary`, `relic`, `settings`, `shell`, `social`, `trade`, `ui`), `lib/` (`ipc/` barrel), `store/appStore.ts`, `styles/tokens.css`, `App.tsx`, `main.tsx`.
-  - `src-tauri/` — Rust backend: `src/` (`ai_core`, `auth`, `crypto`, `db`, `journal`, `math`, `sourcing`, `sync`, `diagnostics.rs`, `commands.rs`, `lib.rs`, `main.rs`), `resources/lore_seed.sqlite`, `tauri.conf.json`, `Cargo.toml`.
+  - `src-tauri/` — Rust backend: `src/` (`ai_core`, `auth`, `commands`, `crypto`, `db`, `journal`, `math`, `sourcing`, `sync`, `diagnostics.rs`, `lib.rs`, `main.rs`), `resources/lore_seed.sqlite`, `tauri.conf.json`, `Cargo.toml`.
   - `supabase/` — `migrations/0001..0016` (`0013` on hold; `0014` RLS hardening, `0015` squadron roleplay & `0016` member CMDR name live) and legacy `bootstrap_all.sql`.
   - `plans/` — `backlog/`, `completed/`, `review/`, `research/`, `README.md`, `ROADMAP.md`, `_templates/`.
   - `docs/` — Frozen blueprints, lore, and reference specs.
@@ -45,7 +45,7 @@ Every architectural, mathematical, and visual decision is self-contained inside 
 ## Commands & Workflow (Windows PowerShell 5.1)
 
 - **Shell:** PowerShell 5.1 on Windows. Never emit bash syntax (`&&`, `export`, `rm -rf`, heredocs); chain commands with `;`. Use `npm.cmd` / `npx.cmd` so PowerShell execution policy does not block `.ps1` shims.
-- **16 GB RAM & Elite Dangerous Rule:** Pass `--jobs 4` to `cargo` commands, and **do not run `cargo` builds/tests, `npm` builds, or `vitest` while `EliteDangerous64.exe` is running**. Exception: pure read-only `npx.cmd tsc --noEmit` (~300–450 MB RAM, ~3 s, no writes to `dist/` or `target/`) IS permitted while Elite is running (unless an active build/link is already running) so frontend type mismatches are caught before full rebuilds.
+- **16 GB RAM Build Discipline:** Always pass `--jobs 4` to `cargo` commands to keep peak memory and CPU headroom smooth alongside Elite Dangerous.
 - **Commands (from repo root):**
   - Dev: `npm.cmd run dev` | App: `npm.cmd run tauri dev`
   - Frontend typecheck / tests / build: `npx.cmd tsc --noEmit` | `npx.cmd vitest run` | `npm.cmd run build`

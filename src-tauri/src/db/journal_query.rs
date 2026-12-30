@@ -415,11 +415,11 @@ mod tests {
             "INSERT INTO npc_encounters (
                 encounter_id, npc_key, npc_kind, pilot_name_token, npc_name,
                 pilot_rank, ship, ship_localised, faction, legal_status, bounty,
-                first_seen_at, last_seen_at, updated_at
+                observer_cmdr, first_seen_at, last_seen_at
              ) VALUES (
                 'enc-ariel-1', 'ariel', 'trader', '$npc_name_decorate:#name=ARIEL;', 'ARIEL',
                 'Dangerous', 'type9', 'Type-9 Heavy', 'YKE Technologies', 'Clean', 0,
-                '2026-12-28T20:33:00Z', '2026-12-28T20:33:20Z', '2026-12-28T20:33:20Z'
+                'CMDR Test', '2026-12-28T20:33:00Z', '2026-12-28T20:33:20Z'
              )",
             [],
         )

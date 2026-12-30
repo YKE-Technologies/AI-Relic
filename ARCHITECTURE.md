@@ -14,7 +14,7 @@ flowchart LR
   W --> DB["Local SQLite (WAL)<br/>%APPDATA%/YTEC/AI-Relic/relic.db"]
   RO["Read-Only External Lookups<br/>Spansh · Ardent · GalNet"] --> SRC["Rust Sourcing<br/>src-tauri/src/sourcing/"]
   SRC --> DB
-  DB --> CMD["Tauri IPC Commands<br/>src-tauri/src/commands.rs"]
+  DB --> CMD["Tauri IPC Commands<br/>src-tauri/src/commands/"]
   CMD <--> IPC["Typed IPC Client<br/>src/lib/ipc/"]
   IPC <--> STORE["Zustand Store<br/>src/store/appStore.ts"]
   STORE --> UI["React 19 Views &amp; Three.js<br/>src/components/"]
@@ -36,8 +36,8 @@ flowchart LR
 | Path | Responsibility |
 |---|---|
 | `lib.rs` / `main.rs` | App bootstrap, Tauri state setup, IPC handler registration |
-| `commands.rs` | Tauri `#[tauri::command]` IPC entrypoints called by `src/lib/ipc.ts` |
-| `db/` | SQLite schema, migrations (`mod.rs`), and modular domain ledgers (`chronicle.rs`, `trade_market.rs`, `bgs_missions.rs`, `contribution.rs`, `depot_plan_links.rs`, `galaxy_journal.rs`, `social.rs`, etc.) |
+| `commands/` | Modular Tauri `#[tauri::command]` IPC entrypoints (`colony.rs`, `auth.rs`, `comms.rs`, `squadron.rs`, `telemetry.rs`, `archive.rs`, `journal_suites.rs`, `bridge.rs`, `ai.rs`, re-exported via `mod.rs`) |
+| `db/` | SQLite bootstrap & migrations (`schema.rs`, `mod.rs`), plus modular domain ledgers (`chronicle.rs`, `trade_market.rs`, `bgs_missions.rs`, `contribution.rs`, `depot_plan_links.rs`, `galaxy_journal.rs`, `social.rs`, etc.) |
 | `journal/` | File watcher, `Status.json` 1 Hz telemetry (`status.rs`), journal event dispatcher (`parser.rs`), and domain ingestors (`hangar.rs`, `bgs_missions.rs`, `station_catalog.rs`, `cost_ledger.rs`, etc.) |
 | `auth/` | YTEC Cloud auth (`discord_ytec.rs` covers Discord OAuth PKCE, Email + Password, native OTP/link verification, and password recovery), `frontier_capi.rs`, `pkce.rs`, and Windows Credential Manager (`keyring.rs`) |
 | `crypto/e2ee.rs` | Client-side `X25519` + `AES-256-GCM` channel/DM encryption and epoch key wrapping |

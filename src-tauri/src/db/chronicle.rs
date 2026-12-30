@@ -1249,7 +1249,7 @@ mod tests {
                 host_cmdr: Some("Dylan Duval".into()),
                 staging_system: Some("HIP 88323".into()),
                 staging_station: Some("Evangelisti Reach".into()),
-                brief: "Synchronized T9/Cutter bulk loop.".into(),
+                brief: Some("Synchronized T9/Cutter bulk loop.".into()),
                 starts_at: "2027-01-03T19:00:00Z".into(),
                 rsvp_status: Some("going".into()),
                 initiative_id: Some("init-ytec-two-light-accord".into()),
