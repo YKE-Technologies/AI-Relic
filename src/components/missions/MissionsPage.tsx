@@ -68,7 +68,7 @@ import type {
 } from "../../lib/types";
 import { useAppStore } from "../../store/appStore";
 import { GalaxyMapCard } from "../galaxy/GalaxyMapCard";
-import { MissionInfluencePanel } from "./MissionInfluencePanel";
+import { MissionInfluencePanel } from "../bgs/MissionInfluencePanel";
 
 export type MissionsSubTab = "active" | "history" | "bgs";
 const MISSIONS_TABS: readonly MissionsSubTab[] = ["active", "history", "bgs"];

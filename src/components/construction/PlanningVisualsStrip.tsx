@@ -1,6 +1,6 @@
 import { BarChart3, Layers, TrendingUp } from "lucide-react";
 import { shortBodyLabel } from "../../lib/orbital/bodyLabel";
-import { economyColor } from "../status/StationEconomiesPanel";
+import { economyColor } from "../economy/StationEconomiesPanel";
 
 export interface TrajectoryPoint {
   id: string;

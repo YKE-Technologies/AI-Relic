@@ -57,7 +57,7 @@ describe("Plan 35 M35.1 — Zero-AI Mode flag", () => {
   });
 
   it("persists through the existing backend per-account command (no second flag)", () => {
-    const ipc = src("src/lib/ipc.ts");
+    const ipc = src("src/lib/ipc/ai.ts");
     expect(ipc).toContain('"set_ai_core_enabled"');
     expect(src("src/lib/ai/zeroAiMode.ts")).not.toMatch(/localStorage/);
   });

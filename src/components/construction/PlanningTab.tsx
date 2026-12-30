@@ -69,7 +69,7 @@ import type {
 } from "../../lib/types";
 import { useCollapsibleSet } from "../../lib/useCollapsible";
 import { useAppStore } from "../../store/appStore";
-import { economyColor } from "../status/StationEconomiesPanel";
+import { economyColor } from "../economy/StationEconomiesPanel";
 
 interface PlanningTabProps {
   bodies: readonly SystemBody[];

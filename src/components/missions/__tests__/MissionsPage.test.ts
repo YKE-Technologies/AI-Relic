@@ -58,11 +58,11 @@ describe("Plan 76: Dedicated Missions Tab", () => {
 
   it("moves MissionInfluencePanel off FactionsPage and into MissionsPage with active-on-top, 7d history default, and Factions roster links", () => {
     const factionsSrc = readFileSync(
-      resolve(REPO_ROOT, "src/components/status/FactionsPage.tsx"),
+      resolve(REPO_ROOT, "src/components/bgs/FactionsPage.tsx"),
       "utf8"
     );
     const missionsSrc = readFileSync(
-      resolve(REPO_ROOT, "src/components/status/MissionsPage.tsx"),
+      resolve(REPO_ROOT, "src/components/missions/MissionsPage.tsx"),
       "utf8"
     );
     const navRailSrc = readFileSync(

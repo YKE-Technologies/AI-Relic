@@ -40,9 +40,9 @@ import type {
   YtecTerritorySystem,
 } from "../../lib/types";
 import { useAppStore } from "../../store/appStore";
-import { DynamicSystemProbeDrawer } from "../status/DynamicSystemProbeDrawer";
-import { GalacticRegionsPanel } from "../status/GalacticRegionsPanel";
-import { MissionInfluencePanel } from "../status/MissionInfluencePanel";
+import { DynamicSystemProbeDrawer } from "../bgs/DynamicSystemProbeDrawer";
+import { GalacticRegionsPanel } from "../bgs/GalacticRegionsPanel";
+import { MissionInfluencePanel } from "../bgs/MissionInfluencePanel";
 import { CorporationContributionPanel } from "./CorporationContributionPanel";
 import { MemberApprovalsPanel } from "./MemberApprovalsPanel";
 import { SquadronInitiativesPanel } from "./SquadronInitiativesPanel";

@@ -1,0 +1,161 @@
+import type {
+  NpcDossier,
+  NpcEncounter,
+  NpcEncounterFilter,
+  NpcRegistryPrefs,
+  NpcSyncResult,
+} from "../types";
+import { invoke, isTauriRuntime } from "./client";
+export async function listTouristBeacons(
+  limit = 2000
+): Promise<import("../types").TouristBeacon[]> {
+  if (isTauriRuntime()) {
+    return invoke<import("../types").TouristBeacon[]>("list_tourist_beacons", {
+      limit,
+    });
+  }
+  return [];
+}
+
+export async function listCodexEntries(
+  limit = 2000
+): Promise<import("../types").CodexEntry[]> {
+  if (isTauriRuntime()) {
+    return invoke<import("../types").CodexEntry[]>("list_codex_entries", {
+      limit,
+    });
+  }
+  return [];
+}
+
+export async function searchLoreCrossRef(
+  query: string,
+  perSourceLimit = 80
+): Promise<import("../types").CrossRefSearchResult> {
+  if (isTauriRuntime()) {
+    return invoke<import("../types").CrossRefSearchResult>(
+      "search_lore_crossref",
+      {
+        query,
+        perSourceLimit,
+      }
+    );
+  }
+  return {
+    query,
+    codexCount: 0,
+    galnetCount: 0,
+    beaconCount: 0,
+    fieldLogCount: 0,
+    cgCount: 0,
+    registryCount: 0,
+    resolvedAlias: null,
+    hits: [],
+  };
+}
+
+export async function listFieldLogs(): Promise<
+  import("../types").FieldLogEntry[]
+> {
+  if (isTauriRuntime()) {
+    return invoke<import("../types").FieldLogEntry[]>("list_field_logs");
+  }
+  return [];
+}
+
+
+export async function listTimelineEvents(): Promise<
+  import("../types").TimelineEvent[]
+> {
+  if (isTauriRuntime()) {
+    return invoke<import("../types").TimelineEvent[]>("list_timeline_events");
+  }
+  return [];
+}
+
+export async function getLoreSourceRecord(
+  sourceRef: string
+): Promise<import("../types").CrossRefHit | null> {
+  if (isTauriRuntime()) {
+    return invoke<import("../types").CrossRefHit | null>(
+      "get_lore_source_record",
+      { sourceRef }
+    );
+  }
+  return null;
+}
+
+
+// ---------------------------------------------------------------------------
+// Plan 41: Global NPC Ship Encounter Registry
+// ---------------------------------------------------------------------------
+
+export async function listNpcEncounters(
+  filter: NpcEncounterFilter | null,
+  scope: "mine" | "global",
+  limit?: number,
+  offset?: number
+): Promise<NpcEncounter[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<NpcEncounter[]>("list_npc_encounters", {
+    filter,
+    scope,
+    limit: limit ?? null,
+    offset: offset ?? null,
+  });
+}
+
+export async function getNpcDossier(npcKeyOrName: string): Promise<NpcDossier> {
+  if (!isTauriRuntime()) {
+    return {
+      npcName: npcKeyOrName,
+      npcKeys: [],
+      sightings: 0,
+      distinctCommanders: 0,
+      distinctSystems: 0,
+      firstSeenAt: null,
+      lastSeenAt: null,
+      ships: [],
+      factions: [],
+      timeline: [],
+      killedCommanderCount: 0,
+      killedCommanderAt: [],
+    };
+  }
+  return invoke<NpcDossier>("get_npc_dossier", { npcKeyOrName });
+}
+
+export async function listRecentNpcEncounters(limit?: number): Promise<NpcEncounter[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<NpcEncounter[]>("list_recent_npc_encounters", { limit: limit ?? null });
+}
+
+export async function getNpcRegistryPrefs(): Promise<NpcRegistryPrefs | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<NpcRegistryPrefs>("get_npc_registry_prefs");
+}
+
+export async function setNpcRegistryPrefs(
+  share: boolean | null,
+  includeRoleNpcs: boolean | null,
+  cooldownMin: number | null
+): Promise<NpcRegistryPrefs> {
+  return invoke<NpcRegistryPrefs>("set_npc_registry_prefs", {
+    share,
+    includeRoleNpcs,
+    cooldownMin,
+  });
+}
+
+export async function syncNpcEncounters(force = false): Promise<NpcSyncResult> {
+  if (!isTauriRuntime()) {
+    throw new Error("NPC registry sync requires the desktop app");
+  }
+  return invoke<NpcSyncResult>("sync_npc_encounters", { force });
+}
+
+export async function backfillNpcEncounters(): Promise<number> {
+  if (!isTauriRuntime()) return 0;
+  return invoke<number>("backfill_npc_encounters");
+}
+

@@ -176,8 +176,8 @@ describe("Plan 79: Universal Galactic Map — Route System, Journal Layers & Emb
     }
 
     for (const rel of [
-      "src/components/status/FactionsPage.tsx",
-      "src/components/status/MissionsPage.tsx",
+      "src/components/bgs/FactionsPage.tsx",
+      "src/components/missions/MissionsPage.tsx",
       "src/components/dashboard/DashboardPage.tsx",
     ]) {
       const src = readFileSync(resolve(REPO_ROOT, rel), "utf8");

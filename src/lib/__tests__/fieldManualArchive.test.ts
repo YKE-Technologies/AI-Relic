@@ -87,7 +87,7 @@ describe("Plan 70: Move Field Manual from Construction to Lore Archive", () => {
   it("wires Field Manual into LoreArchivePage and links from ConstructionPage", () => {
     const root = resolve(process.cwd(), "src");
     const archiveSrc = readFileSync(
-      resolve(root, "components/status/LoreArchivePage.tsx"),
+      resolve(root, "components/archive/LoreArchivePage.tsx"),
       "utf8"
     );
     const constructionSrc = readFileSync(

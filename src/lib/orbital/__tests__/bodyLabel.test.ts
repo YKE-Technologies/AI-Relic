@@ -14,7 +14,7 @@ const PREFIX_STRIP_FILES = [
   "src/components/planetary/PlanetaryMapView.tsx",
   "src/components/planetary/TerrainUnwrapModal.tsx",
   "src/components/social/CommsPage.tsx",
-  "src/components/status/EconomyPage.tsx",
+  "src/components/economy/EconomyPage.tsx",
   "src/lib/orbital/kinematics.ts",
 ] as const;
 

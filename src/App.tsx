@@ -79,7 +79,7 @@ const MiningPage = lazy(() =>
   }))
 );
 const EngineeringBenchTab = lazy(() =>
-  import("./components/mining/EngineeringBenchTab").then((m) => ({
+  import("./components/engineering/EngineeringBenchTab").then((m) => ({
     default: m.EngineeringBenchTab,
   }))
 );
@@ -94,17 +94,17 @@ const CarrierStagingPage = lazy(() =>
   }))
 );
 const FactionsPage = lazy(() =>
-  import("./components/status/FactionsPage").then((m) => ({
+  import("./components/bgs/FactionsPage").then((m) => ({
     default: m.FactionsPage,
   }))
 );
 const MissionsPage = lazy(() =>
-  import("./components/status/MissionsPage").then((m) => ({
+  import("./components/missions/MissionsPage").then((m) => ({
     default: m.MissionsPage,
   }))
 );
 const PassengersPage = lazy(() =>
-  import("./components/status/PassengersPage").then((m) => ({
+  import("./components/missions/PassengersPage").then((m) => ({
     default: m.PassengersPage,
   }))
 );
@@ -114,32 +114,32 @@ const TradePage = lazy(() =>
   }))
 );
 const YtecTerritoryPanel = lazy(() =>
-  import("./components/status/YtecTerritoryPanel").then((m) => ({
+  import("./components/bgs/YtecTerritoryPanel").then((m) => ({
     default: m.YtecTerritoryPanel,
   }))
 );
 const EconomyPage = lazy(() =>
-  import("./components/status/EconomyPage").then((m) => ({
+  import("./components/economy/EconomyPage").then((m) => ({
     default: m.EconomyPage,
   }))
 );
 const GalnetPage = lazy(() =>
-  import("./components/status/GalnetPage").then((m) => ({
+  import("./components/archive/GalnetPage").then((m) => ({
     default: m.GalnetPage,
   }))
 );
 const TouristBeaconsPage = lazy(() =>
-  import("./components/status/TouristBeaconsPage").then((m) => ({
+  import("./components/archive/TouristBeaconsPage").then((m) => ({
     default: m.TouristBeaconsPage,
   }))
 );
 const CodexPage = lazy(() =>
-  import("./components/status/CodexPage").then((m) => ({
+  import("./components/archive/CodexPage").then((m) => ({
     default: m.CodexPage,
   }))
 );
 const LoreArchivePage = lazy(() =>
-  import("./components/status/LoreArchivePage").then((m) => ({
+  import("./components/archive/LoreArchivePage").then((m) => ({
     default: m.LoreArchivePage,
   }))
 );

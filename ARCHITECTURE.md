@@ -15,7 +15,7 @@ flowchart LR
   RO["Read-Only External Lookups<br/>Spansh · Ardent · GalNet"] --> SRC["Rust Sourcing<br/>src-tauri/src/sourcing/"]
   SRC --> DB
   DB --> CMD["Tauri IPC Commands<br/>src-tauri/src/commands.rs"]
-  CMD <--> IPC["Typed IPC Client<br/>src/lib/ipc.ts"]
+  CMD <--> IPC["Typed IPC Client<br/>src/lib/ipc/"]
   IPC <--> STORE["Zustand Store<br/>src/store/appStore.ts"]
   STORE --> UI["React 19 Views &amp; Three.js<br/>src/components/"]
   DB <--> SYNC["Optional YTEC Cloud Sync<br/>src-tauri/src/sync/ytec_client.rs"]
@@ -53,7 +53,7 @@ flowchart LR
 |---|---|
 | `App.tsx` | Lazy-loaded workspace router, shell chrome, global event/telemetry wiring |
 | `store/appStore.ts` | Central Zustand state (active system snapshot, auth, display profile, system-switch sequence guards) |
-| `lib/ipc.ts` & `lib/types.ts` | Typed wrappers around Tauri `invoke()` commands and shared DTO interfaces |
+| `lib/ipc/` & `lib/types.ts` | Modular typed wrappers around Tauri `invoke()` (`client`, `colony`, `auth`, `ai`, `comms`, `telemetry`, `archive`, `journalSuites`, re-exported via `index.ts`) and shared DTO interfaces |
 | `lib/orbital/` & `lib/galaxy/` | `f64` 3D/2D projection, Floating Origin camera math, Galactic Map scene/layers/routes |
 | `lib/trailblazers/` & `lib/construction/` | Trailblazers v2 slot/economy math, Two-Light Accord blueprint, Planning-to-Hauling pipeline, depot linking |
 | `lib/trade/` & `lib/missions/` | Arbitrage cycle router, execution math, macro economy, mission classification, WMM/massacre analysis |
@@ -61,8 +61,8 @@ flowchart LR
 | `components/shell/` | `TitleBar`, `NavRail`, `FlightStatusStrip`, `WelcomeSignInModal`, `YtecEmailAuthForm`, `NativeChromeOverride`, `CockpitCursorLayer` |
 | `components/ui/` | Reusable design-system primitives (semantic tokens only, zero hardcoded hex or arbitrary pixel sizes) |
 | `components/galaxy/`, `map3d/`, `orrery2d/`, `planetary/` | Multi-scale astrometry and terrain views |
-| `components/construction/`, `carriers/`, `trade/`, `mining/`, `commodities/` | Trailblazers Planning/Hauling, Fleet Carriers, Trade Desk, Mining/Engineering (`EngineeringBenchTab.tsx`), Commodities archive |
-| `components/status/` | Missions, Passengers, Factions/BGS, Territory/Regions, System Economy, and Lore Archive (`GalNet`, `Codex`, `Beacons`, `Timeline`) |
+| `components/construction/`, `carriers/`, `trade/`, `mining/`, `engineering/`, `commodities/` | Trailblazers Planning/Hauling, Fleet Carriers, Trade Desk, Mining, Engineering Bench, and Commodities archive |
+| `components/missions/`, `bgs/`, `economy/`, `archive/` | Missions & Passengers, Factions/BGS/Territory/Regions, System Economy & Finance, and Lore Archive (`GalNet`, `Codex`, `Beacons`, `Timeline`, `Field Logs`, `NPC Registry`) |
 | `components/social/` | E2EE Comms, F10 Gallery, Squadron Initiatives/Chronicles/Charter/Approvals, Profile & Roster |
 | `styles/tokens.css` | Semantic monochrome + blackbody thermal design tokens and cockpit theme presets |
 
