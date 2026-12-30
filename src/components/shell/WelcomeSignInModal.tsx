@@ -91,14 +91,14 @@ export function WelcomeSignInModal({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="p-5 space-y-4">
-          <div className="space-y-1.5">
+          <div className="space-y-1">
             <h2 className="text-base font-display font-semibold text-ink">
               Fly Solo or Sync with Your Squadron
             </h2>
             <p className="text-xs font-sans text-ink-secondary leading-relaxed">
-              AI-Relic works fully offline with your local journals, maps, fleet, mining, and construction planning. Sign in with Discord or Email + Password whenever you want optional squadron sharing, encrypted Comms, and live carrier staging.
+              AI-Relic works fully offline with your local journals, maps, and planning tools. Sign in to sync with YKE Technologies.
             </p>
-            <p className="text-caption font-sans text-ink-secondary leading-relaxed">
+            <p className="text-micro font-sans text-ink-tertiary leading-relaxed">
               {ARCHITECT_CONTACT_HINT}
             </p>
           </div>

@@ -80,6 +80,7 @@ export function MemberApprovalsPanel({ canManage }: { canManage: boolean }) {
     try {
       await setYtecMemberApproval(row.userId, nextApproved, nextRole);
       await load();
+      window.dispatchEvent(new CustomEvent("airelic:approvals-changed"));
       setMsg(
         nextApproved
           ? `Approved ${row.cmdrName || row.discordHandle || row.userId} as ${nextRole}. Click "Wrap E2EE Keys" once they sign in.`

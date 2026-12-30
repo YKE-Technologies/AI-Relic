@@ -15,7 +15,7 @@ export interface DiagnosticErrorEntry {
   signedIn: boolean;
 }
 
-const APP_VERSION = pkg.version || "1.2.1";
+export const APP_VERSION = pkg.version || "1.9.0";
 
 function forwardDiagnosticToRust(
   level: "ERROR" | "WARN" | "INFO",

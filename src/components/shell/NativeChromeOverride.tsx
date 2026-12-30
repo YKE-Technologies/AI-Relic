@@ -18,6 +18,7 @@ interface ContextMenuState {
   y: number;
   hasSelection: boolean;
   selectionText: string;
+  copyTargetValue: string | null;
   isEditable: boolean;
   editableEl: HTMLInputElement | HTMLTextAreaElement | null;
 }
@@ -144,8 +145,14 @@ export function NativeChromeOverride() {
     const onContextMenu = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       if (!target) return;
-      // Preserve Three.js / 2D Orrery canvas drag interactions
-      if (target.tagName === "CANVAS") return;
+      // Preserve Three.js / 2D Orrery canvas drag interactions, while suppressing
+      // WebView2's native browser menu in release builds.
+      if (target.tagName === "CANVAS") {
+        if (!import.meta.env.DEV) {
+          e.preventDefault();
+        }
+        return;
+      }
       // Allow Shift+Right-Click in dev mode to reach WebView2 DevTools Inspect
       if (import.meta.env.DEV && e.shiftKey) return;
 
@@ -158,9 +165,11 @@ export function NativeChromeOverride() {
       const selText = editable
         ? editable.value.slice(editable.selectionStart ?? 0, editable.selectionEnd ?? 0)
         : (window.getSelection()?.toString() ?? "");
+      const copyHost = target.closest<HTMLElement>("[data-copy-value]");
+      const copyTargetValue = copyHost?.getAttribute("data-copy-value")?.trim() || null;
 
-      const menuW = 212;
-      const menuH = editable ? 226 : 172;
+      const menuW = 224;
+      const menuH = (editable ? 226 : 172) + (copyTargetValue ? 34 : 0);
       const x = Math.min(e.clientX, window.innerWidth - menuW - 8);
       const y = Math.min(e.clientY, window.innerHeight - menuH - 8);
 
@@ -169,6 +178,7 @@ export function NativeChromeOverride() {
         y: Math.max(8, y),
         hasSelection: selText.length > 0,
         selectionText: selText,
+        copyTargetValue,
         isEditable: editable !== null && !editable.readOnly && !editable.disabled,
         editableEl: editable,
       });
@@ -244,6 +254,16 @@ export function NativeChromeOverride() {
       window.removeEventListener("blur", closeMenu);
     };
   }, [menu, findOpen, activeIndex, applyActiveHighlight, clearHighlights]);
+
+  const handleCopyValue = async (val: string) => {
+    if (!val) return;
+    try {
+      await navigator.clipboard.writeText(val);
+    } catch {
+      // Non-fatal in restricted clipboard contexts
+    }
+    setMenu(null);
+  };
 
   const handleCopy = async () => {
     if (!menu?.selectionText) return;
@@ -368,8 +388,23 @@ export function NativeChromeOverride() {
         <div
           onMouseDown={(e) => e.stopPropagation()}
           style={{ left: `${menu.x}px`, top: `${menu.y}px` }}
-          className="fixed z-[100] w-[212px] bg-surface-panel/98 border border-line-strong shadow-[0_12px_32px_rgba(0,0,0,0.75)] py-1 font-mono-tabular text-caption text-ink select-none"
+          className="fixed z-[100] w-[224px] bg-surface-panel/98 border border-line-strong shadow-[0_12px_32px_rgba(0,0,0,0.75)] py-1 font-mono-tabular text-caption text-ink select-none"
         >
+          {menu.copyTargetValue && (
+            <>
+              <button
+                type="button"
+                onClick={() => void handleCopyValue(menu.copyTargetValue!)}
+                className="w-full px-3 py-1.5 flex items-center justify-between gap-2 hover:bg-surface-hover cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <Copy className="w-3.5 h-3.5 text-status-complete shrink-0" />
+                  <span className="truncate">Copy "{menu.copyTargetValue}"</span>
+                </span>
+              </button>
+              <div className="my-1 border-t border-hairline" />
+            </>
+          )}
           <button
             type="button"
             disabled={!menu.hasSelection}

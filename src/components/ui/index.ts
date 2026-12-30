@@ -27,3 +27,4 @@ export {
   type SpatialIconTone,
 } from "./SpatialIconRail";
 export { QuietDeltaBadge, type QuietDeltaBadgeProps } from "./QuietDeltaBadge";
+export { CopyNameButton, type CopyNameButtonProps } from "./CopyNameButton";

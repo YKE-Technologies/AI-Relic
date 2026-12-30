@@ -18,6 +18,7 @@ import type {
 } from "../../lib/trailblazers/planner";
 import type { ActiveDepot, DataLayer, SystemBody } from "../../lib/types";
 import { PlannedNameSubtag } from "./PlannedNameSubtag";
+import { CopyNameButton } from "../ui";
 
 interface ObservedAssetsBarProps {
   builtCount: number;
@@ -146,9 +147,16 @@ export function ObservedAssetsBar({
                   className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 bg-surface-canvas border border-hairline text-caption"
                 >
                   <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                    <span className="text-ink font-medium">
+                    <span
+                      className="text-ink font-medium"
+                      data-copy-value={asset.cleanName}
+                    >
                       {asset.cleanName}
                     </span>
+                    <CopyNameButton
+                      value={asset.cleanName}
+                      title={`Copy asset name "${asset.cleanName}"`}
+                    />
                     <PlannedNameSubtag
                       target={{
                         key: asset.key,
@@ -310,9 +318,16 @@ export function BodyObservedAssetsPanel({
                         ? `LIVE ${Math.round((asset.progress ?? 0) * 100)}%`
                         : "BUILT"}
                     </span>
-                    <span className="text-ink font-medium">
+                    <span
+                      className="text-ink font-medium"
+                      data-copy-value={asset.cleanName}
+                    >
                       {asset.cleanName}
                     </span>
+                    <CopyNameButton
+                      value={asset.cleanName}
+                      title={`Copy asset name "${asset.cleanName}"`}
+                    />
                     <span className="text-micro uppercase text-ink-secondary">
                       {asset.slotKind} · {asset.stationType}
                     </span>

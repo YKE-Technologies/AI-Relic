@@ -21,6 +21,7 @@ import {
 } from "../../lib/commodities/catalog";
 import {
   claimHaulingTask,
+  getHangarSummary,
   releaseHaulingTask,
   setDepotBuildType,
   updateUserProfile,
@@ -61,8 +62,22 @@ import { useAppStore } from "../../store/appStore";
 import { PlannedNameSubtag } from "./PlannedNameSubtag";
 import { ColonyHaulageLedgerPanel } from "./ColonyHaulageLedgerPanel";
 import { DiscussWithNadirAction } from "../ai/DiscussWithNadirAction";
+import { CopyNameButton } from "../ui";
 
 const SORT_STORAGE_KEY = "airelic.hauling.sort";
+const GROUP_BY_CATEGORY_STORAGE_KEY = "airelic.hauling.groupByCategory.v1";
+const PINNED_ONLY_STORAGE_KEY = "airelic.hauling.pinnedOnly.v1";
+
+function loadBoolStorage(key: string, fallback: boolean): boolean {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === "true") return true;
+    if (raw === "false") return false;
+  } catch {
+    // Non-fatal in restricted storage contexts
+  }
+  return fallback;
+}
 
 function loadSort(): CommoditySort | null {
   try {
@@ -157,15 +172,25 @@ export function HaulingTab({
     [depots]
   );
 
-  const [groupByCategory, setGroupByCategory] = useState(true);
-  const [pinnedOnly, setPinnedOnly] = useState(false);
+  const [groupByCategory, setGroupByCategory] = useState<boolean>(() =>
+    loadBoolStorage(GROUP_BY_CATEGORY_STORAGE_KEY, true)
+  );
+  const [pinnedOnly, setPinnedOnly] = useState<boolean>(() =>
+    loadBoolStorage(PINNED_ONLY_STORAGE_KEY, false)
+  );
   const [sort, setSort] = useState<CommoditySort | null>(loadSort);
+  const [activeShipHold, setActiveShipHold] = useState<{
+    capacity: number;
+    label: string;
+  } | null>(null);
   const activeSystemName = useAppStore(
     (s) => s.snapshot?.systemName || "HIP 88323"
   );
   const activeSystemAddress = useAppStore(
     (s) => s.snapshot?.systemAddress ?? 560182888811
   );
+  const pilotShipType = useAppStore((s) => s.snapshot?.pilot.shipType ?? null);
+  const pilotShipName = useAppStore((s) => s.snapshot?.pilot.shipName ?? null);
   const roster = useAppStore((s) => s.snapshot?.roster);
   const managedSystems = useAppStore((s) => s.snapshot?.managedSystems);
   const liveTelemetry = useAppStore((s) => s.liveTelemetry);
@@ -200,6 +225,54 @@ export function HaulingTab({
 
   useEffect(() => {
     try {
+      window.localStorage.setItem(
+        GROUP_BY_CATEGORY_STORAGE_KEY,
+        String(groupByCategory)
+      );
+    } catch {
+      // Non-fatal in restricted storage contexts
+    }
+  }, [groupByCategory]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(PINNED_ONLY_STORAGE_KEY, String(pinnedOnly));
+    } catch {
+      // Non-fatal in restricted storage contexts
+    }
+  }, [pinnedOnly]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getHangarSummary()
+      .then((hangar) => {
+        if (cancelled) return;
+        const current =
+          hangar.ships.find(
+            (s) =>
+              (hangar.currentShipId != null && s.shipId === hangar.currentShipId) ||
+              s.state === "current"
+          ) ?? null;
+        if (current && typeof current.cargoCapacity === "number" && current.cargoCapacity > 0) {
+          const label =
+            current.shipName?.trim() ||
+            current.shipTypeLocalised?.trim() ||
+            current.shipType;
+          setActiveShipHold({ capacity: current.cargoCapacity, label });
+        } else {
+          setActiveShipHold(null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setActiveShipHold(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pilotShipType, pilotShipName]);
+
+  useEffect(() => {
+    try {
       if (sort) window.localStorage.setItem(SORT_STORAGE_KEY, JSON.stringify(sort));
       else window.localStorage.removeItem(SORT_STORAGE_KEY);
     } catch {
@@ -214,7 +287,7 @@ export function HaulingTab({
     [profile?.pinnedCommodities]
   );
 
-  const shipCapacity = profile?.shipCargoCapacity ?? 720;
+  const shipCapacity = activeShipHold?.capacity ?? profile?.shipCargoCapacity ?? 720;
 
   const togglePin = async (symbol: string) => {
     if (!profile) return;
@@ -528,7 +601,9 @@ export function HaulingTab({
             </span>
           </div>
           <div className="text-caption text-ink-muted">
-            Ship claim preset: {shipCapacity.toLocaleString()} t
+            {activeShipHold
+              ? `Active ship (${activeShipHold.label}): ${shipCapacity.toLocaleString()} t hold`
+              : `Ship claim preset: ${shipCapacity.toLocaleString()} t`}
           </div>
         </div>
 
@@ -1116,9 +1191,16 @@ export function HaulingTab({
                       </span>
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm font-semibold text-ink">
+                          <span
+                            className="text-sm font-semibold text-ink"
+                            data-copy-value={depot.stationName}
+                          >
                             {depot.stationName}
                           </span>
+                          <CopyNameButton
+                            value={depot.stationName}
+                            title={`Copy depot name "${depot.stationName}"`}
+                          />
                           <PlannedNameSubtag
                               target={{
                                 key: `depot:${depot.marketId}`,
@@ -1216,7 +1298,11 @@ export function HaulingTab({
                           <span>
                             Market #{depot.marketId} ·{" "}
                             {rawRows.length > 0 || depot.complete
-                              ? `${(depot.progress * 100).toFixed(1)}% complete · ${rawRows.length} commodities`
+                              ? `${(depot.progress * 100).toFixed(1)}% complete · ${rawRows.length} commodities${
+                                  depotRemaining > 0
+                                    ? ` · ~${Math.ceil(depotRemaining / Math.max(1, shipCapacity)).toLocaleString()} trips @ ${shipCapacity.toLocaleString()} t`
+                                    : ""
+                                }`
                               : "Awaiting commodity manifest"}
                             {depot.sourceCmdr ? ` · Updated by ${depot.sourceCmdr}` : ""}
                           </span>
@@ -1463,9 +1549,16 @@ export function HaulingTab({
                   >
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs font-semibold text-ink">
+                        <span
+                          className="text-xs font-semibold text-ink"
+                          data-copy-value={depot.stationName}
+                        >
                           {depot.stationName}
                         </span>
+                        <CopyNameButton
+                          value={depot.stationName}
+                          title={`Copy depot name "${depot.stationName}"`}
+                        />
                         <PlannedNameSubtag
                             target={{
                               key: `depot:${depot.marketId}`,

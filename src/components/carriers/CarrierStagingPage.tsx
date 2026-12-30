@@ -37,6 +37,7 @@ import { useCollapsibleSet } from "../../lib/useCollapsible";
 import { useAppStore } from "../../store/appStore";
 import { EdIcon } from "../shell/EdIcon";
 import { CarrierBackfillPanel } from "./CarrierBackfillPanel";
+import { CopyNameButton } from "../ui";
 
 export function CarrierStagingPage() {
   const snapshot = useAppStore((s) => s.snapshot);
@@ -547,9 +548,16 @@ export function CarrierStagingPage() {
                           ) : (
                             <Ship className="w-4 h-4 text-accent" />
                           )}
-                          <span className="text-sm font-semibold text-ink">
+                          <span
+                            className="text-sm font-semibold text-ink"
+                            data-copy-value={c.callsign}
+                          >
                             {c.callsign} {c.name ? `// ${c.name}` : ""}
                           </span>
+                          <CopyNameButton
+                            value={c.callsign}
+                            title={`Copy carrier callsign "${c.callsign}"`}
+                          />
                           <span className="px-1.5 py-0.5 text-micro uppercase border border-accent/40 bg-accent/10 text-accent-hi">
                             {c.carrierType === "SquadronCarrier"
                               ? "Squadron Carrier"

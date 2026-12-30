@@ -33,6 +33,7 @@ import {
   getMissionLedger,
   getSquadronRoleplayBundle,
   isTauriRuntime,
+  listYtecMembersAdmin,
 } from "../../lib/ipc";
 import type { NavSection } from "../../lib/types";
 import {
@@ -148,6 +149,15 @@ export function NavRail() {
   const userId = useAppStore(
     (s) => s.snapshot?.activeProfile?.userId ?? "local:default"
   );
+  const localOnlyMode = useAppStore((s) => s.snapshot?.localOnlyMode ?? false);
+  const isArchitectOnline = useAppStore(
+    (s) =>
+      Boolean(
+        s.authStatus?.ytec.signedIn &&
+          s.authStatus?.ytec.approved &&
+          s.authStatus?.ytec.role === "architect"
+      )
+  );
   const [uiPrefs, setUiPrefs] = useState<AccountUiPrefs>(() =>
     loadAccountUiPrefs(userId)
   );
@@ -163,6 +173,7 @@ export function NavRail() {
     urgentPassenger: boolean;
   }>({ missions: 0, passengers: 0, urgentMission: false, urgentPassenger: false });
   const [activeInitiativeCount, setActiveInitiativeCount] = useState<number>(0);
+  const [pendingApprovalCount, setPendingApprovalCount] = useState<number>(0);
 
   useEffect(() => {
     let disposed = false;
@@ -212,6 +223,37 @@ export function NavRail() {
       if (unlisten) unlisten();
     };
   }, []);
+
+  useEffect(() => {
+    if (!isArchitectOnline || localOnlyMode || !isTauriRuntime()) {
+      setPendingApprovalCount(0);
+      return;
+    }
+    let disposed = false;
+    const refreshPending = async () => {
+      try {
+        const rows = await listYtecMembersAdmin();
+        if (!disposed) {
+          setPendingApprovalCount(rows.filter((r) => !r.approved).length);
+        }
+      } catch {
+        // Non-blocking architect badge poll
+      }
+    };
+    void refreshPending();
+    const timer = window.setInterval(() => {
+      void refreshPending();
+    }, 90_000);
+    const onApprovalsChanged = () => {
+      void refreshPending();
+    };
+    window.addEventListener("airelic:approvals-changed", onApprovalsChanged);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      window.removeEventListener("airelic:approvals-changed", onApprovalsChanged);
+    };
+  }, [isArchitectOnline, localOnlyMode]);
 
   useEffect(() => {
     setUiPrefs(loadAccountUiPrefs(userId));
@@ -352,7 +394,17 @@ export function NavRail() {
             {missionBadge.passengers}
           </span>
         )}
-        {item.id === "squadron" && activeInitiativeCount > 0 && (
+        {item.id === "squadron" && pendingApprovalCount > 0 && (
+          <span
+            title={`${pendingApprovalCount} pending member approval${pendingApprovalCount === 1 ? "" : "s"} — open Squadron > Charter`}
+            className={`${
+              navCollapsed ? "absolute top-1 right-1" : "ml-auto"
+            } px-1.5 py-0.2 rounded-full text-micro font-mono-tabular font-semibold leading-tight border border-status-active/70 bg-status-active/20 text-status-active`}
+          >
+            +{pendingApprovalCount}
+          </span>
+        )}
+        {item.id === "squadron" && pendingApprovalCount === 0 && activeInitiativeCount > 0 && (
           <span
             title={`${activeInitiativeCount} active YTEC Squadron Initiative${activeInitiativeCount === 1 ? "" : "s"}`}
             className={`${

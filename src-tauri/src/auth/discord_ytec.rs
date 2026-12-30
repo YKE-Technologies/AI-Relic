@@ -8,29 +8,29 @@ use url::Url;
 
 const KEYRING_ACCOUNT: &str = "ytec_supabase_session";
 
-pub const ARCHITECT_CONTACT_HINT: &str = "A YTEC Architect is a squadron admin who approves new members. Send your Approval ID to a YTEC Architect through your squadron's Discord.";
+pub const ARCHITECT_CONTACT_HINT: &str = "New accounts are queued automatically in-app for a YTEC Architect to approve (or ping one on Discord).";
 
 pub fn format_unapproved_discord_message(user_id: &str) -> String {
     format!(
-        "Your Discord account is signed in (Approval ID: {user_id}), but it is still waiting for approval. {ARCHITECT_CONTACT_HINT} Once approved, sign in again."
+        "Account queued for approval (Approval ID: {user_id}). {ARCHITECT_CONTACT_HINT} Once approved, sign in again."
     )
 }
 
 pub fn format_unapproved_email_message(user_id: &str) -> String {
     format!(
-        "Your account is verified (Approval ID: {user_id}), but it is still waiting for approval. {ARCHITECT_CONTACT_HINT} Once approved, sign in again."
+        "Account queued for approval (Approval ID: {user_id}). {ARCHITECT_CONTACT_HINT} Once approved, sign in again."
     )
 }
 
 pub fn format_pending_approval_signup_message() -> String {
     format!(
-        "Account created and waiting for approval. {ARCHITECT_CONTACT_HINT} Once approved, sign in with your email and password."
+        "Account created and queued for approval. {ARCHITECT_CONTACT_HINT} Once approved, sign in with your email and password."
     )
 }
 
 pub fn format_confirm_email_signup_message() -> String {
     format!(
-        "Account created. Check your email to confirm your address, then wait for approval before signing in. {ARCHITECT_CONTACT_HINT}"
+        "Account created. Verify your email below, then wait for approval. {ARCHITECT_CONTACT_HINT}"
     )
 }
 
@@ -595,9 +595,271 @@ pub async fn send_password_reset_email(
     }
 
     Ok(
-        "If an account exists for that email, a password reset link has been sent. Check your inbox and spam folder."
+        "Recovery email sent if an account exists for that address. Enter the verification code or paste the reset link below to choose a new password."
             .to_string(),
     )
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ParsedEmailToken {
+    OtpCode(String),
+    TokenHash(String),
+    AccessToken(String),
+}
+
+/// Parses either a numeric OTP code (6–10 digits, e.g. from `{{ .Token }}`),
+/// a Supabase verification URL (`?token=...` or `?token_hash=...`), or a
+/// redirected callback URL containing `#access_token=...`.
+pub fn parse_otp_or_link(raw: &str) -> Result<ParsedEmailToken, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Enter the verification code or paste the link from your email.".to_string());
+    }
+
+    // Allow spaces or hyphens inside a pasted numeric code (e.g. "123 456" or "123-456")
+    let compact_digits: String = trimmed
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace() && *c != '-')
+        .collect();
+    if (6..=10).contains(&compact_digits.len())
+        && compact_digits.chars().all(|c| c.is_ascii_digit())
+    {
+        return Ok(ParsedEmailToken::OtpCode(compact_digits));
+    }
+
+    if let Ok(parsed) = Url::parse(trimmed) {
+        if let Some(frag) = parsed.fragment() {
+            if let Ok(frag_url) = Url::parse(&format!("http://localhost/?{frag}")) {
+                for (k, v) in frag_url.query_pairs() {
+                    if k == "access_token" && !v.trim().is_empty() {
+                        return Ok(ParsedEmailToken::AccessToken(v.into_owned()));
+                    }
+                    if k == "error_code" && v == "otp_expired" {
+                        return Err(
+                            "That email link has already been used or expired. Request a fresh recovery email and copy the link before opening it."
+                                .to_string(),
+                        );
+                    }
+                }
+            }
+        }
+        for (k, v) in parsed.query_pairs() {
+            if (k == "token_hash" || k == "token") && !v.trim().is_empty() {
+                return Ok(ParsedEmailToken::TokenHash(v.into_owned()));
+            }
+        }
+    }
+
+    // Raw token_hash fallback (hex/url-safe string >= 20 chars without whitespace)
+    if trimmed.len() >= 20
+        && !trimmed.contains(char::is_whitespace)
+        && !trimmed.contains("://")
+    {
+        return Ok(ParsedEmailToken::TokenHash(trimmed.to_string()));
+    }
+
+    Err(
+        "Unrecognized code or link. Enter the 6-digit code or paste the full verification link from your email."
+            .to_string(),
+    )
+}
+
+/// Verifies an email signup OTP code or verification link natively inside the desktop app
+/// (`POST /auth/v1/verify`) and checks YTEC member approval without browser redirects.
+pub async fn verify_email_signup_code(
+    supabase_url: &str,
+    anon_key: &str,
+    email: &str,
+    code_or_link: &str,
+) -> Result<YtecEmailSignUpResult, String> {
+    let base = supabase_url.trim().trim_end_matches('/');
+    let key = anon_key.trim();
+    if base.is_empty() || key.is_empty() {
+        return Err("Configure your private YTEC server URL and key first.".to_string());
+    }
+    let clean_email = email.trim();
+    let token = parse_otp_or_link(code_or_link)?;
+
+    let verify_payload = match token {
+        ParsedEmailToken::OtpCode(code) => {
+            if clean_email.is_empty() || !clean_email.contains('@') {
+                return Err("Enter the email address used for signup.".to_string());
+            }
+            json!({
+                "email": clean_email,
+                "token": code,
+                "type": "signup"
+            })
+        }
+        ParsedEmailToken::TokenHash(hash) => json!({
+            "token_hash": hash,
+            "type": "signup"
+        }),
+        ParsedEmailToken::AccessToken(_) => {
+            return Ok(YtecEmailSignUpResult {
+                status: "pending_approval".to_string(),
+                user_id: None,
+                message: "Your email is already confirmed. Sign in with your email and password once a YTEC Architect approves your account.".to_string(),
+                auth_status: None,
+            });
+        }
+    };
+
+    let client = crate::shared_http_client();
+    let resp = client
+        .post(format!("{base}/auth/v1/verify"))
+        .header("apikey", key)
+        .json(&verify_payload)
+        .send()
+        .await
+        .map_err(|e| format!("Email verification request failed: {e}"))?;
+
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body_txt = resp.text().await.unwrap_or_default();
+        return Err(extract_supabase_error(
+            status,
+            &body_txt,
+            "Email verification failed",
+        ));
+    }
+
+    let body: Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("parse verification response: {e}"))?;
+
+    let session = verify_membership_and_build_session(&client, base, key, &body).await?;
+    if session.approved {
+        save_session(&session)?;
+        let auth_status = session.to_auth_status();
+        return Ok(YtecEmailSignUpResult {
+            status: "signed_in".to_string(),
+            user_id: Some(session.user_id),
+            message: "Email verified and signed in as an approved YTEC member.".to_string(),
+            auth_status: Some(auth_status),
+        });
+    }
+
+    let _ = sign_out();
+    let uid = session.user_id;
+    Ok(YtecEmailSignUpResult {
+        status: "pending_approval".to_string(),
+        user_id: Some(uid),
+        message: format_pending_approval_signup_message(),
+        auth_status: None,
+    })
+}
+
+/// Completes password recovery natively inside the desktop app using either a 6-digit
+/// recovery OTP code, a copied recovery link (`token`/`token_hash`), or a redirected
+/// `#access_token=...` URL, then updates the user's password via `PUT /auth/v1/user`.
+pub async fn complete_password_recovery_with_code(
+    supabase_url: &str,
+    anon_key: &str,
+    email: &str,
+    code_or_link: &str,
+    new_password: &str,
+) -> Result<String, String> {
+    let base = supabase_url.trim().trim_end_matches('/');
+    let key = anon_key.trim();
+    if base.is_empty() || key.is_empty() {
+        return Err("Configure your private YTEC server URL and key first.".to_string());
+    }
+    if new_password.len() < 6 {
+        return Err("New password must be at least 6 characters.".to_string());
+    }
+
+    let clean_email = email.trim();
+    let token = parse_otp_or_link(code_or_link)?;
+    let client = crate::shared_http_client();
+
+    let access_token = match token {
+        ParsedEmailToken::AccessToken(jwt) => jwt,
+        ParsedEmailToken::OtpCode(code) => {
+            if clean_email.is_empty() || !clean_email.contains('@') {
+                return Err("Enter your account email address.".to_string());
+            }
+            let resp = client
+                .post(format!("{base}/auth/v1/verify"))
+                .header("apikey", key)
+                .json(&json!({
+                    "email": clean_email,
+                    "token": code,
+                    "type": "recovery"
+                }))
+                .send()
+                .await
+                .map_err(|e| format!("Recovery verification failed: {e}"))?;
+            if !resp.status().is_success() {
+                let status = resp.status();
+                let body_txt = resp.text().await.unwrap_or_default();
+                return Err(extract_supabase_error(
+                    status,
+                    &body_txt,
+                    "Recovery code verification failed",
+                ));
+            }
+            let body: Value = resp
+                .json()
+                .await
+                .map_err(|e| format!("parse recovery response: {e}"))?;
+            body.get("access_token")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .ok_or_else(|| "Recovery verification did not return a session token.".to_string())?
+        }
+        ParsedEmailToken::TokenHash(hash) => {
+            let resp = client
+                .post(format!("{base}/auth/v1/verify"))
+                .header("apikey", key)
+                .json(&json!({
+                    "token_hash": hash,
+                    "type": "recovery"
+                }))
+                .send()
+                .await
+                .map_err(|e| format!("Recovery link verification failed: {e}"))?;
+            if !resp.status().is_success() {
+                let status = resp.status();
+                let body_txt = resp.text().await.unwrap_or_default();
+                return Err(extract_supabase_error(
+                    status,
+                    &body_txt,
+                    "Recovery link verification failed",
+                ));
+            }
+            let body: Value = resp
+                .json()
+                .await
+                .map_err(|e| format!("parse recovery response: {e}"))?;
+            body.get("access_token")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .ok_or_else(|| "Recovery verification did not return a session token.".to_string())?
+        }
+    };
+
+    let update_resp = client
+        .put(format!("{base}/auth/v1/user"))
+        .header("apikey", key)
+        .bearer_auth(&access_token)
+        .json(&json!({ "password": new_password }))
+        .send()
+        .await
+        .map_err(|e| format!("Password update failed: {e}"))?;
+
+    if !update_resp.status().is_success() {
+        let status = update_resp.status();
+        let body_txt = update_resp.text().await.unwrap_or_default();
+        return Err(extract_supabase_error(
+            status,
+            &body_txt,
+            "Password update failed",
+        ));
+    }
+
+    Ok("Password updated. You can now sign in with your new password.".to_string())
 }
 
 /// Sets or updates the password on the currently signed-in Supabase account (`PUT /auth/v1/user`).
@@ -704,5 +966,42 @@ mod profile_payload_tests {
         // Sign-up notices render alongside the Approval ID + Copy ID box.
         assert!(!pending_msg.contains("user_id:"));
         assert!(!confirm_msg.contains("user_id:"));
+    }
+
+    #[test]
+    fn parse_otp_or_link_accepts_codes_verify_links_and_fragments() {
+        assert_eq!(
+            parse_otp_or_link("123456").unwrap(),
+            ParsedEmailToken::OtpCode("123456".to_string())
+        );
+        assert_eq!(
+            parse_otp_or_link(" 123-456 ").unwrap(),
+            ParsedEmailToken::OtpCode("123456".to_string())
+        );
+        assert_eq!(
+            parse_otp_or_link("1234 5678").unwrap(),
+            ParsedEmailToken::OtpCode("12345678".to_string())
+        );
+        assert_eq!(
+            parse_otp_or_link(
+                "https://example.supabase.co/auth/v1/verify?token=pkce_abc1234567890&type=recovery&redirect_to=http://localhost:3000"
+            )
+            .unwrap(),
+            ParsedEmailToken::TokenHash("pkce_abc1234567890".to_string())
+        );
+        assert_eq!(
+            parse_otp_or_link(
+                "http://localhost:3000/#access_token=eyJhbGciOiJIUzI1NiJ9.payload.sig&type=recovery"
+            )
+            .unwrap(),
+            ParsedEmailToken::AccessToken("eyJhbGciOiJIUzI1NiJ9.payload.sig".to_string())
+        );
+        let expired = parse_otp_or_link(
+            "http://localhost:3000/#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired"
+        );
+        assert!(expired.is_err());
+        assert!(expired.unwrap_err().contains("already been used or expired"));
+        assert!(parse_otp_or_link("   ").is_err());
+        assert!(parse_otp_or_link("short").is_err());
     }
 }

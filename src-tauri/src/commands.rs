@@ -797,6 +797,40 @@ pub async fn reset_password_ytec(
 }
 
 #[tauri::command]
+pub async fn verify_email_signup_ytec(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    email: String,
+    code_or_link: String,
+) -> Result<YtecEmailSignUpResult, String> {
+    let (url, anon) = load_ytec_supabase_config(&state)?;
+    let result =
+        discord_ytec::verify_email_signup_code(&url, &anon, &email, &code_or_link).await?;
+    if result.status == "signed_in" {
+        sync_ai_core_to_active_account(&app, &state);
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn complete_password_reset_ytec(
+    state: State<'_, AppState>,
+    email: String,
+    code_or_link: String,
+    new_password: String,
+) -> Result<String, String> {
+    let (url, anon) = load_ytec_supabase_config(&state)?;
+    discord_ytec::complete_password_recovery_with_code(
+        &url,
+        &anon,
+        &email,
+        &code_or_link,
+        &new_password,
+    )
+    .await
+}
+
+#[tauri::command]
 pub async fn update_ytec_password(new_password: String) -> Result<String, String> {
     discord_ytec::update_account_password(&new_password).await
 }

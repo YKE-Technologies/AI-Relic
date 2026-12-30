@@ -1,6 +1,6 @@
 import { LLAMA_SERVER_B13304_SHA256, NADIR_V2_MODEL_SHA256, type RelicHistoryMessage } from "./relic/conversationMemory";
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
-import { logSilentError } from "./diagnostics/errorReporter";
+import { APP_VERSION, logSilentError } from "./diagnostics/errorReporter";
 
 export interface BuildCapabilities {
   aiCoreCompiled: boolean;
@@ -575,9 +575,37 @@ export async function signUpEmailYtec(
   throw new Error("Account creation requires the desktop Tauri runtime.");
 }
 
+export async function verifyEmailSignupYtec(
+  email: string,
+  codeOrLink: string
+): Promise<YtecEmailSignUpResult> {
+  if (isTauriRuntime()) {
+    return invoke<YtecEmailSignUpResult>("verify_email_signup_ytec", {
+      email,
+      codeOrLink,
+    });
+  }
+  throw new Error("Email verification requires the desktop Tauri runtime.");
+}
+
 export async function resetPasswordYtec(email: string): Promise<string> {
   if (isTauriRuntime()) {
     return invoke<string>("reset_password_ytec", { email });
+  }
+  throw new Error("Password reset requires the desktop Tauri runtime.");
+}
+
+export async function completePasswordResetYtec(
+  email: string,
+  codeOrLink: string,
+  newPassword: string
+): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>("complete_password_reset_ytec", {
+      email,
+      codeOrLink,
+      newPassword,
+    });
   }
   throw new Error("Password reset requires the desktop Tauri runtime.");
 }
@@ -2814,7 +2842,7 @@ export interface BackfillProgressPayload {
 export async function getDiagnosticsSummary(): Promise<DiagnosticsSummary> {
   if (!isTauriRuntime()) {
     return {
-      appVersion: "1.2.1",
+      appVersion: APP_VERSION,
       logsDir: "(browser preview)",
       dbSizeBytes: 0,
       walSizeBytes: 0,

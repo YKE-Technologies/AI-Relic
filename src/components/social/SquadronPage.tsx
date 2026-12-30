@@ -23,6 +23,7 @@ import {
   getSquadronOverview,
   getSquadronRoleplayBundle,
   isTauriRuntime,
+  listYtecMembersAdmin,
   listYtecTerritory,
   syncGlobalState,
   syncYtecTerritory,
@@ -91,6 +92,7 @@ export function SquadronPage() {
     pinnedLogCount: 0,
   });
   const [chronicleInitId, setChronicleInitId] = useState<string | null>(null);
+  const [pendingApprovalCount, setPendingApprovalCount] = useState<number>(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -128,6 +130,31 @@ export function SquadronPage() {
       // keep existing state on transient error
     }
   }, []);
+
+  useEffect(() => {
+    if (!overview?.canEdit || localOnlyMode || !isTauriRuntime()) {
+      setPendingApprovalCount(0);
+      return;
+    }
+    let cancelled = false;
+    const loadPending = async () => {
+      try {
+        const rows = await listYtecMembersAdmin();
+        if (!cancelled) {
+          setPendingApprovalCount(rows.filter((r) => !r.approved).length);
+        }
+      } catch {
+        // non-fatal
+      }
+    };
+    void loadPending();
+    const onChanged = () => void loadPending();
+    window.addEventListener("airelic:approvals-changed", onChanged);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("airelic:approvals-changed", onChanged);
+    };
+  }, [overview?.canEdit, localOnlyMode]);
 
   const refresh = async () => {
     setLoading(true);
@@ -535,6 +562,14 @@ export function SquadronPage() {
                   {t.count != null && t.count > 0 && (
                     <span className="px-1 py-0.2 text-micro border border-hairline bg-surface-panel text-ink">
                       {t.count}
+                    </span>
+                  )}
+                  {t.id === "charter" && pendingApprovalCount > 0 && (
+                    <span
+                      title={`${pendingApprovalCount} pending member approval${pendingApprovalCount === 1 ? "" : "s"}`}
+                      className="px-1.5 py-0.2 text-micro border border-status-active/70 bg-status-active/20 text-status-active"
+                    >
+                      +{pendingApprovalCount} pending
                     </span>
                   )}
                 </button>

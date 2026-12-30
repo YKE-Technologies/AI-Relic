@@ -13,8 +13,8 @@ Standalone Windows operations shell for **YKE Technologies [YTEC]** and the **Xe
 The YTEC release build ships pre-configured for the private squadron backend—you do **not** need to enter any server URL or API key:
 
 1. On first launch, click **Sign In with Discord** (or create an Email & Password login).
-2. If you are a new member, you will see your **Approval ID**. Share that ID with a YTEC Architect on Discord.
-3. An Architect approves your account directly inside **Squadron -> Charter -> Architect Member Approvals** and clicks **Wrap E2EE Keys** so you can decrypt `#colony-ops`, `#hauling-dispatch`, `#carrier-traffic`, and encrypted 1:1 DMs.
+2. New accounts are queued automatically in-app for a YTEC Architect to review (your **Approval ID** is shown as an optional reference if you want to ping an Architect on Discord).
+3. An Architect approves your account directly inside **Squadron -> Charter -> Architect Member Approvals** (with an automatic pending badge on the Squadron nav item) and clicks **Wrap E2EE Keys** once you sign in so you can decrypt `#colony-ops`, `#hauling-dispatch`, `#carrier-traffic`, and encrypted 1:1 DMs.
 4. Click **Sign In** again (or **Sync Cloud** on the Squadron page) to pull active Squadron Initiatives, shared Chronicles, Events, Depots, Carriers, and Roster.
 
 ## 3. Privacy & Local-Only Guarantee

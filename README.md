@@ -80,6 +80,7 @@ The compiled installer is written to `src-tauri\target\release\bundle\nsis\`.
 
 ## Documentation Index
 
+- **[ARCHITECTURE.md](ARCHITECTURE.md)** - Technical architecture, data flow, module map, and contributor invariants
 - **[docs/SQUADRON_RELEASE_GUIDE.md](docs/SQUADRON_RELEASE_GUIDE.md)** - Installer handoff, sign-in, and troubleshooting for YTEC members
 - **[PLANS.md](PLANS.md)** & **[plans/ROADMAP.md](plans/ROADMAP.md)** - Release history and active engineering roadmap
 - **[docs/HIP_88323_COLONY_PLAN.md](docs/HIP_88323_COLONY_PLAN.md)** - Verified 77-slot Two-Light Accord colony blueprint
