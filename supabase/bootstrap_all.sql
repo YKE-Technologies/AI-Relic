@@ -1,4 +1,8 @@
 -- ============================================================================
+-- LEGACY BOOTSTRAP SNAPSHOT (0001..0006 ONLY)
+-- For fresh deployments, apply supabase/migrations/0001 through 0015 in order
+-- (skipping 0013_npc_encounters.sql if NPC cloud sync remains disabled).
+-- ============================================================================
 -- YTEC AI-Relic (HIP 88323) - Complete Idempotent Setup (0001..0006 + Architect)
 -- Paste into Supabase SQL Editor and click Run.
 -- ============================================================================
@@ -303,21 +307,22 @@ USING (public.is_approved_ytec_member() AND auth.uid() = user_id)
 WITH CHECK (public.is_approved_ytec_member() AND auth.uid() = user_id);
 
 -- Promote your first signed-in Discord account to Architect
+-- Replace 'YOUR_CMDR_NAME' before running in the Supabase SQL Editor.
 INSERT INTO public.ytec_members (user_id, discord_user_id, cmdr_name, role, approved)
 SELECT
     id,
     COALESCE(raw_user_meta_data->>'provider_id', raw_user_meta_data->>'sub', id::text),
-    'Dylan Duval',
+    'YOUR_CMDR_NAME',
     'architect',
     true
 FROM auth.users
 ORDER BY created_at ASC
 LIMIT 1
 ON CONFLICT (user_id) DO UPDATE
-SET cmdr_name = 'Dylan Duval', role = 'architect', approved = true;
+SET cmdr_name = 'YOUR_CMDR_NAME', role = 'architect', approved = true;
 
 INSERT INTO public.ytec_user_profiles (user_id, cmdr_name)
-SELECT id, 'Dylan Duval'
+SELECT id, 'YOUR_CMDR_NAME'
 FROM auth.users
 ORDER BY created_at ASC
 LIMIT 1

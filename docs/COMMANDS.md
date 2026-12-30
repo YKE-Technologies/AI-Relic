@@ -1,6 +1,6 @@
 # AI-Relic PowerShell Command Cheat Sheet
 
-All commands assume **Windows PowerShell** from `C:\Users\YTEC\Projects\AI-Relic`.  
+All commands assume **Windows PowerShell** from the repository root (`<repo-root>`).  
 *(Uses `npm.cmd` so PowerShell script execution policy never blocks `npm.ps1`, and prepends Cargo to `PATH` automatically.)*
 
 ---

@@ -4,6 +4,7 @@ dist/
 dist-ssr/
 .vite/
 coverage/
+*.tsbuildinfo
 
 # Rust / Tauri
 target/
@@ -46,12 +47,17 @@ data/ytec-config.json
 *.pem
 *.key
 
-# UI Captures & Personal Docs/Scratch
+# UI Captures, Obsidian Workspace State & Personal Scratchpads
 ui-captures/
-docs/.obsidian/workspace.json
+**/.obsidian/workspace.json
+**/.obsidian/workspace-mobile.json
 docs/drafts/
 docs/ytec-space/
 docs/reference_images/
+docs/issues/_SCRATCH.md
+docs/ideas/scratch_*.md
+plans/_scratch/
+plans/ethos/
 
 # Large Media & Archives / Wikipedia Dumps
 *.zim

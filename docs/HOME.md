@@ -5,10 +5,11 @@ Central Obsidian Map of Content for **AI-Relic** (`YKE Technologies — HIP 8832
 ---
 
 ## 1. Core App Source of Truth
+- **[SQUADRON_RELEASE_GUIDE.md](SQUADRON_RELEASE_GUIDE.md)** — Installer handoff, Discord sign-in, and first-run guide for YTEC squadron members.
 - **[COMMANDS.md](COMMANDS.md)** — Copy-paste PowerShell cheat sheet (Dev mode, `.exe` build, tests, Nadir training, Lore Vault sync, GPU/Ollama checks).
 - **[UI_GLOSSARY.md](UI_GLOSSARY.md)** — Shared UI & data-visualization terminology (TitleBar, NavRail, Workspace, KPI Card, Drawer, Modal, Popover, Toast, Bar/Line/Donut charts).
 - **[SITE_MAP.md](SITE_MAP.md)** — Complete application site tree, sign-in to Dashboard user flow, layout archetypes, and cross-workspace bridges.
-- **[ROADMAP.md](ROADMAP.md)** — Single release tracker (`v1.0.0` Shipped, `v1.1.0` Active Cut, `v2.0.0` Future).
+- **[../plans/ROADMAP.md](../plans/ROADMAP.md)** — Live execution roadmap (`v1.0` through `v2.1+`; see archived [ROADMAP.md](ROADMAP.md) for early v1.0–v1.2 notes).
 - **[PLAN.md](PLAN.md)** — Frozen v1 architecture blueprint, database schemas, and IPC contracts.
 - **[HIP_88323_SURVEY.md](HIP_88323_SURVEY.md)** — Exact astronomical bounds, barycentre rules, scale ladder (`5 × 10^12 : 1`), and `f64` precision proof.
 - **[LORE_IDENTITY.md](LORE_IDENTITY.md)** — Diegetic AI Relic containment lore, monochrome chassis, and blackbody thermal palette.
@@ -32,8 +33,6 @@ Central Obsidian Map of Content for **AI-Relic** (`YKE Technologies — HIP 8832
   - [ISSUES_PASS_1.md](issues/ISSUES_PASS_1.md)
   - [ISSUES_PASS_2.md](issues/ISSUES_PASS_2.md)
   - [ISSUES_PASS_3.md](issues/ISSUES_PASS_3.md)
-- **External Outreach & Drafts (`docs/drafts/`):**
-  - [FRONTIER_PERMISSION_DRAFT.md](drafts/FRONTIER_PERMISSION_DRAFT.md)
 
 ## 4. Hardware & Cockpit Integration
 - **[docs/hardware/COCKPIT_BLUEPRINT.md](hardware/COCKPIT_BLUEPRINT.md)** — Staged, ultra-low-budget Elite Dangerous cockpit chair & AI-Relic USB-C telemetry console blueprint (Stage 1 chair mounts + $4 RP2040 switch pod, Stage 2 containment enclosure + Fusion Core LED ring + custom KiCad PCB).

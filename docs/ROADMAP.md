@@ -1,6 +1,6 @@
-# AI-Relic Living Roadmap
+# AI-Relic Living Roadmap (Archived v1.0–v1.2 Log)
 
-Single release tracker for **AI-Relic** (`HIP 88323`, `SystemAddress: 560182888811`).
+> **Archived Historical Snapshot:** This file preserves early v1.0–v1.2 release notes. For the current roadmap and active backlog (Plans `00`–`90`), use **[../plans/ROADMAP.md](../plans/ROADMAP.md)**, **[../plans/README.md](../plans/README.md)**, and **[../PLANS.md](../PLANS.md)**.
 
 - **Active Plans Vault (Single Source of Truth):** [../PLANS.md](../PLANS.md) · [../plans/README.md](../plans/README.md) · [../plans/ROADMAP.md](../plans/ROADMAP.md)
 - Frozen v1 architecture & math spec: [PLAN.md](PLAN.md)

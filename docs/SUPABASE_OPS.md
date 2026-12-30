@@ -1,6 +1,6 @@
 # Supabase Operations & Security Guide
 
-Practical reference for managing the private YTEC Supabase project (`cznwdvqwbhfijmdfafnd`, `https://cznwdvqwbhfijmdfafnd.supabase.co`).
+Practical reference for managing the private YTEC Supabase project (`<your-project-ref>`, `https://<your-project-ref>.supabase.co`).
 
 ## 1. Environment Variables & Key Separation
 
@@ -37,18 +37,18 @@ Every table in `public` must follow these rules:
        WITH CHECK (public.is_approved_ytec_member() AND user_id = (SELECT auth.uid()));
    ```
 5. **Lock down `SECURITY DEFINER` functions:** Always set `SET search_path = public` and revoke default `PUBLIC` / `anon` `EXECUTE` (and revoke `authenticated` too on trigger functions like `handle_new_discord_member()`).
-6. **Dashboard Auth hardening:** **Leaked Password Protection** (HaveIBeenPwned check) is configured in Supabase Dashboard → **Authentication → Sign In / Providers → Email** (`Prevent use of leaked passwords`, `/dashboard/project/cznwdvqwbhfijmdfafnd/auth/providers?provider=Email`). **Plan note:** This feature requires the **Pro Plan or above**; the `YKE Technologies` org is currently on the **Free plan** (`tier_free`), so the Security Advisor will continue to flag it until upgraded (AI-Relic currently authenticates via Discord OAuth rather than email/password).
+6. **Dashboard Auth hardening:** **Leaked Password Protection** (HaveIBeenPwned check) is configured in Supabase Dashboard → **Authentication → Sign In / Providers → Email** (`Prevent use of leaked passwords`, `/dashboard/project/<your-project-ref>/auth/providers?provider=Email`). **Plan note:** This feature requires the **Pro Plan or above**; the `YKE Technologies` org is currently on the **Free plan** (`tier_free`), so the Security Advisor will continue to flag it until upgraded (AI-Relic currently authenticates via Discord OAuth rather than email/password).
 
 ## 3. Supabase CLI Setup (Login & Link)
 
-The Supabase CLI is installed at `%USERPROFILE%\bin\supabase\supabase.exe` and added to your User `PATH`. Open a **new** PowerShell window in `C:\Users\YTEC\Projects\AI-Relic` and run:
+The Supabase CLI is installed at `%USERPROFILE%\bin\supabase\supabase.exe` and added to your User `PATH`. Open a **new** PowerShell window in `<repo-root>` and run:
 
 ```powershell
 # 1. Authenticate CLI (opens browser to generate an access token)
 supabase login
 
 # 2. Link this repo to the live YTEC project (prompts for your Database password)
-supabase link --project-ref cznwdvqwbhfijmdfafnd
+supabase link --project-ref <your-project-ref>
 ```
 
 If you don't remember your Database password, reset or view its connection settings in **Supabase Dashboard → Project Settings → Database**.

@@ -26,7 +26,7 @@ Every architectural, mathematical, and visual decision is self-contained inside 
 - **Directory Map:**
   - `src/` — Frontend: `components/` (`bridge`, `carriers`, `commodities`, `construction`, `dev`, `galactic`, `map3d`, `mining`, `orrery2d`, `planetary`, `relic`, `settings`, `shell`, `social`, `status`), `lib/`, `store/appStore.ts`, `styles/tokens.css`, `App.tsx`, `main.tsx`.
   - `src-tauri/` — Rust backend: `src/` (`ai_core`, `auth`, `crypto`, `db`, `journal`, `math`, `sourcing`, `sync`, `diagnostics.rs`, `commands.rs`, `lib.rs`, `main.rs`), `resources/lore_seed.sqlite`, `tauri.conf.json`, `Cargo.toml`.
-  - `supabase/` — `migrations/0001..0013` and `bootstrap_all.sql`.
+  - `supabase/` — `migrations/0001..0015` (`0013` on hold; `0014` RLS hardening & `0015` squadron roleplay live) and legacy `bootstrap_all.sql`.
   - `plans/` — `backlog/`, `completed/`, `review/`, `research/`, `README.md`, `ROADMAP.md`, `_templates/`.
   - `docs/` — Frozen blueprints, lore, and reference specs.
   - `data/` — Static JSON datasets (commodities, baselines, orbital vectors, catalog).
