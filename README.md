@@ -1,5 +1,7 @@
 # AI-Relic
 
+DISCLAIMER: This was created using Google's Antigravity Neon Agentic Model. If you are uncomfortable with using AI-created tools, here is your disclaimer.
+
 Standalone Windows desktop operations suite for **YKE Technologies (`[YTEC]`)** in *Elite Dangerous*, built for Trailblazers colony development around **HIP 88323** and dynamic multi-system squadron coordination.
 
 Diegetically framed as an authenticated pre-ban AI Relic suspended inside a YTEC fusion containment core, the main release ships **Zero-AI by default**, runs **local-first** against your local Elite Dangerous journals, and enforces **zero outbound public telemetry**.
