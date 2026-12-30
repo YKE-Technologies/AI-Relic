@@ -16,6 +16,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 pub const BGS_MISSIONS_BACKFILL_KEY: &str = "bgs_missions_backfill_v1";
+pub const MISSIONS_REWARDS_BACKFILL_KEY: &str = "missions_rewards_backfill_v1";
+pub const MISSIONS_SQUADRON_VISIBLE_KEY: &str = "missions_squadron_visible";
 
 pub fn ensure_bgs_missions_schema(conn: &Connection) -> Result<(), String> {
     conn.execute_batch(
@@ -61,7 +63,16 @@ pub fn ensure_bgs_missions_schema(conn: &Connection) -> Result<(), String> {
         CREATE INDEX IF NOT EXISTS idx_mission_effects_completed ON mission_faction_effects (completed_at);
         "#,
     )
-    .map_err(|e| format!("ensure bgs missions schema: {e}"))
+    .map_err(|e| format!("ensure bgs missions schema: {e}"))?;
+
+    // Plan 76 M76.1: additive local-only columns for rewards, passenger split, and squadron visibility.
+    crate::db::ensure_column(conn, "pilot_missions", "donation", "TEXT")?;
+    crate::db::ensure_column(conn, "pilot_missions", "donated", "INTEGER")?;
+    crate::db::ensure_column(conn, "pilot_missions", "materials_reward_json", "TEXT")?;
+    crate::db::ensure_column(conn, "pilot_missions", "commodity_reward_json", "TEXT")?;
+    crate::db::ensure_column(conn, "pilot_missions", "passenger_mission", "INTEGER")?;
+    crate::db::ensure_column(conn, "pilot_missions", "squadron_visible", "INTEGER")?;
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -118,6 +129,37 @@ pub struct MissionEffect {
     pub reputation_trend: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MissionMaterialReward {
+    pub name: String,
+    pub localised_name: Option<String>,
+    pub category: Option<String>,
+    pub category_localised: Option<String>,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MissionCommodityReward {
+    pub name: String,
+    pub localised_name: Option<String>,
+    pub count: i64,
+}
+
+/// Plan 76 M76.6: flat local per-pilot mission counts and totals in the same shape as
+/// `MultiDisciplineStats`, reused by Plan 78's unified contribution summary.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PilotMissionSummary {
+    pub active_count: i64,
+    pub completed_count: i64,
+    pub failed_count: i64,
+    pub abandoned_count: i64,
+    pub total_reward_credits: i64,
+    pub total_donated_credits: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct MissionRecord {
@@ -133,6 +175,12 @@ pub struct MissionRecord {
     pub commodity: Option<String>,
     pub commodity_count: Option<i64>,
     pub reward: Option<i64>,
+    pub donation: Option<String>,
+    pub donated: Option<i64>,
+    pub materials_reward: Vec<MissionMaterialReward>,
+    pub commodity_reward: Vec<MissionCommodityReward>,
+    pub passenger_mission: Option<bool>,
+    pub squadron_visible: Option<bool>,
     pub expiry: Option<String>,
     pub wing: bool,
     pub status: String,
@@ -172,6 +220,8 @@ pub struct MissionLedger {
     pub completed_missions: i64,
     pub completions_in_window: i64,
     pub backfill_done: bool,
+    pub summary: PilotMissionSummary,
+    pub squadron_visible_master: bool,
 }
 
 /// Normalised window key.
@@ -291,7 +341,101 @@ fn load_effects(conn: &Connection, since: Option<&str>) -> Result<Vec<EffectRow>
     Ok(out)
 }
 
+fn parse_materials_reward(raw: Option<String>) -> Vec<MissionMaterialReward> {
+    let Some(text) = raw else {
+        return Vec::new();
+    };
+    let Ok(serde_json::Value::Array(arr)) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return Vec::new();
+    };
+    arr.into_iter()
+        .filter_map(|v| {
+            let name = v
+                .get("Name")
+                .or_else(|| v.get("name"))
+                .and_then(|x| x.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())?
+                .to_string();
+            let localised_name = v
+                .get("Name_Localised")
+                .or_else(|| v.get("localisedName"))
+                .and_then(|x| x.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let category = v
+                .get("Category")
+                .or_else(|| v.get("category"))
+                .and_then(|x| x.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let category_localised = v
+                .get("Category_Localised")
+                .or_else(|| v.get("categoryLocalised"))
+                .and_then(|x| x.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let count = v
+                .get("Count")
+                .or_else(|| v.get("count"))
+                .and_then(|x| x.as_i64())
+                .unwrap_or(0);
+            Some(MissionMaterialReward {
+                name,
+                localised_name,
+                category,
+                category_localised,
+                count,
+            })
+        })
+        .collect()
+}
+
+fn parse_commodity_reward(raw: Option<String>) -> Vec<MissionCommodityReward> {
+    let Some(text) = raw else {
+        return Vec::new();
+    };
+    let Ok(serde_json::Value::Array(arr)) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return Vec::new();
+    };
+    arr.into_iter()
+        .filter_map(|v| {
+            let name = v
+                .get("Name")
+                .or_else(|| v.get("name"))
+                .and_then(|x| x.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())?
+                .to_string();
+            let localised_name = v
+                .get("Name_Localised")
+                .or_else(|| v.get("localisedName"))
+                .and_then(|x| x.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let count = v
+                .get("Count")
+                .or_else(|| v.get("count"))
+                .and_then(|x| x.as_i64())
+                .unwrap_or(0);
+            Some(MissionCommodityReward {
+                name,
+                localised_name,
+                count,
+            })
+        })
+        .collect()
+}
+
 fn row_to_mission(r: &rusqlite::Row<'_>) -> rusqlite::Result<MissionRecord> {
+    let mat_json: Option<String> = r.get(27)?;
+    let com_json: Option<String> = r.get(28)?;
+    let passenger_raw: Option<i64> = r.get(29)?;
+    let visible_raw: Option<i64> = r.get(30)?;
     Ok(MissionRecord {
         mission_id: r.get(0)?,
         name: r.get(1)?,
@@ -318,6 +462,12 @@ fn row_to_mission(r: &rusqlite::Row<'_>) -> rusqlite::Result<MissionRecord> {
         cargo_total: r.get(22)?,
         cargo_progress: r.get(23)?,
         cargo_updated_at: r.get(24)?,
+        donation: r.get(25)?,
+        donated: r.get(26)?,
+        materials_reward: parse_materials_reward(mat_json),
+        commodity_reward: parse_commodity_reward(com_json),
+        passenger_mission: passenger_raw.map(|v| v != 0),
+        squadron_visible: visible_raw.map(|v| v != 0),
         effects: Vec::new(),
     })
 }
@@ -325,7 +475,8 @@ fn row_to_mission(r: &rusqlite::Row<'_>) -> rusqlite::Result<MissionRecord> {
 const MISSION_COLS: &str = "mission_id, name, localised_name, faction, target_faction, influence, reputation,
     destination_system, destination_station, commodity, commodity_count, reward, expiry, wing, status,
     accepted_at, closed_at, origin_system, origin_system_address, cargo_update_type, cargo_collected,
-    cargo_delivered, cargo_total, cargo_progress, cargo_updated_at";
+    cargo_delivered, cargo_total, cargo_progress, cargo_updated_at, donation, donated,
+    materials_reward_json, commodity_reward_json, passenger_mission, squadron_visible";
 
 fn load_missions(
     conn: &Connection,
@@ -379,6 +530,85 @@ fn attach_effects(conn: &Connection, missions: &mut [MissionRecord]) -> Result<(
 }
 
 
+
+/// Plan 76 M76.6: Computes local per-pilot mission counts and reward/donation totals.
+/// When `since` is provided, closed missions are filtered by `COALESCE(closed_at, updated_at) >= since`;
+/// active missions always reflect the current active set.
+pub fn pilot_mission_summary(
+    conn: &Connection,
+    since: Option<&str>,
+) -> Result<PilotMissionSummary, String> {
+    ensure_bgs_missions_schema(conn)?;
+    let active_count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM pilot_missions WHERE status = 'active'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    let (completed_count, total_reward_credits, total_donated_credits): (i64, i64, i64) = conn
+        .query_row(
+            "SELECT COUNT(*),
+                    COALESCE(SUM(CASE WHEN reward > 0 THEN reward ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN donated > 0 THEN donated ELSE 0 END), 0)
+             FROM pilot_missions
+             WHERE status = 'complete'
+               AND (?1 IS NULL OR COALESCE(closed_at, updated_at) >= ?1)",
+            params![since],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap_or((0, 0, 0));
+    let failed_count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM pilot_missions
+             WHERE status = 'failed'
+               AND (?1 IS NULL OR COALESCE(closed_at, updated_at) >= ?1)",
+            params![since],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    let abandoned_count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM pilot_missions
+             WHERE status = 'abandoned'
+               AND (?1 IS NULL OR COALESCE(closed_at, updated_at) >= ?1)",
+            params![since],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    Ok(PilotMissionSummary {
+        active_count,
+        completed_count,
+        failed_count,
+        abandoned_count,
+        total_reward_credits,
+        total_donated_credits,
+    })
+}
+
+/// Plan 76 M76.7: Local-only per-mission squadron visibility flag (hidden by default).
+pub fn set_mission_squadron_visible(
+    conn: &Connection,
+    mission_id: &str,
+    visible: bool,
+) -> Result<(), String> {
+    ensure_bgs_missions_schema(conn)?;
+    conn.execute(
+        "UPDATE pilot_missions SET squadron_visible = ?2 WHERE mission_id = ?1",
+        params![mission_id, if visible { 1 } else { 0 }],
+    )
+    .map_err(|e| format!("set mission squadron_visible: {e}"))?;
+    Ok(())
+}
+
+/// Plan 76 M76.7: Local-only per-pilot master squadron visibility flag (hidden by default).
+pub fn set_missions_master_visible(conn: &Connection, visible: bool) -> Result<(), String> {
+    crate::db::set_setting_bool(conn, MISSIONS_SQUADRON_VISIBLE_KEY, visible)
+}
+
+pub fn get_missions_master_visible(conn: &Connection) -> bool {
+    crate::db::get_setting_bool(conn, MISSIONS_SQUADRON_VISIBLE_KEY).unwrap_or(false)
+}
 
 pub fn mission_ledger(conn: &Connection, filter: &MissionLedgerFilter) -> Result<MissionLedger, String> {
     ensure_bgs_missions_schema(conn)?;
@@ -548,6 +778,17 @@ pub fn mission_ledger(conn: &Connection, filter: &MissionLedgerFilter) -> Result
         "ORDER BY COALESCE(closed_at, accepted_at, last_seen_at, updated_at) DESC",
         300,
     )?;
+    // Plan 76 D14 / M76.2: Closed history respects the selected window; active missions ignore it.
+    if let Some(ref s) = since {
+        missions.retain(|m| {
+            m.status == "active"
+                || m.closed_at
+                    .as_deref()
+                    .or(m.accepted_at.as_deref())
+                    .map(|ts| ts >= s.as_str())
+                    .unwrap_or(false)
+        });
+    }
     attach_effects(conn, &mut missions)?;
     if system_filter.is_some() {
         missions.retain(|m| {
@@ -620,6 +861,8 @@ pub fn mission_ledger(conn: &Connection, filter: &MissionLedgerFilter) -> Result
     let completed_missions: i64 = conn
         .query_row("SELECT COUNT(*) FROM pilot_missions WHERE status = 'complete'", [], |r| r.get(0))
         .unwrap_or(0);
+    let summary = pilot_mission_summary(conn, None)?;
+    let squadron_visible_master = get_missions_master_visible(conn);
 
     Ok(MissionLedger {
         window,
@@ -635,6 +878,8 @@ pub fn mission_ledger(conn: &Connection, filter: &MissionLedgerFilter) -> Result
         completed_missions,
         completions_in_window: completions.len() as i64,
         backfill_done: crate::db::get_setting_bool(conn, BGS_MISSIONS_BACKFILL_KEY).unwrap_or(false),
+        summary,
+        squadron_visible_master,
     })
 }
 

@@ -1,5 +1,6 @@
 pub mod docked_market;
 pub mod engineering;
+pub mod galaxy_journal;
 pub mod bgs_missions;
 pub mod colonization_timeline;
 pub mod career;
@@ -12,11 +13,13 @@ pub mod npc_encounters;
 pub mod on_foot_crew;
 pub mod cost_ledger;
 pub mod parser;
+pub mod query;
 pub mod screenshot_events;
 pub mod screenshots;
 pub mod ship_voice;
 pub mod station_catalog;
 pub mod status;
+pub mod wing;
 
 use crate::auth::discord_ytec;
 use crate::db;

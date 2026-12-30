@@ -16,8 +16,8 @@ afterEach(() => {
 });
 
 describe("Plan 53 Local Control Bridge frontend rules (M53.2)", () => {
-  it("accepts all 23 NavSection IDs and rejects unknown view IDs", () => {
-    expect(VALID_NAV_SECTIONS).toHaveLength(23);
+  it("accepts all 29 NavSection IDs and rejects unknown view IDs", () => {
+    expect(VALID_NAV_SECTIONS).toHaveLength(29);
     for (const view of VALID_NAV_SECTIONS) {
       const res = validateNavigateRequest({ view }, true);
       expect(res.ok).toBe(true);
@@ -73,25 +73,37 @@ describe("Plan 53 Local Control Bridge frontend rules (M53.2)", () => {
 
     // Valid sub-tab before page mounts queues cleanly and applies on register
     const okReq = validateNavigateRequest(
-      { view: "mining", subTab: "engineering" },
+      { view: "mining", subTab: "materials" },
       false
     );
     expect(okReq.ok).toBe(true);
 
-    const queued = applyPageSubTab("mining", "engineering");
+    // Plan 77 D4: legacy mining --tab engineering redirects to top-level engineering view
+    const legacyEng = validateNavigateRequest(
+      { view: "mining", subTab: "engineering" },
+      false
+    );
+    expect(legacyEng.ok).toBe(true);
+    if (legacyEng.ok) {
+      expect(legacyEng.target.resolvedView).toBe("engineering");
+      expect(legacyEng.target.redirected).toBe(true);
+      expect(legacyEng.target.subTab).toBeNull();
+    }
+
+    const queued = applyPageSubTab("mining", "materials");
     expect(queued).toEqual({ ok: true, appliedImmediately: false });
 
     let current = "active";
     const unregister = registerPageSubTab(
       "mining",
-      ["active", "sites", "materials", "engineering"],
+      ["active", "sites", "materials"],
       () => current,
       (next) => {
         current = next;
       }
     );
-    expect(current).toBe("engineering");
-    expect(getRegisteredSubTab("mining")).toBe("engineering");
+    expect(current).toBe("materials");
+    expect(getRegisteredSubTab("mining")).toBe("materials");
 
     // Live switch works immediately
     const live = applyPageSubTab("mining", "sites");
@@ -105,7 +117,7 @@ describe("Plan 53 Local Control Bridge frontend rules (M53.2)", () => {
     );
     expect(badSub.ok).toBe(false);
     if (!badSub.ok) {
-      expect(badSub.error).toContain("engineering");
+      expect(badSub.error).toContain("materials");
     }
     expect(current).toBe("sites");
 

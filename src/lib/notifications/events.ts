@@ -56,7 +56,7 @@ export const APP_EVENT_CATEGORIES: EventCategoryMeta[] = [
   {
     category: "carrier",
     label: "Fleet Carriers",
-    description: "Carrier jumps into/out of HIP 88323 and body relocations",
+    description: "Carrier jumps into/out of the active system and body relocations",
   },
   {
     category: "trade",

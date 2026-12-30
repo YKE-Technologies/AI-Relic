@@ -18,9 +18,31 @@ import {
   validateNavigateRequest,
   type NavigateViewRequest,
 } from "../../lib/bridge/controlBridge";
+import {
+  applyViewFilter,
+  collectViewTelemetry,
+} from "../../lib/bridge/viewTelemetry";
+import { dispatchUiAction } from "../../lib/bridge/uiActions";
+import {
+  setAgentCursorsHiddenForCapture,
+  updateAgentCursor,
+} from "../../lib/bridge/agentCursorStore";
 import { isZeroAiMode, resolveAiEnabled } from "../../lib/ai/zeroAiMode";
 import { mapScaleForView } from "../../lib/galaxy/mapNav";
 import { getAppContextSnapshot } from "../../lib/telemetry/appContext";
+import {
+  loadAccountUiPrefs,
+  resolveExperimentalThemeId,
+  saveAccountUiPrefs,
+  UI_ACCENT_PALETTES,
+  type HudFrameMode,
+  type UiAccentPaletteId,
+} from "../../lib/uiPrefs";
+import {
+  loadTypefacePref,
+  normalizeTypefaceId,
+  saveTypefacePref,
+} from "../../lib/config/typeface";
 import { useAppStore } from "../../store/appStore";
 
 function waitTwoFrames(): Promise<void> {
@@ -77,6 +99,151 @@ export async function waitForSettle(
   return false;
 }
 
+function findPrimaryScrollContainer(): HTMLElement | null {
+  if (
+    typeof document === "undefined" ||
+    typeof window === "undefined" ||
+    typeof document.getElementById !== "function" ||
+    typeof window.getComputedStyle !== "function"
+  ) {
+    return null;
+  }
+  const root = document.getElementById("root") ?? document.body;
+  if (!root || typeof root.querySelectorAll !== "function") return null;
+  const candidates = root.querySelectorAll<HTMLElement>(
+    "[data-scroll-root], main, section, div"
+  );
+  let best: HTMLElement | null = null;
+  let bestScore = 0;
+  for (const el of candidates) {
+    if (el.closest("nav")) continue;
+    const ch = el.clientHeight;
+    const cw = el.clientWidth;
+    const sh = el.scrollHeight;
+    if (ch < 140 || cw < 240 || sh <= ch + 8) continue;
+    const style = window.getComputedStyle(el);
+    const oy = style.overflowY;
+    if (oy !== "auto" && oy !== "scroll") continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 240 || rect.height < 140) continue;
+    const score = cw * (sh - ch);
+    if (score > bestScore) {
+      bestScore = score;
+      best = el;
+    }
+  }
+  return best;
+}
+
+export function readScrollMetrics() {
+  const el = findPrimaryScrollContainer();
+  if (!el) {
+    return {
+      canScroll: false,
+      scrollTop: 0,
+      maxScrollTop: 0,
+      scrollHeight: 0,
+      clientHeight: 0,
+      scrollRatio: 0,
+    };
+  }
+  const maxScrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
+  const scrollTop = Math.round(el.scrollTop);
+  const scrollRatio =
+    maxScrollTop > 0 ? Number((scrollTop / maxScrollTop).toFixed(3)) : 0;
+  return {
+    canScroll: maxScrollTop > 8,
+    scrollTop,
+    maxScrollTop,
+    scrollHeight: el.scrollHeight,
+    clientHeight: el.clientHeight,
+    scrollRatio,
+  };
+}
+
+export async function handleScrollRequest(args: Record<string, unknown>) {
+  const el = findPrimaryScrollContainer();
+  if (!el) {
+    return {
+      scrolled: false,
+      ...readScrollMetrics(),
+    };
+  }
+  const maxScrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
+  let targetTop = 0;
+  if (typeof args.scrollTop === "number" && Number.isFinite(args.scrollTop)) {
+    targetTop = Math.max(0, Math.min(maxScrollTop, Math.round(args.scrollTop)));
+  } else if (typeof args.ratio === "number" && Number.isFinite(args.ratio)) {
+    const r = Math.max(0, Math.min(1, args.ratio));
+    targetTop = Math.round(maxScrollTop * r);
+  } else {
+    const pos = typeof args.position === "string" ? args.position.toLowerCase() : "top";
+    if (pos === "bottom") targetTop = maxScrollTop;
+    else if (pos === "mid" || pos === "middle") targetTop = Math.round(maxScrollTop * 0.55);
+    else targetTop = 0;
+  }
+
+  el.scrollTop = targetTop;
+  await waitTwoFrames();
+  await new Promise((r) => setTimeout(r, 120));
+
+  return {
+    scrolled: maxScrollTop > 8,
+    ...readScrollMetrics(),
+  };
+}
+
+function readAppearanceSnapshot() {
+  const userId = useAppStore.getState().snapshot?.activeProfile?.userId ?? "local";
+  const prefs = loadAccountUiPrefs(userId);
+  const typeface = loadTypefacePref();
+  return {
+    palette: prefs.palette,
+    experimentalTheme: prefs.experimentalTheme ?? null,
+    hudFrame: prefs.hudFrame ?? "minimal",
+    glowIntensity: prefs.glowIntensity ?? 45,
+    typeface,
+  };
+}
+
+function applyOptionalAppearancePatch(args: Record<string, unknown>) {
+  const hasPalette = typeof args.palette === "string" && args.palette.trim().length > 0;
+  const hasTheme = args.experimentalTheme !== undefined;
+  const hasHudFrame = typeof args.hudFrame === "string" && args.hudFrame.trim().length > 0;
+  const hasTypeface = typeof args.typeface === "string" && args.typeface.trim().length > 0;
+  if (!hasPalette && !hasTheme && !hasHudFrame && !hasTypeface) return;
+
+  if (hasPalette || hasTheme || hasHudFrame) {
+    const userId = useAppStore.getState().snapshot?.activeProfile?.userId ?? "local";
+    const cur = loadAccountUiPrefs(userId);
+    const next = { ...cur };
+    if (hasPalette) {
+      const pRaw = String(args.palette).trim().toLowerCase();
+      if (UI_ACCENT_PALETTES.some((p) => p.id === pRaw)) {
+        next.palette = pRaw as UiAccentPaletteId;
+      }
+    }
+    if (hasTheme) {
+      if (args.experimentalTheme === null || args.experimentalTheme === "" || args.experimentalTheme === "none") {
+        next.experimentalTheme = null;
+      } else {
+        next.experimentalTheme = resolveExperimentalThemeId(args.experimentalTheme);
+      }
+    }
+    if (hasHudFrame) {
+      const hRaw = String(args.hudFrame).trim().toLowerCase();
+      if (hRaw === "off" || hRaw === "minimal" || hRaw === "tactical") {
+        next.hudFrame = hRaw as HudFrameMode;
+      }
+    }
+    saveAccountUiPrefs(userId, next);
+  }
+
+  if (hasTypeface) {
+    saveTypefacePref(normalizeTypefaceId(args.typeface));
+  }
+}
+
 export function buildUiStatePayload() {
   const st = useAppStore.getState();
   const ctx = getAppContextSnapshot();
@@ -107,12 +274,15 @@ export function buildUiStatePayload() {
     uiScale: st.uiScale,
     zeroAiMode: isZeroAiMode({ aiCoreStatus: st.aiCoreStatus, snapshot: snap }),
     localOnlyMode: snap?.localOnlyMode ?? false,
+    appearance: readAppearanceSnapshot(),
     viewport: ctx.viewport,
+    scroll: readScrollMetrics(),
     runtime: ctx.runtime,
   };
 }
 
 export async function handleNavigateRequest(args: Record<string, unknown>) {
+  applyOptionalAppearancePatch(args);
   const st = useAppStore.getState();
   const aiEnabled = resolveAiEnabled({
     aiCoreStatus: st.aiCoreStatus,
@@ -249,6 +419,9 @@ export async function handleNavigateRequest(args: Record<string, unknown>) {
 
 export async function handlePrepareCapture(args: Record<string, unknown>) {
   notifyCaptureHide(true);
+  if (args.showAgentCursors !== true) {
+    setAgentCursorsHiddenForCapture(true);
+  }
   // Plan 53 F3: force a fresh WebGL frame before the capture is taken.
   requestWebglRedraw();
   await waitTwoFrames();
@@ -293,6 +466,32 @@ export async function dispatchControlBridgeRequest(
       payload = buildUiStatePayload();
     } else if (req.kind === "navigate_view") {
       payload = await handleNavigateRequest(req.args ?? {});
+    } else if (req.kind === "scroll_view") {
+      payload = await handleScrollRequest(req.args ?? {});
+    } else if (req.kind === "get_view_telemetry") {
+      const st = useAppStore.getState();
+      const view = st.settingsOpen ? `settings:${st.settingsTab}` : st.activeView;
+      const includeTargets = req.args?.includeTargets !== false;
+      payload = collectViewTelemetry(view, includeTargets);
+    } else if (req.kind === "set_view_filter") {
+      const st = useAppStore.getState();
+      const patch =
+        req.args?.patch && typeof req.args.patch === "object"
+          ? (req.args.patch as Record<string, unknown>)
+          : {};
+      if (typeof window !== "undefined") {
+        updateAgentCursor({
+          agentId: typeof req.args?.agentId === "string" ? req.args.agentId : undefined,
+          label: typeof req.args?.agentLabel === "string" ? req.args.agentLabel : undefined,
+          x: window.innerWidth * 0.5,
+          y: 64,
+          action: "FILTER",
+          pulse: true,
+        });
+      }
+      payload = await applyViewFilter(st.activeView, patch);
+    } else if (req.kind === "dispatch_ui_action") {
+      payload = await dispatchUiAction((req.args ?? {}) as Record<string, unknown>);
     } else if (req.kind === "prepare_capture") {
       payload = await handlePrepareCapture(req.args ?? {});
     } else {
@@ -303,6 +502,7 @@ export async function dispatchControlBridgeRequest(
     const msg = err instanceof Error ? err.message : String(err);
     if (req.kind === "prepare_capture") {
       notifyCaptureHide(false);
+      setAgentCursorsHiddenForCapture(false);
     }
     await replyControlBridgeRequest(req.requestId, false, undefined, msg);
   }
@@ -330,6 +530,7 @@ export function startControlBridgeSubscriptions(): () => void {
       return;
     }
     notifyCaptureHide(false);
+    setAgentCursorsHiddenForCapture(false);
   }).then((fn) => {
     if (cancelled) fn();
     else unsubFinish = fn;
@@ -338,6 +539,7 @@ export function startControlBridgeSubscriptions(): () => void {
   return () => {
     cancelled = true;
     notifyCaptureHide(false);
+    setAgentCursorsHiddenForCapture(false);
     if (unsubReq) unsubReq();
     if (unsubFinish) unsubFinish();
   };

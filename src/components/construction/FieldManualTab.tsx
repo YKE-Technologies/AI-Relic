@@ -14,6 +14,7 @@ import type {
   TrailblazersCatalog,
 } from "../../lib/trailblazers/planner";
 import { useCollapsibleSet } from "../../lib/useCollapsible";
+import { useAppStore } from "../../store/appStore";
 
 interface FieldManualTabProps {
   catalog: TrailblazersCatalog | null;
@@ -50,6 +51,9 @@ const TRAIT_MODIFIERS = [
 ];
 
 export function FieldManualTab({ catalog, ledger }: FieldManualTabProps) {
+  const activeSystemName = useAppStore(
+    (s) => s.snapshot?.systemName ?? "HIP 88323"
+  );
   const cards = useCollapsibleSet("manual.cards");
   const allMin = cards.allCollapsed(CARD_IDS);
   // Highlight which escalation row applies to HIP 88323's next major port
@@ -110,7 +114,7 @@ export function FieldManualTab({ catalog, ledger }: FieldManualTabProps) {
 
           {!cards.isCollapsed("escalation") && (
             <div className="border-t border-hairline pt-2.5 space-y-2.5">
-              <p className="text-xs text-ink leading-relaxed">
+              <p className="text-xs text-ink leading-relaxed relic-prose">
                 Tier 1 facilities cost 0 points and award Tier 2 points. Tier 2
                 facilities spend Tier 2 points and award Tier 3 points. Both T2
                 and T3 major ports share one escalation counter, so place your
@@ -181,7 +185,7 @@ export function FieldManualTab({ catalog, ledger }: FieldManualTabProps) {
           </button>
 
           {!cards.isCollapsed("links") && (
-            <div className="border-t border-hairline pt-3 space-y-2.5 text-xs text-ink leading-relaxed">
+            <div className="border-t border-hairline pt-3 space-y-2.5 text-xs text-ink leading-relaxed relic-prose">
               <div className="p-2.5 bg-surface-canvas border border-hairline">
                 <div className="font-mono-tabular text-caption text-accent-hi mb-1">
                   PLANETARY BASE OVERRIDE (1.0)
@@ -201,7 +205,7 @@ export function FieldManualTab({ catalog, ledger }: FieldManualTabProps) {
                 <div className="font-mono-tabular text-caption text-status-active mb-1">
                   WEAK LINKS (0.05 CROSS-BODY BLEED)
                 </div>
-                Every supporting facility in HIP 88323 projects a flat 0.05 Weak
+                Every supporting facility in {activeSystemName} projects a flat 0.05 Weak
                 Link onto ports on all other bodies, with no planetary trait
                 modifiers.
               </div>
@@ -357,7 +361,7 @@ export function FieldManualTab({ catalog, ledger }: FieldManualTabProps) {
 
         {!cards.isCollapsed("bgs") && (
           <div className="border-t border-hairline pt-3 space-y-3">
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs text-ink leading-relaxed">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs text-ink leading-relaxed relic-prose">
               <div className="p-3 bg-surface-canvas border border-hairline space-y-1.5">
                 <div className="font-mono-tabular text-caption text-accent-hi uppercase">
                   Trailblazers = Permanent System Architecture
@@ -388,7 +392,7 @@ export function FieldManualTab({ catalog, ledger }: FieldManualTabProps) {
                 <div className="text-ink-secondary font-sans text-caption leading-relaxed">
                   Fresh colonies sit in a micro-population bucket where Influence swings fast.
                   Growing Population adds BGS resistance so random pass-through traffic cannot
-                  easily flip HIP 88323.
+                  easily flip {activeSystemName}.
                 </div>
               </div>
               <div className="p-2.5 bg-surface-canvas border border-hairline space-y-1">
@@ -402,8 +406,8 @@ export function FieldManualTab({ catalog, ledger }: FieldManualTabProps) {
               <div className="p-2.5 bg-surface-canvas border border-hairline space-y-1">
                 <div className="text-accent-hi font-semibold">MULTI-BUCKET BGS PUSHES</div>
                 <div className="text-ink-secondary font-sans text-caption leading-relaxed">
-                  Combine Trade Profit, INF+ Missions, HIP 88323 RES Bounties, and Exploration/
-                  Exobiology sales (e.g., BC 1 b/c/d) across buckets to beat per-bucket
+                  Combine Trade Profit, INF+ Missions, {activeSystemName} RES Bounties, and Exploration/
+                  Exobiology sales across buckets to beat per-bucket
                   diminishing returns.
                 </div>
               </div>

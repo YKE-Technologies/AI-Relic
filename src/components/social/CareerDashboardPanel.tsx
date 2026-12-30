@@ -91,6 +91,38 @@ function useCareer(since: string | null) {
   return { summary, error, reload: load };
 }
 
+function humanizeCareerLabel(raw: string): string {
+  const cleaned = raw
+    .replace(/^FLEETCARRIER[\s_]+/i, "")
+    .replace(/^TG[\s_]+ENCOUNTER[\s_]+/i, "")
+    .replace(/^Squadron\s+Bank\s+/i, "Bank ")
+    .replace(/^Squadron\s+Leaderboard\s+/i, "Leaderboard: ")
+    .replace(/highestcontribution/gi, "Peak")
+    .replace(/operationscore/gi, "Ops Score")
+    .replace(/^Planets\s+Scanned\s+To\s+Level\s*(\d+)/i, "Scanned (Lvl $1)")
+    .replace(/^Total\s+Hyperspace\s+Distance$/i, "Hyperspace Distance")
+    .replace(/^Total\s+Hyperspace\s+Jumps$/i, "Hyperspace Jumps")
+    .replace(/^Greatest\s+Distance\s+From\s+Start$/i, "Farthest From Start")
+    .replace(/^On\s+Foot\s+Distance\s+Travelled$/i, "On-Foot Distance")
+    .replace(/^Shuttle\s+Distance\s+Travelled$/i, "Shuttle Distance")
+    .replace(/^Highest\s+Single\s+Transaction$/i, "Largest Transaction")
+    .replace(/^TOTAL\s+LAST\s+SHIP$/i, "Last Ship")
+    .replace(/^TOTAL\s+LAST\s+SYSTEM$/i, "Last System")
+    .replace(/^TOTAL\s+LAST\s+TIMESTAMP$/i, "Last Seen")
+    .replace(/_/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (/^[A-Z0-9\s]+$/.test(cleaned)) {
+    return cleaned
+      .toLowerCase()
+      .replace(/\b\w/g, (ch) => ch.toUpperCase());
+  }
+  return cleaned.replace(/\b(aegis|bgs|cqc)\b/gi, (m) => m.toUpperCase()).replace(
+    /^Leaderboard:\s+([a-z])/,
+    (_, ch: string) => `Leaderboard: ${ch.toUpperCase()}`
+  );
+}
+
 function CategoryCard({ cat, showDelta }: { cat: CareerCategory; showDelta: boolean }) {
   return (
     <div className="bg-surface-canvas border border-hairline p-3 space-y-2">
@@ -98,10 +130,11 @@ function CategoryCard({ cat, showDelta }: { cat: CareerCategory; showDelta: bool
       <div className="space-y-1">
         {cat.fields.map((f: CareerField) => {
           const d = showDelta ? formatDelta(f.delta, f.unit) : null;
+          const displayLabel = humanizeCareerLabel(f.label);
           return (
             <div key={f.key} className="flex items-baseline justify-between gap-2 text-caption">
               <span className="text-ink-secondary truncate" title={f.label}>
-                {f.label}
+                {displayLabel}
               </span>
               <span className="flex items-baseline gap-1.5 shrink-0">
                 <span className="text-ink">{formatValue(f)}</span>
@@ -359,7 +392,7 @@ export function CareerDashboardPanel({ variant = "full" }: { variant?: "full" | 
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
             {primary.map((c) => (
               <CategoryCard key={c.key} cat={c} showDelta={showDelta} />
             ))}
@@ -375,7 +408,7 @@ export function CareerDashboardPanel({ variant = "full" }: { variant?: "full" | 
                 {showMinor ? "Hide" : "Show"} other categories ({minor.length})
               </button>
               {showMinor && (
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
                   {minor.map((c) => (
                     <CategoryCard key={c.key} cat={c} showDelta={showDelta} />
                   ))}

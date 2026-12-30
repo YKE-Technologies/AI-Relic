@@ -568,12 +568,12 @@ export function Orrery2DView() {
     return (
       <section
         key={laneId}
-        className="bg-surface-panel/90 border border-hairline p-3.5 space-y-2.5 flex flex-col"
+        className="bg-surface-panel/90 border border-hairline p-3.5 space-y-2.5 flex flex-col min-w-0 overflow-hidden"
       >
         <button
           type="button"
           onClick={() => laneCollapse.toggle(laneId)}
-          className="w-full flex items-center justify-between text-left cursor-pointer group"
+          className="w-full flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-left cursor-pointer group"
         >
           <div className="flex items-center gap-2 min-w-0 flex-wrap">
             {minimized ? (
@@ -585,13 +585,13 @@ export function Orrery2DView() {
               {title}
             </span>
             {subtitle && (
-              <span className="text-micro font-mono-tabular text-ink-secondary">
+              <span className="text-micro font-mono-tabular text-ink-secondary whitespace-nowrap">
                 {subtitle}
               </span>
             )}
           </div>
-          <span className="text-micro font-mono-tabular text-ink-tertiary shrink-0 ml-2">
-            {minimized ? "EXPAND" : "CLICK TO INSPECT · DOUBLE-CLICK FOR 3D"}
+          <span className="text-micro font-mono-tabular text-ink-tertiary shrink-0 whitespace-nowrap">
+            {minimized ? "EXPAND" : "CLICK: INSPECT · 2×CLICK: 3D"}
           </span>
         </button>
 
@@ -722,17 +722,7 @@ export function Orrery2DView() {
                   <div className="text-micro font-mono-tabular uppercase tracking-[0.16em] text-accent-hi pl-1">
                     {group.title} {group.subtitle}
                   </div>
-                  {group.pairTopTwo && group.lanes.length >= 2 ? (
-                    <>
-                      <div className="grid grid-cols-1 xl:grid-cols-[minmax(320px,auto)_minmax(0,1fr)] gap-3.5 items-start">
-                        {renderLane(group.lanes[0])}
-                        {renderLane(group.lanes[1])}
-                      </div>
-                      {group.lanes.slice(2).map((l) => renderLane(l))}
-                    </>
-                  ) : (
-                    group.lanes.map((l) => renderLane(l))
-                  )}
+                  {group.lanes.map((l) => renderLane(l))}
                 </div>
               );
             })

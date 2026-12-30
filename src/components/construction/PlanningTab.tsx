@@ -11,6 +11,7 @@ import {
   Search,
   ShieldCheck,
   Trash2,
+  Truck,
 } from "lucide-react";
 import { Cartographic3DView } from "../map3d/Cartographic3DView";
 import {
@@ -34,12 +35,14 @@ import {
   formatCommodityDisplayName,
   groupByCommodityCategory,
 } from "../../lib/commodities/catalog";
+import { shortBodyLabel } from "../../lib/orbital/bodyLabel";
 import { resolveSlotSurvey } from "../../lib/trailblazers/buildingSlots";
 import {
   bindSignalToBody,
   bindStationToBody,
   deletePlanItem,
   isTauriRuntime,
+  setDepotPlanLink,
   syncHip88323PublicAssets,
   updateBodySlots,
   upsertPlanItem,
@@ -96,12 +99,6 @@ const HIP_88323_STAR_GROUPS = [
   { id: "BC", label: "Cluster BC" },
 ] as const;
 
-function shortBodyLabel(name: string, systemName = "HIP 88323"): string {
-  const escaped = systemName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const stripped = name.replace(new RegExp(`^${escaped}\\s*`, "i"), "").trim();
-  return stripped || name;
-}
-
 function classifyDynamicStarGroup(body: SystemBody, systemName: string): string {
   const short = shortBodyLabel(body.name, systemName);
   if (systemName.toUpperCase() === "HIP 88323") {
@@ -146,6 +143,11 @@ export function PlanningTab({
   );
 
   const [selectedBodyId, setSelectedBodyId] = useState<number>(23); // HIP 88323 B 3 default
+  const pendingPlanningFocus = useAppStore((s) => s.pendingPlanningFocus);
+  const consumePlanningFocus = useAppStore((s) => s.consumePlanningFocus);
+  const openHaulingWithFocus = useAppStore((s) => s.openHaulingWithFocus);
+  const [pipelineBanner, setPipelineBanner] = useState<string | null>(null);
+  const [stagingPlanId, setStagingPlanId] = useState<string | null>(null);
 
   useEffect(() => {
     if (physicalBodies.length === 0) return;
@@ -161,6 +163,53 @@ export function PlanningTab({
   const [facilityKey, setFacilityKey] = useState<string>("starport_coriolis");
   const [customName, setCustomName] = useState<string>("");
   const [status, setStatus] = useState<"planned" | "active" | "built">("planned");
+
+  // Plan 83: Consume reverse handoff focus from Hauling ("Link / Adopt in Planning")
+  useEffect(() => {
+    if (!pendingPlanningFocus) return;
+    const focus = consumePlanningFocus();
+    if (!focus) return;
+    if (focus.bodyId != null && physicalBodies.some((b) => b.bodyId === focus.bodyId)) {
+      setSelectedBodyId(focus.bodyId);
+    }
+    if (focus.slotKind) {
+      setSlotKind(focus.slotKind);
+    }
+    if (
+      focus.inferredFacilityKey &&
+      catalog?.facilities.some((f) => f.key === focus.inferredFacilityKey)
+    ) {
+      setFacilityKey(focus.inferredFacilityKey);
+    }
+    if (focus.stationName) {
+      const cleaned = focus.stationName
+        .replace(/^(?:Orbital|Planetary)\s+Construction\s+Site:\s*/i, "")
+        .trim();
+      if (cleaned) setCustomName(cleaned);
+      setPipelineBanner(
+        `Focused from Hauling: ${focus.stationName}. Adopt or bind this depot below.`
+      );
+    }
+  }, [pendingPlanningFocus, consumePlanningFocus, physicalBodies, catalog]);
+
+  const handleStageForHauling = async (item: ConstructionPlanItem) => {
+    if (item.status === "active") {
+      openHaulingWithFocus({ planId: item.id });
+      return;
+    }
+    setStagingPlanId(item.id);
+    try {
+      await upsertPlanItem({
+        ...item,
+        status: "active",
+        updatedAt: new Date().toISOString(),
+      });
+      await onRefresh();
+      openHaulingWithFocus({ planId: item.id });
+    } finally {
+      setStagingPlanId(null);
+    }
+  };
   const [showSystemQueue, setShowSystemQueue] = useState<boolean>(true);
   const [queueFilter, setQueueFilter] = useState<
     "all" | "planned" | "built" | `era:${MasterPlanEraId}`
@@ -391,7 +440,26 @@ export function PlanningTab({
         updatedBy: cmdrName,
         updatedAt: new Date().toISOString(),
       };
-      await upsertPlanItem(item);
+      await upsertPlanItem(
+        item,
+        asset.kind === "depot" && asset.marketId != null ? asset.marketId : null
+      );
+      await onRefresh();
+    } catch (err) {
+      setPlanError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSetDepotPlanLink = async (
+    marketId: number,
+    planId: string | null
+  ) => {
+    setSaving(true);
+    setPlanError(null);
+    try {
+      await setDepotPlanLink(marketId, planId);
       await onRefresh();
     } catch (err) {
       setPlanError(err instanceof Error ? err.message : String(err));
@@ -424,16 +492,25 @@ export function PlanningTab({
     [observed, selectedBody]
   );
 
+  const planById = useMemo(
+    () => new Map(plans.map((p) => [p.id, p])),
+    [plans]
+  );
+
+  const selectedBodyPlans = useMemo(
+    () => (selectedBody ? plansByBody.get(selectedBody.bodyId) ?? [] : []),
+    [plansByBody, selectedBody]
+  );
+
   const selectedPlanCleanNames = useMemo(() => {
     const set = new Set<string>();
-    if (!selectedBody) return set;
-    for (const p of plansByBody.get(selectedBody.bodyId) ?? []) {
+    for (const p of selectedBodyPlans) {
       if (p.customName) {
         set.add(stripConstructionPrefix(p.customName).toLowerCase());
       }
     }
     return set;
-  }, [plansByBody, selectedBody]);
+  }, [selectedBodyPlans]);
 
   const prediction = useMemo(() => {
     if (!selectedBody || !catalog) return null;
@@ -791,6 +868,18 @@ export function PlanningTab({
 
   return (
     <div className="space-y-4">
+      {pipelineBanner && (
+        <div className="bg-surface-panel border border-accent/60 px-3.5 py-2 flex items-center justify-between gap-2 text-xs font-mono-tabular text-accent-hi">
+          <span>{pipelineBanner}</span>
+          <button
+            type="button"
+            onClick={() => setPipelineBanner(null)}
+            className="px-2 py-0.5 text-micro uppercase border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       {/* 4-Card Architect Ledger Command Strip */}
       {ledger && (
         <>
@@ -947,7 +1036,8 @@ export function PlanningTab({
         <PlanningVisualsStrip
           trajectory={sequenceLedger.trajectory}
           clusterStats={clusterSlotStats}
-          selectedBodyName={selectedBody?.name ?? "HIP 88323"}
+          selectedBodyName={selectedBody?.name ?? activeSystemName}
+          systemName={activeSystemName}
           economyMix={selectedEconomyMix}
           onSelectCluster={(clusterId) => {
             if (starGroupsCollapse.isCollapsed(clusterId)) {
@@ -962,6 +1052,7 @@ export function PlanningTab({
             bodyById={bodyById}
             facByKey={facByKey}
             systemAddress={activeSystemAddress}
+            systemName={activeSystemName}
             activeLayer={activeLayer}
             cmdrName={cmdrName}
             collapsed={panelCollapse.isCollapsed("master_blueprint")}
@@ -1370,12 +1461,18 @@ export function PlanningTab({
               assets={selectedObservedAssets}
               humanSignalCount={observed.humanSignalsByBody.get(selectedBody.bodyId) ?? 0}
               plannedCleanNames={selectedPlanCleanNames}
+              bodyPlans={selectedBodyPlans}
+              depots={depots}
+              planById={planById}
               facByKey={facByKey}
               activeLayer={activeLayer}
               saving={saving}
               collapsed={panelCollapse.isCollapsed("observed_body")}
               onToggleCollapse={() => panelCollapse.toggle("observed_body")}
               onImportAsset={(asset) => void handleImportObservedToPlan(asset)}
+              onSetDepotPlanLink={(marketId, planId) =>
+                void handleSetDepotPlanLink(marketId, planId)
+              }
               systemName={activeSystemName}
             />
 
@@ -1740,6 +1837,28 @@ export function PlanningTab({
                           <span className="text-caption text-ink-secondary">
                             {(f?.estimatedTons ?? 0).toLocaleString()} t
                           </span>
+                          {p.status !== "built" && (
+                            <button
+                              type="button"
+                              disabled={stagingPlanId === p.id}
+                              onClick={() => void handleStageForHauling(p)}
+                              title={
+                                p.status === "active"
+                                  ? "Open this active build in Hauling"
+                                  : "Mark active and send to Hauling queue"
+                              }
+                              className={`px-1.5 py-0.5 text-micro uppercase border inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 ${
+                                p.status === "active"
+                                  ? "border-status-active/55 bg-status-active/12 text-status-active hover:bg-status-active/20"
+                                  : "border-accent/55 bg-accent/12 text-accent-hi hover:bg-accent/25"
+                              }`}
+                            >
+                              <Truck className="w-3 h-3" />
+                              <span>
+                                {p.status === "active" ? "In Hauling" : "Stage"}
+                              </span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             title="Move earlier in build order"

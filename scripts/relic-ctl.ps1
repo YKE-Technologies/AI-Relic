@@ -19,10 +19,17 @@ function Show-Usage {
     Write-Output "Usage:"
     Write-Output "  relic-ctl.ps1 status [--json] [--port N] [--token T]"
     Write-Output "  relic-ctl.ps1 state [--json] [--port N] [--token T]"
+    Write-Output "  relic-ctl.ps1 telemetry [--no-targets] [--json] [--port N] [--token T]"
+    Write-Output "  relic-ctl.ps1 filter --patch <json> [--agent <id>] [--label <name>] [--json] [--port N] [--token T]"
+    Write-Output "  relic-ctl.ps1 act <click|hover|move|type|wheel|key> [--text <label>] [--selector <css>] [--bridge-id <id>] [--x N] [--y N] [--value <str>] [--key <k>] [--delta-y N] [--agent <id>] [--label <name>] [--accent <tone>] [--json] [--port N] [--token T]"
     Write-Output "  relic-ctl.ps1 nav <view> [--tab <id>] [--settings-tab <id>] [--system <name|address>] [--body <id>] [--scale <galaxy|system|planetary>] [--port N] [--token T]"
+    Write-Output "  relic-ctl.ps1 scroll <top|mid|bottom> [--ratio N] [--json] [--port N] [--token T]"
     Write-Output "  relic-ctl.ps1 shot [--out <path>] [--restore] [--xray] [--json] [--port N] [--token T]"
-    Write-Output "  relic-ctl.ps1 tour [--views a,b,c] [--out <dir>] [--restore] [--port N] [--token T]"
+    Write-Output "  relic-ctl.ps1 tour [--views a,b,c] [--out <dir>] [--pass N] [--two-shot] [--delay-ms N] [--palette id] [--theme id|none] [--typeface id] [--hud-frame off|minimal|tactical] [--restore] [--port N] [--token T]"
+    Write-Output "  relic-ctl.ps1 theme-smoke [--themes a,b,c] [--views a,b,c] [--out <dir>] [--two-shot] [--delay-ms N] [--json] [--port N] [--token T]"
     Write-Output "  relic-ctl.ps1 logs [--lines N] [--file app|boot|crash] [--json] [--port N] [--token T]"
+    Write-Output "  relic-ctl.ps1 lookup <query> [--limit N] [--json] [--port N] [--token T]"
+    Write-Output "  relic-ctl.ps1 journal [--text <q>] [--event a,b] [--system <name>] [--from <iso>] [--to <iso>] [--limit N] [--context N] [--files N] [--json] [--port N] [--token T]"
 }
 
 function Fail-Usage {
@@ -45,26 +52,40 @@ if ($command -in @("-h", "--help", "-help", "help")) {
     exit 0
 }
 
-$knownCommands = @("status", "state", "nav", "shot", "tour", "logs")
+$knownCommands = @("status", "state", "nav", "scroll", "telemetry", "filter", "act", "shot", "tour", "theme-smoke", "logs", "lookup", "journal")
 if ($command -notin $knownCommands) {
     Fail-Usage -Message "Unknown command '$command'." -IncludeUsage
 }
 
 $boolFlagsByCmd = @{
-    "status" = @("json")
-    "state"  = @("json")
-    "nav"    = @()
-    "shot"   = @("restore", "xray", "json")
-    "tour"   = @("restore")
-    "logs"   = @("json")
+    "status"      = @("json")
+    "state"       = @("json")
+    "nav"         = @()
+    "scroll"      = @("json")
+    "telemetry"   = @("json", "no-targets")
+    "filter"      = @("json")
+    "act"         = @("json")
+    "shot"        = @("restore", "xray", "json", "no-context")
+    "tour"        = @("restore", "no-context", "two-shot")
+    "theme-smoke" = @("two-shot", "no-context", "json")
+    "logs"        = @("json")
+    "lookup"      = @("json")
+    "journal"     = @("json")
 }
 $valueFlagsByCmd = @{
-    "status" = @("port", "token")
-    "state"  = @("port", "token")
-    "nav"    = @("port", "token", "tab", "settings-tab", "system", "body", "scale")
-    "shot"   = @("port", "token", "out")
-    "tour"   = @("port", "token", "views", "out")
-    "logs"   = @("port", "token", "lines", "file")
+    "status"      = @("port", "token")
+    "state"       = @("port", "token")
+    "nav"         = @("port", "token", "tab", "settings-tab", "system", "body", "scale")
+    "scroll"      = @("port", "token", "ratio")
+    "telemetry"   = @("port", "token")
+    "filter"      = @("port", "token", "patch", "agent", "label")
+    "act"         = @("port", "token", "text", "selector", "bridge-id", "x", "y", "value", "key", "delta-y", "agent", "label", "accent")
+    "shot"        = @("port", "token", "out")
+    "tour"        = @("port", "token", "views", "out", "pass", "delay-ms", "palette", "theme", "typeface", "hud-frame")
+    "theme-smoke" = @("port", "token", "themes", "views", "out", "delay-ms")
+    "logs"        = @("port", "token", "lines", "file")
+    "lookup"      = @("port", "token", "limit")
+    "journal"     = @("port", "token", "text", "event", "system", "from", "to", "limit", "context", "files")
 }
 
 $allowedBools = $boolFlagsByCmd[$command]
@@ -131,6 +152,28 @@ if ($command -eq "nav") {
     }
     if ($positionals.Count -gt 1) {
         Fail-Usage -Message "Unexpected extra positional argument '$($positionals[1])' for command 'nav'."
+    }
+} elseif ($command -eq "scroll") {
+    if ($positionals.Count -gt 1) {
+        Fail-Usage -Message "Usage: relic-ctl.ps1 scroll <top|mid|bottom> [--ratio N] [--json]"
+    }
+    if ($positionals.Count -eq 1) {
+        $pNorm = ([string]$positionals[0]).ToLowerInvariant()
+        if ($pNorm -notin @("top", "mid", "middle", "bottom")) {
+            Fail-Usage -Message "Invalid scroll position '$($positionals[0])' (expected top, mid, or bottom)."
+        }
+    }
+} elseif ($command -eq "act") {
+    if ($positionals.Count -ne 1) {
+        Fail-Usage -Message "Usage: relic-ctl.ps1 act <click|hover|move|type|wheel|key> [--text <label>] [--selector <css>] [--bridge-id <id>] [--x N] [--y N]"
+    }
+    $aNorm = ([string]$positionals[0]).ToLowerInvariant()
+    if ($aNorm -notin @("click", "hover", "move", "type", "wheel", "key")) {
+        Fail-Usage -Message "Invalid action '$($positionals[0])' (expected click, hover, move, type, wheel, or key)."
+    }
+} elseif ($command -eq "lookup") {
+    if ($positionals.Count -lt 1) {
+        Fail-Usage -Message "Usage: relic-ctl.ps1 lookup <query> [--limit N] [--json]"
     }
 } elseif ($positionals.Count -gt 0) {
     Fail-Usage -Message "Unexpected positional argument '$($positionals[0])' for command '$command'."
@@ -299,10 +342,82 @@ switch ($command) {
         exit 0
     }
 
+    "scroll" {
+        $scrollArgs = @{}
+        if ($opts.ContainsKey("ratio")) {
+            $rVal = 0.0
+            if (-not [double]::TryParse([string]$opts["ratio"], [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$rVal) -or $rVal -lt 0.0 -or $rVal -gt 1.0) {
+                Fail-Usage -Message "Invalid value for --ratio: '$($opts["ratio"])' (expected number 0..1)."
+            }
+            $scrollArgs["ratio"] = $rVal
+        } else {
+            $pos = if ($positionals.Count -eq 1) { ([string]$positionals[0]).ToLowerInvariant() } else { "top" }
+            $scrollArgs["position"] = $pos
+        }
+        $res = Invoke-BridgeTool -ToolName "scroll_view" -Arguments $scrollArgs -TimeoutSec 10
+        if ($opts.ContainsKey("json")) {
+            $res | ConvertTo-Json -Depth 6
+        } else {
+            Write-Output ("scrolled=" + $res.scrolled + " scrollTop=" + $res.scrollTop + "/" + $res.maxScrollTop + " ratio=" + $res.scrollRatio)
+        }
+        exit 0
+    }
+
+    "telemetry" {
+        $telArgs = @{ includeTargets = (-not $opts.ContainsKey("no-targets")) }
+        $res = Invoke-BridgeTool -ToolName "get_view_telemetry" -Arguments $telArgs -TimeoutSec 10
+        $res | ConvertTo-Json -Depth 10
+        exit 0
+    }
+
+    "filter" {
+        if (-not $opts.ContainsKey("patch")) {
+            Fail-Usage -Message "'filter' requires --patch <json>."
+        }
+        try {
+            $patchObj = [string]$opts["patch"] | ConvertFrom-Json
+        } catch {
+            Fail-Usage -Message "Invalid JSON passed to --patch."
+        }
+        $filterArgs = @{ patch = $patchObj }
+        if ($opts.ContainsKey("agent")) { $filterArgs["agentId"] = [string]$opts["agent"] }
+        if ($opts.ContainsKey("label")) { $filterArgs["agentLabel"] = [string]$opts["label"] }
+        $res = Invoke-BridgeTool -ToolName "set_view_filter" -Arguments $filterArgs -TimeoutSec 10
+        $res | ConvertTo-Json -Depth 10
+        exit 0
+    }
+
+    "act" {
+        if ($positionals.Count -ne 1) {
+            Fail-Usage -Message "'act' requires one action positional: click, hover, move, type, wheel, or key."
+        }
+        $actArgs = @{ action = ([string]$positionals[0]).ToLowerInvariant() }
+        if ($opts.ContainsKey("text")) { $actArgs["text"] = [string]$opts["text"] }
+        if ($opts.ContainsKey("selector")) { $actArgs["selector"] = [string]$opts["selector"] }
+        if ($opts.ContainsKey("bridge-id")) { $actArgs["bridgeId"] = [string]$opts["bridge-id"] }
+        if ($opts.ContainsKey("value")) { $actArgs["value"] = [string]$opts["value"] }
+        if ($opts.ContainsKey("key")) { $actArgs["key"] = [string]$opts["key"] }
+        if ($opts.ContainsKey("agent")) { $actArgs["agentId"] = [string]$opts["agent"] }
+        if ($opts.ContainsKey("label")) { $actArgs["agentLabel"] = [string]$opts["label"] }
+        if ($opts.ContainsKey("accent")) { $actArgs["agentAccent"] = [string]$opts["accent"] }
+        if ($opts.ContainsKey("x")) { $actArgs["x"] = [double]$opts["x"] }
+        if ($opts.ContainsKey("y")) { $actArgs["y"] = [double]$opts["y"] }
+        if ($opts.ContainsKey("delta-y")) { $actArgs["deltaY"] = [double]$opts["delta-y"] }
+        $res = Invoke-BridgeTool -ToolName "dispatch_ui_action" -Arguments $actArgs -TimeoutSec 10
+        $res | ConvertTo-Json -Depth 8
+        exit 0
+    }
+
     "shot" {
         $capArgs = @{}
         if ($opts.ContainsKey("restore")) { $capArgs["restore"] = $true }
         if ($opts.ContainsKey("xray")) { $capArgs["includeXray"] = $true }
+        $uiSnap = $null
+        $statusSnap = $null
+        if (-not $opts.ContainsKey("no-context")) {
+            try { $uiSnap = Invoke-BridgeTool -ToolName "get_ui_state" -TimeoutSec 10 } catch {}
+            try { $statusSnap = Invoke-BridgeTool -ToolName "get_bridge_status" -TimeoutSec 10 } catch {}
+        }
         $res = Invoke-BridgeTool -ToolName "capture_view" -Arguments $capArgs -TimeoutSec 20
         $savedPath = [string]$res.path
         if ($opts.ContainsKey("out")) {
@@ -314,8 +429,28 @@ switch ($command) {
             Copy-Item -LiteralPath $savedPath -Destination $dest -Force
             $savedPath = (Resolve-Path -LiteralPath $dest).Path
         }
+        $contextPath = $null
+        if (-not $opts.ContainsKey("no-context") -and $savedPath) {
+            $contextPath = [System.IO.Path]::ChangeExtension($savedPath, ".context.json")
+            $sidecar = [pscustomobject]@{
+                schemaVersion = 1
+                screenshot    = $savedPath
+                capture       = [pscustomobject]@{
+                    width      = $res.width
+                    height     = $res.height
+                    method     = $res.method
+                    capturedAt = $res.capturedAt
+                }
+                uiState       = $uiSnap
+                bridgeStatus  = $statusSnap
+            }
+            $sidecar | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $contextPath -Encoding UTF8
+        }
         if ($opts.ContainsKey("json")) {
             $res | Add-Member -NotePropertyName "outputPath" -NotePropertyValue $savedPath -Force
+            if ($contextPath) {
+                $res | Add-Member -NotePropertyName "contextPath" -NotePropertyValue $contextPath -Force
+            }
             $res | ConvertTo-Json -Depth 6
         } else {
             Write-Output $savedPath
@@ -325,14 +460,21 @@ switch ($command) {
 
     "tour" {
         $ui = Invoke-BridgeTool -ToolName "get_ui_state"
+        $statusSnap = $null
+        try { $statusSnap = Invoke-BridgeTool -ToolName "get_bridge_status" -TimeoutSec 10 } catch {}
         $views = @()
         if ($opts.ContainsKey("views")) {
             $views = ([string]$opts["views"]).Split(",") | ForEach-Object { $_.Trim() } | Where-Object { $_ }
         } else {
             $views = @(
                 "dashboard", "galaxy", "map3d", "orrery2d", "planetary",
-                "construction", "mining", "commodities", "carriers",
-                "factions", "territory", "economy", "archive",
+                "planning", "hauling:depots", "hauling:timeline", "carriers",
+                "missions:active", "missions:history", "missions:bgs", "passengers",
+                "trade:desk", "trade:book", "trade:treasury", "trade:macro",
+                "mining", "engineering",
+                "economy:sliders", "economy:matrix", "economy:markets", "economy:finance",
+                "factions", "territory",
+                "archive", "commodities",
                 "comms", "gallery", "squadron", "roster", "profile"
             )
             if (-not $ui.zeroAiMode) {
@@ -340,46 +482,323 @@ switch ($command) {
             }
         }
 
-        $outDir = if ($opts.ContainsKey("out")) { [string]$opts["out"] } else { $null }
+        $baseOutDir = if ($opts.ContainsKey("out")) { [string]$opts["out"] } else { $null }
+        $passNum = $null
+        if ($opts.ContainsKey("pass")) {
+            $pN = 0
+            if (-not [int]::TryParse([string]$opts["pass"], [ref]$pN) -or $pN -lt 1 -or $pN -gt 99) {
+                Fail-Usage -Message "Invalid value for --pass: '$($opts["pass"])' (expected integer 1..99)."
+            }
+            $passNum = $pN
+        }
+        $twoShot = $opts.ContainsKey("two-shot")
+        $delayMs = if ($twoShot) { 650 } else { 260 }
+        if ($opts.ContainsKey("delay-ms")) {
+            $dN = 0
+            if (-not [int]::TryParse([string]$opts["delay-ms"], [ref]$dN) -or $dN -lt 50 -or $dN -gt 10000) {
+                Fail-Usage -Message "Invalid value for --delay-ms: '$($opts["delay-ms"])' (expected integer 50..10000)."
+            }
+            $delayMs = $dN
+        }
+
+        $outDir = $baseOutDir
+        if ($baseOutDir -and $null -ne $passNum) {
+            $outDir = Join-Path $baseOutDir ("pass-{0:D2}" -f $passNum)
+        }
         if ($outDir -and -not (Test-Path -LiteralPath $outDir)) {
             New-Item -ItemType Directory -Path $outDir -Force | Out-Null
         }
 
         $entries = New-Object System.Collections.Generic.List[object]
-        foreach ($v in $views) {
-            $navRes = Invoke-BridgeTool -ToolName "navigate_view" -Arguments @{ view = $v } -TimeoutSec 20
-            Start-Sleep -Milliseconds 180
-            $capArgs = @{}
-            if ($opts.ContainsKey("restore")) { $capArgs["restore"] = $true }
-            $capRes = Invoke-BridgeTool -ToolName "capture_view" -Arguments $capArgs -TimeoutSec 20
-            $finalPath = [string]$capRes.path
-            if ($outDir) {
-                $destPng = Join-Path $outDir ("{0}.png" -f $v)
-                Copy-Item -LiteralPath $finalPath -Destination $destPng -Force
-                $finalPath = (Resolve-Path -LiteralPath $destPng).Path
+        $appliedAppearance = $false
+        foreach ($spec in $views) {
+            $v = $spec
+            $sub = $null
+            if ($spec.Contains(":")) {
+                $parts = $spec.Split(":", 2)
+                $v = $parts[0].Trim()
+                $sub = $parts[1].Trim()
             }
-            $entries.Add([pscustomobject]@{
-                view       = $v
-                activeView = $navRes.activeView
-                redirected = $navRes.redirected
-                settled    = $navRes.settled
-                path       = $finalPath
-                width      = $capRes.width
-                height     = $capRes.height
-                method     = $capRes.method
-                capturedAt = $capRes.capturedAt
-            })
+            $navArgs = @{ view = $v }
+            if ($sub) {
+                if ($v -eq "settings") {
+                    $navArgs["settingsTab"] = $sub
+                } else {
+                    $navArgs["subTab"] = $sub
+                }
+            }
+            if (-not $appliedAppearance) {
+                if ($opts.ContainsKey("palette")) { $navArgs["palette"] = [string]$opts["palette"] }
+                if ($opts.ContainsKey("theme")) {
+                    $tStr = [string]$opts["theme"]
+                    if ($tStr.ToLowerInvariant() -eq "none") { $navArgs["experimentalTheme"] = $null }
+                    else { $navArgs["experimentalTheme"] = $tStr }
+                }
+                if ($opts.ContainsKey("typeface")) { $navArgs["typeface"] = [string]$opts["typeface"] }
+                if ($opts.ContainsKey("hud-frame")) { $navArgs["hudFrame"] = [string]$opts["hud-frame"] }
+                $appliedAppearance = $true
+            }
+            $navRes = Invoke-BridgeTool -ToolName "navigate_view" -Arguments $navArgs -TimeoutSec 20
+            Start-Sleep -Milliseconds $delayMs
+
+            $shotsPlan = if ($twoShot) {
+                @(
+                    @{ tag = "01_top"; position = "top"; ratio = $null },
+                    @{ tag = "02_scrolled"; position = $null; ratio = 0.72 }
+                )
+            } else {
+                @(
+                    @{ tag = $null; position = $null; ratio = $null }
+                )
+            }
+
+            foreach ($sp in $shotsPlan) {
+                $scrollRes = $null
+                if ($sp.position -or $null -ne $sp.ratio) {
+                    $sArgs = @{}
+                    if ($null -ne $sp.ratio) { $sArgs["ratio"] = $sp.ratio } else { $sArgs["position"] = $sp.position }
+                    try {
+                        $scrollRes = Invoke-BridgeTool -ToolName "scroll_view" -Arguments $sArgs -TimeoutSec 10
+                    } catch {
+                        $scrollRes = [pscustomobject]@{ scrolled = $false; error = $_.Exception.Message }
+                    }
+                    Start-Sleep -Milliseconds ([Math]::Max(300, [int]($delayMs * 0.75)))
+                }
+
+                $uiNow = $null
+                if (-not $opts.ContainsKey("no-context")) {
+                    try { $uiNow = Invoke-BridgeTool -ToolName "get_ui_state" -TimeoutSec 10 } catch {}
+                }
+                $capArgs = @{}
+                if ($opts.ContainsKey("restore")) { $capArgs["restore"] = $true }
+                $capRes = Invoke-BridgeTool -ToolName "capture_view" -Arguments $capArgs -TimeoutSec 20
+                $finalPath = [string]$capRes.path
+                $baseSlug = if ($sub) { "{0}__{1}" -f $v, $sub } else { $v }
+                $slug = if ($sp.tag) { "{0}__{1}" -f $baseSlug, $sp.tag } else { $baseSlug }
+                if ($outDir) {
+                    $destPng = Join-Path $outDir ("{0}.png" -f $slug)
+                    Copy-Item -LiteralPath $finalPath -Destination $destPng -Force
+                    $finalPath = (Resolve-Path -LiteralPath $destPng).Path
+                }
+                $contextPath = $null
+                if (-not $opts.ContainsKey("no-context") -and $finalPath) {
+                    $contextPath = [System.IO.Path]::ChangeExtension($finalPath, ".context.json")
+                    $sidecar = [pscustomobject]@{
+                        schemaVersion = 1
+                        pass          = $passNum
+                        shotTag       = $sp.tag
+                        requested     = [pscustomobject]@{ view = $v; subTab = $sub }
+                        screenshot    = $finalPath
+                        capture       = [pscustomobject]@{
+                            width      = $capRes.width
+                            height     = $capRes.height
+                            method     = $capRes.method
+                            capturedAt = $capRes.capturedAt
+                        }
+                        navigation    = $navRes
+                        scroll        = $scrollRes
+                        uiState       = $uiNow
+                        bridgeStatus  = $statusSnap
+                    }
+                    $sidecar | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $contextPath -Encoding UTF8
+                }
+                $entries.Add([pscustomobject]@{
+                    spec                 = $spec
+                    view                 = $v
+                    subTab               = $sub
+                    pass                 = $passNum
+                    shotTag              = $sp.tag
+                    activeView           = $navRes.activeView
+                    activeSubTab         = if ($uiNow) { $uiNow.activeSubTab } else { $null }
+                    redirected           = $navRes.redirected
+                    settled              = $navRes.settled
+                    scrolled             = if ($scrollRes) { $scrollRes.scrolled } else { $null }
+                    scrollTop            = if ($scrollRes) { $scrollRes.scrollTop } else { $null }
+                    maxScrollTop         = if ($scrollRes) { $scrollRes.maxScrollTop } else { $null }
+                    horizontalOverflowPx = if ($uiNow -and $uiNow.viewport) { $uiNow.viewport.horizontalOverflowPx } else { $null }
+                    lastError            = if ($uiNow -and $uiNow.runtime) { $uiNow.runtime.lastError } else { $null }
+                    path                 = $finalPath
+                    contextPath          = $contextPath
+                    width                = $capRes.width
+                    height               = $capRes.height
+                    method               = $capRes.method
+                    capturedAt           = $capRes.capturedAt
+                })
+            }
         }
 
         $indexDir = if ($outDir) { $outDir } else { Split-Path -Parent $entries[0].path }
         $tourIndexPath = Join-Path $indexDir "tour.json"
         $tourDoc = [pscustomobject]@{
-            generatedAt = (Get-Date).ToUniversalTime().ToString("o")
-            count       = $entries.Count
-            captures    = $entries
+            generatedAt  = (Get-Date).ToUniversalTime().ToString("o")
+            pass         = $passNum
+            twoShot      = $twoShot
+            delayMs      = $delayMs
+            count        = $entries.Count
+            bridgeStatus = $statusSnap
+            captures     = $entries
         }
         $tourDoc | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $tourIndexPath -Encoding UTF8
         Write-Output $tourIndexPath
+        exit 0
+    }
+
+    "theme-smoke" {
+        $corePalettes = @("fusion", "amber", "contrast", "crimson", "emerald")
+        $validThemes = @(
+            "obsidian-glass", "ion-wake", "ember-flight-deck", "graphite-horizon",
+            "verdant-survey", "neon-overdrive", "synth-horizon",
+            "california-salvage", "astral-observatory", "zaonce-exchange"
+        )
+        $themeSpecs = if ($opts.ContainsKey("themes")) {
+            @(([string]$opts["themes"]).Split(",") | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ })
+        } else {
+            @("fusion", "ion-wake", "ember-flight-deck", "california-salvage", "astral-observatory", "zaonce-exchange")
+        }
+        foreach ($ts in $themeSpecs) {
+            if (($ts -notin $corePalettes) -and ($ts -notin $validThemes)) {
+                Fail-Usage -Message "Unknown theme/palette in --themes: '$ts'."
+            }
+        }
+        $viewSpecs = if ($opts.ContainsKey("views")) {
+            @(([string]$opts["views"]).Split(",") | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        } else {
+            @("dashboard", "missions:active", "trade:desk", "galaxy")
+        }
+        $delayMs = 350
+        if ($opts.ContainsKey("delay-ms")) {
+            $parsedDelay = 0
+            if (-not [int]::TryParse([string]$opts["delay-ms"], [ref]$parsedDelay) -or $parsedDelay -lt 0 -or $parsedDelay -gt 10000) {
+                Fail-Usage -Message "Invalid value for --delay-ms: '$($opts["delay-ms"])' (expected integer 0..10000)."
+            }
+            $delayMs = $parsedDelay
+        }
+        $outRoot = if ($opts.ContainsKey("out")) {
+            [string]$opts["out"]
+        } else {
+            Join-Path ([System.IO.Path]::GetTempPath()) ("ai-relic-theme-smoke-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
+        }
+        New-Item -ItemType Directory -Path $outRoot -Force | Out-Null
+
+        $twoShot = $opts.ContainsKey("two-shot")
+        $statusSnap = $null
+        try { $statusSnap = Invoke-BridgeTool -ToolName "get_bridge_status" -TimeoutSec 10 } catch {}
+        $initialUi = $null
+        try { $initialUi = Invoke-BridgeTool -ToolName "get_ui_state" -TimeoutSec 10 } catch {}
+
+        $allResults = New-Object System.Collections.Generic.List[object]
+        $failures = New-Object System.Collections.Generic.List[string]
+
+        try {
+            foreach ($ts in $themeSpecs) {
+                $themeDir = Join-Path $outRoot $ts
+                New-Item -ItemType Directory -Path $themeDir -Force | Out-Null
+                $appliedTheme = $false
+
+                foreach ($spec in $viewSpecs) {
+                    $v = $spec
+                    $sub = $null
+                    if ($spec.Contains(":")) {
+                        $parts = $spec.Split(":", 2)
+                        $v = $parts[0].Trim()
+                        $sub = $parts[1].Trim()
+                    }
+                    $navArgs = @{ view = $v }
+                    if ($sub) {
+                        if ($v -eq "settings") { $navArgs["settingsTab"] = $sub } else { $navArgs["subTab"] = $sub }
+                    }
+                    if (-not $appliedTheme) {
+                        if ($ts -in $corePalettes) {
+                            $navArgs["palette"] = $ts
+                            $navArgs["experimentalTheme"] = $null
+                        } else {
+                            $navArgs["experimentalTheme"] = $ts
+                        }
+                        $appliedTheme = $true
+                    }
+                    $navRes = Invoke-BridgeTool -ToolName "navigate_view" -Arguments $navArgs -TimeoutSec 20
+                    Start-Sleep -Milliseconds $delayMs
+
+                    $shotsPlan = if ($twoShot) {
+                        @(
+                            @{ tag = "01_top"; position = "top"; ratio = $null },
+                            @{ tag = "02_scrolled"; position = $null; ratio = 0.72 }
+                        )
+                    } else {
+                        @( @{ tag = $null; position = $null; ratio = $null } )
+                    }
+
+                    foreach ($sp in $shotsPlan) {
+                        $scrollRes = $null
+                        if ($sp.position -or $null -ne $sp.ratio) {
+                            $sArgs = @{}
+                            if ($null -ne $sp.ratio) { $sArgs["ratio"] = $sp.ratio } else { $sArgs["position"] = $sp.position }
+                            try { $scrollRes = Invoke-BridgeTool -ToolName "scroll_view" -Arguments $sArgs -TimeoutSec 10 } catch {}
+                            Start-Sleep -Milliseconds ([Math]::Max(200, [int]($delayMs * 0.6)))
+                        }
+                        $uiNow = $null
+                        try { $uiNow = Invoke-BridgeTool -ToolName "get_ui_state" -TimeoutSec 10 } catch {}
+                        $capRes = Invoke-BridgeTool -ToolName "capture_view" -Arguments @{} -TimeoutSec 20
+                        $baseSlug = if ($sub) { "{0}__{1}" -f $v, $sub } else { $v }
+                        $slug = if ($sp.tag) { "{0}__{1}" -f $baseSlug, $sp.tag } else { $baseSlug }
+                        $destPng = Join-Path $themeDir ("{0}.png" -f $slug)
+                        Copy-Item -LiteralPath ([string]$capRes.path) -Destination $destPng -Force
+                        $ovPx = if ($uiNow -and $uiNow.viewport) { [int]$uiNow.viewport.horizontalOverflowPx } else { 0 }
+                        $errStr = if ($uiNow -and $uiNow.runtime) { $uiNow.runtime.lastError } else { $null }
+                        $settledFlag = [bool]$navRes.settled
+                        if ($ovPx -gt 0) { $failures.Add("$ts/$slug horizontalOverflowPx=$ovPx") }
+                        if ($errStr) { $failures.Add("$ts/$slug lastError=$errStr") }
+                        if (-not $settledFlag) { $failures.Add("$ts/$slug settled=false") }
+
+                        $allResults.Add([pscustomobject]@{
+                            theme                = $ts
+                            spec                 = $spec
+                            shotTag              = $sp.tag
+                            settled              = $settledFlag
+                            horizontalOverflowPx = $ovPx
+                            lastError            = $errStr
+                            path                 = (Resolve-Path -LiteralPath $destPng).Path
+                        })
+                    }
+                }
+            }
+        } finally {
+            # Restore original user view & appearance cleanly
+            if ($initialUi -and $initialUi.activeView) {
+                $restoreArgs = @{ view = [string]$initialUi.activeView }
+                if ($initialUi.activeSubTab) { $restoreArgs["subTab"] = [string]$initialUi.activeSubTab }
+                if ($initialUi.appearance) {
+                    if ($initialUi.appearance.palette) { $restoreArgs["palette"] = [string]$initialUi.appearance.palette }
+                    $restoreArgs["experimentalTheme"] = $initialUi.appearance.experimentalTheme
+                    if ($initialUi.appearance.typeface) { $restoreArgs["typeface"] = [string]$initialUi.appearance.typeface }
+                    if ($initialUi.appearance.hudFrame) { $restoreArgs["hudFrame"] = [string]$initialUi.appearance.hudFrame }
+                }
+                try { Invoke-BridgeTool -ToolName "navigate_view" -Arguments $restoreArgs -TimeoutSec 15 | Out-Null } catch {}
+            }
+        }
+
+        $summaryPath = Join-Path $outRoot "theme-smoke.json"
+        $summaryDoc = [pscustomobject]@{
+            generatedAt  = (Get-Date).ToUniversalTime().ToString("o")
+            themes       = $themeSpecs
+            views        = $viewSpecs
+            twoShot      = $twoShot
+            count        = $allResults.Count
+            failureCount = $failures.Count
+            failures     = $failures.ToArray()
+            bridgeStatus = $statusSnap
+            captures     = $allResults.ToArray()
+        }
+        $summaryDoc | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $summaryPath -Encoding UTF8
+        if ($opts.ContainsKey("json")) {
+            $summaryDoc | ConvertTo-Json -Depth 8
+        } else {
+            Write-Output ("THEME_SMOKE count={0} failures={1} out={2}" -f $allResults.Count, $failures.Count, $summaryPath)
+        }
+        if ($failures.Count -gt 0) {
+            foreach ($f in $failures) { [Console]::Error.WriteLine("FAIL: $f") }
+            exit 1
+        }
         exit 0
     }
 
@@ -393,6 +812,50 @@ switch ($command) {
                 Write-Output $line
             }
         }
+        exit 0
+    }
+
+    "lookup" {
+        $q = ($positionals -join " ").Trim()
+        $lookupArgs = @{ query = $q }
+        if ($opts.ContainsKey("limit")) {
+            $n = 0
+            if (-not [int]::TryParse([string]$opts["limit"], [ref]$n) -or $n -lt 1 -or $n -gt 50) {
+                Fail-Usage -Message "Invalid value for --limit: '$($opts["limit"])' (expected integer 1..50)."
+            }
+            $lookupArgs["limit"] = $n
+        }
+        $res = Invoke-BridgeTool -ToolName "lookup_journal_entity" -Arguments $lookupArgs -TimeoutSec 15
+        $res | ConvertTo-Json -Depth 10
+        exit 0
+    }
+
+    "journal" {
+        $jArgs = @{}
+        if ($opts.ContainsKey("text")) { $jArgs["text"] = [string]$opts["text"] }
+        if ($opts.ContainsKey("system")) { $jArgs["system"] = [string]$opts["system"] }
+        if ($opts.ContainsKey("from")) { $jArgs["fromTs"] = [string]$opts["from"] }
+        if ($opts.ContainsKey("to")) { $jArgs["toTs"] = [string]$opts["to"] }
+        if ($opts.ContainsKey("event")) {
+            $evList = @(([string]$opts["event"]).Split(",") | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+            if ($evList.Count -gt 0) { $jArgs["eventTypes"] = $evList }
+        }
+        foreach ($pair in @(
+            @("limit", "limit", 1, 200),
+            @("context", "contextLines", 0, 5),
+            @("files", "maxFiles", 1, 100)
+        )) {
+            $flag = $pair[0]; $field = $pair[1]; $min = $pair[2]; $max = $pair[3]
+            if ($opts.ContainsKey($flag)) {
+                $n = 0
+                if (-not [int]::TryParse([string]$opts[$flag], [ref]$n) -or $n -lt $min -or $n -gt $max) {
+                    Fail-Usage -Message "Invalid value for --${flag}: '$($opts[$flag])' (expected integer $min..$max)."
+                }
+                $jArgs[$field] = $n
+            }
+        }
+        $res = Invoke-BridgeTool -ToolName "query_journal_events" -Arguments $jArgs -TimeoutSec 20
+        $res | ConvertTo-Json -Depth 10
         exit 0
     }
 }

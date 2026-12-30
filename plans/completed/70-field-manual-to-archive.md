@@ -1,7 +1,7 @@
 ---
 id: "70"
 title: "Move Field Manual from Construction to the Archive"
-status: ready
+status: completed
 approval: pending-dylan
 target_version: "v1.6.4"
 priority: p2
@@ -12,7 +12,7 @@ depends_on:
   - "[[55-frontend-shell-view-consistency-and-error-surfacing]]"
 shipped_modules: []
 tags: [plan, grok, construction, archive, field-manual, navigation, ui]
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 ## Antigravity Prompt (Copy & Paste)

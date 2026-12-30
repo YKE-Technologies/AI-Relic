@@ -1,15 +1,19 @@
 import { useMemo, useState } from "react";
 import {
   Activity,
+  ArrowUpRight,
   ChevronDown,
   ChevronRight,
   Compass,
   Flag,
+  MessageSquareLock,
   RefreshCw,
   Shield,
   Swords,
   Users,
 } from "lucide-react";
+import { buildSquadronPresenceIndex } from "../../lib/social/presenceIndex";
+import { CommanderChip } from "../social/CommanderChip";
 import {
   analyzeFactions,
   BGS_STATE_CATALOG,
@@ -24,35 +28,37 @@ import { useCollapsibleSet } from "../../lib/useCollapsible";
 import { useAppStore } from "../../store/appStore";
 import { ConflictZoneTrackerPanel } from "./ConflictZoneTrackerPanel";
 import { MinorFactionsPanel } from "./MinorFactionsPanel";
-import { MissionInfluencePanel } from "./MissionInfluencePanel";
+import { GalaxyMapCard } from "../galaxy/GalaxyMapCard";
 
-const BGS_BUCKETS = [
-  {
-    name: "Trade Profit",
-    effect: "INF + Economy (Boom / Investment)",
-    note: "High-margin sells at YTEC-controlled markets; capped per tick per commander.",
-  },
-  {
-    name: "Bounty Vouchers",
-    effect: "INF + Security (Counters Lockdown)",
-    note: "Critical while HIP 88323 sits at Low Security; redeem at YTEC ports.",
-  },
-  {
-    name: "Missions (INF+++++)",
-    effect: "Direct INF & State Steering",
-    note: "Best surgical lever for widening lead or holding Expansion cleanly.",
-  },
-  {
-    name: "Cartographics",
-    effect: "INF (Independent Bucket)",
-    note: "Sell exploration pages in small batches at YTEC-owned Universal Cartographics.",
-  },
-  {
-    name: "Conflict / Elections",
-    effect: "Asset Ownership (Best of 7 Days)",
-    note: "Triggered when two factions equalize Influence; fight CZs or run non-combat missions.",
-  },
-];
+function buildBgsBuckets(systemName: string) {
+  return [
+    {
+      name: "Trade Profit",
+      effect: "INF + Economy (Boom / Investment)",
+      note: "High-margin sells at YTEC-controlled markets; capped per tick per commander.",
+    },
+    {
+      name: "Bounty Vouchers",
+      effect: "INF + Security (Counters Lockdown)",
+      note: `Critical while ${systemName} sits at Low Security; redeem at YTEC ports.`,
+    },
+    {
+      name: "Missions (INF+++++)",
+      effect: "Direct INF & State Steering",
+      note: "Best surgical lever for widening lead or holding Expansion cleanly.",
+    },
+    {
+      name: "Cartographics",
+      effect: "INF (Independent Bucket)",
+      note: "Sell exploration pages in small batches at YTEC-owned Universal Cartographics.",
+    },
+    {
+      name: "Conflict / Elections",
+      effect: "Asset Ownership (Best of 7 Days)",
+      note: "Triggered when two factions equalize Influence; fight CZs or run non-combat missions.",
+    },
+  ];
+}
 
 type FactionsSubTab = "roster" | "conflicts" | "states";
 const FACTIONS_TABS: readonly FactionsSubTab[] = [
@@ -64,6 +70,9 @@ const FACTIONS_TABS: readonly FactionsSubTab[] = [
 export function FactionsPage() {
   const snapshot = useAppStore((s) => s.snapshot);
   const triggerJournalRescan = useAppStore((s) => s.triggerJournalRescan);
+  const setActiveView = useAppStore((s) => s.setActiveView);
+  const liveTelemetry = useAppStore((s) => s.liveTelemetry);
+  const openCommsDrawer = useAppStore((s) => s.openCommsDrawer);
   const sec = useCollapsibleSet("factions_page_sections", ["states_atlas"]);
   const [factionsTab, setFactionsTab] = usePersistedSubTab<FactionsSubTab>(
     "factions",
@@ -317,8 +326,8 @@ export function FactionsPage() {
           </section>
         ) : (
           <div className="bg-surface-panel border border-hairline p-4 text-xs text-ink-secondary">
-            No HIP 88323 `Location` or `FSDJump` event has been ingested yet. Launch
-            into HIP 88323 (or click Scan Journals) to populate live minor faction
+            No {snapshot?.systemName || "HIP 88323"} `Location` or `FSDJump` event has been ingested yet. Launch
+            into {snapshot?.systemName || "HIP 88323"} (or click Scan Journals) to populate live minor faction
             influence and BGS states.
           </div>
         )}
@@ -333,8 +342,87 @@ export function FactionsPage() {
         />
         )}
 
-        {/* Plan 44: BGS Mission Influence Ledger (local SQLite only) */}
-        {factionsTab === "roster" && <MissionInfluencePanel />}
+        {/* Plan 79 + Plan 80: Live Squadron Presence Bar + Embedded top-down Faction Territory Map */}
+        {factionsTab === "roster" && (() => {
+          const sysAddr = snapshot?.systemAddress ?? 560182888811;
+          const sysName = snapshot?.systemName ?? "HIP 88323";
+          const presence = buildSquadronPresenceIndex({
+            roster: snapshot?.roster,
+            remoteAnchors: liveTelemetry?.remoteAnchors,
+            selfAnchor: liveTelemetry?.selfAnchor,
+            activeProfile: snapshot?.activeProfile,
+            managedSystems: snapshot?.managedSystems,
+            activeWing: liveTelemetry?.activeWing,
+          });
+          const pilotsHere = presence.pilotsInSystem(sysAddr);
+          return (
+            <div className="bg-surface-panel border border-hairline px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono-tabular">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="inline-flex items-center gap-1.5 text-micro uppercase text-ink-secondary">
+                  <Users className="w-3.5 h-3.5 text-status-complete" />
+                  <span>
+                    Squadron in {sysName} ({pilotsHere.length})
+                  </span>
+                </span>
+                {pilotsHere.length > 0 ? (
+                  pilotsHere.map((p) => (
+                    <CommanderChip key={p.userId} pilot={p} compact />
+                  ))
+                ) : (
+                  <span className="text-micro text-ink-tertiary">
+                    No live squadron beacons in this system right now
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  openCommsDrawer({
+                    roomId: "channel:colony-ops",
+                    roomKind: "channel",
+                    title: `#colony-ops · ${sysName}`,
+                    subtitle: `Faction & operations coordination for ${sysName}`,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 border border-accent/55 bg-accent/15 text-accent-hi hover:bg-accent/25 text-micro uppercase cursor-pointer"
+              >
+                <MessageSquareLock className="w-3 h-3" />
+                <span>Ops Comms</span>
+              </button>
+            </div>
+          );
+        })()}
+        {factionsTab === "roster" && (
+          <GalaxyMapCard
+            title="Faction Territory Map"
+            subtitle="Top-down · Colored by overseeing faction"
+            preset={{
+              lockTopDown: true,
+              cameraPreset: "colony",
+              colorMode: "factions",
+              showRoute: true,
+              showBridges: false,
+            }}
+            height={260}
+          />
+        )}
+
+        {/* Plan 76 D8: Mission Influence Ledger moved to the dedicated Missions tab */}
+        {factionsTab === "roster" && (
+          <div className="bg-surface-panel border border-hairline px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-caption font-mono-tabular">
+            <span className="text-ink-secondary">
+              Mission contracts and the Mission Influence Ledger now live in the dedicated Missions tab.
+            </span>
+            <button
+              type="button"
+              onClick={() => setActiveView("missions")}
+              className="px-2.5 py-1 border border-accent/55 bg-accent/12 text-accent-hi hover:bg-accent/20 inline-flex items-center gap-1 uppercase text-micro cursor-pointer"
+            >
+              <span>Open Missions</span>
+              <ArrowUpRight className="w-3 h-3" />
+            </button>
+          </div>
+        )}
 
         {/* Conflict Zone Victory Coordinator */}
         {factionsTab === "conflicts" && (
@@ -472,7 +560,7 @@ export function FactionsPage() {
                 </div>
               )}
               <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-2 font-mono-tabular">
-                {BGS_BUCKETS.map((b) => (
+                {buildBgsBuckets(snapshot?.systemName || "HIP 88323").map((b) => (
                   <div
                     key={b.name}
                     className="bg-surface-canvas border border-hairline p-2.5 space-y-1"

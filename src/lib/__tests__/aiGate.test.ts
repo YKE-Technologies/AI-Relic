@@ -44,12 +44,16 @@ describe("Plan 35 M35.1 — Zero-AI Mode flag", () => {
     expect(resolveAiEnabled({ aiCoreStatus: null, snapshot: null })).toBe(false);
   });
 
-  it("prefers the per-account aiCoreStatus flag and falls back to the snapshot flag", () => {
-    expect(resolveAiEnabled({ aiCoreStatus: { enabled: true } })).toBe(true);
-    expect(resolveAiEnabled({ aiCoreStatus: null, snapshot: { aiCoreEnabled: true } })).toBe(true);
+  it("prefers the per-account aiCoreStatus flag in lab builds and hard-blocks in main release builds", () => {
+    // Lab build (aiCoreCompiled = true): honors per-account opt-in
+    expect(resolveAiEnabled({ aiCoreStatus: { enabled: true } }, true)).toBe(true);
+    expect(resolveAiEnabled({ aiCoreStatus: null, snapshot: { aiCoreEnabled: true } }, true)).toBe(true);
     expect(
-      resolveAiEnabled({ aiCoreStatus: { enabled: false }, snapshot: { aiCoreEnabled: true } })
+      resolveAiEnabled({ aiCoreStatus: { enabled: false }, snapshot: { aiCoreEnabled: true } }, true)
     ).toBe(false);
+    // Main release build (aiCoreCompiled = false): always OFF regardless of stored flags
+    expect(resolveAiEnabled({ aiCoreStatus: { enabled: true } }, false)).toBe(false);
+    expect(resolveAiEnabled({ aiCoreStatus: null, snapshot: { aiCoreEnabled: true } }, false)).toBe(false);
   });
 
   it("persists through the existing backend per-account command (no second flag)", () => {
@@ -79,20 +83,21 @@ describe("Plan 35 M35.1 — active-tab redirect", () => {
     expect(useAppStore.getState().activeView).toBe(ZERO_AI_FALLBACK_VIEW);
   });
 
-  it("store refuses to open the Nadir tab while Zero-AI Mode is active", () => {
+  it("store refuses to open the Nadir tab while Zero-AI Mode or main-release isolation is active", () => {
     useAppStore.setState({ aiCoreStatus: status(false), activeView: "construction" });
     useAppStore.getState().setActiveView("relic");
     expect(useAppStore.getState().activeView).toBe(ZERO_AI_FALLBACK_VIEW);
+    // Plan 86 M86.1: without VITE_ENABLE_AI_CORE=true, even a mocked enabled status stays isolated
     useAppStore.getState().setAiCoreStatus(status(true));
     useAppStore.getState().setActiveView("relic");
-    expect(useAppStore.getState().activeView).toBe("relic");
+    expect(useAppStore.getState().activeView).toBe(ZERO_AI_FALLBACK_VIEW);
   });
 });
 
 describe("Plan 35 M35.1 — <AiGate>", () => {
   const aiOn = () => {
     const s = useAppStore.getState();
-    return resolveAiEnabled({ aiCoreStatus: s.aiCoreStatus, snapshot: s.snapshot });
+    return resolveAiEnabled({ aiCoreStatus: s.aiCoreStatus, snapshot: s.snapshot }, true);
   };
   const child = createElement("span", { "data-nadir-hook": "1" }, "Nadir (NDR-11)");
 
@@ -118,9 +123,10 @@ describe("Plan 35 M35.1 — <AiGate>", () => {
   });
 });
 
-describe("Plan 35 M35.1 — release settings tab & gated surfaces", () => {
-  it("lists Settings > AI Core in release builds with the master toggle", () => {
-    expect(shouldListAiCoreSettingsTab()).toBe(true);
+describe("Plan 35 M35.1 + Plan 86 M86.1 — release isolation & gated surfaces", () => {
+  it("hides Settings > AI Core in main release builds and lists it only in lab builds", () => {
+    expect(shouldListAiCoreSettingsTab(false)).toBe(false);
+    expect(shouldListAiCoreSettingsTab(true)).toBe(true);
     const settings = src("src/components/settings/SettingsPage.tsx");
     expect(settings).toContain("shouldListAiCoreSettingsTab()");
     expect(settings).not.toMatch(/import\.meta\.env\.DEV\s*\?\s*\[\{ id: "ai"/);

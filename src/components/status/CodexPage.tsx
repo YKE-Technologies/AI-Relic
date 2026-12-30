@@ -334,7 +334,7 @@ export function CodexPage() {
                   )}
                 </div>
 
-                <div className="p-6 text-body leading-7 text-ink whitespace-pre-wrap">
+                <div className="p-6 text-body leading-7 text-ink whitespace-pre-wrap relic-prose">
                   {active.body}
                 </div>
               </article>

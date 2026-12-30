@@ -90,6 +90,7 @@ export function GalleryPage() {
   const refreshJournalStatus = useAppStore((s) => s.refreshJournalStatus);
 
   const myUserId = snapshot?.activeProfile?.userId ?? "local:default";
+  const activeSystemName = snapshot?.systemName ?? "HIP 88323";
   const pilot = snapshot?.pilot;
 
   const [posts, setPosts] = useState<CommsMessageDto[]>([]);
@@ -296,7 +297,7 @@ export function GalleryPage() {
             <span>Squadron Gallery ({galleryItems.length})</span>
           </h1>
           <p className="text-caption font-sans text-ink-secondary mt-0.5">
-            Shared Elite Dangerous F10 screenshots paired with live HIP 88323 telemetry.
+            Shared Elite Dangerous F10 screenshots paired with live system telemetry.
           </p>
         </div>
 
@@ -446,7 +447,7 @@ export function GalleryPage() {
                     maxLength={240}
                     value={caption}
                     onChange={(e) => setCaption(e.target.value)}
-                    placeholder="Add a caption (e.g. Ring sunrise over HIP 88323 BC 1)..."
+                    placeholder={`Add a caption (e.g. Ring sunrise over ${activeSystemName})...`}
                     className="w-full bg-surface-canvas border border-hairline px-2.5 py-2 text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-accent"
                   />
 
@@ -486,7 +487,7 @@ export function GalleryPage() {
             <div className="text-caption text-ink-secondary">
               Hit F10 in Elite Dangerous and click{" "}
               <strong className="text-accent-hi">Share F10 Capture</strong> to
-              publish a shot with live HIP 88323 telemetry.
+              publish a shot with live {activeSystemName} telemetry.
             </div>
           </div>
         ) : (
@@ -531,32 +532,45 @@ export function GalleryPage() {
                       </p>
                     )}
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-hairline text-micro">
-                      <div className="flex flex-wrap items-center gap-1.5 text-ink-secondary">
+                    <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-hairline text-micro">
+                      <div
+                        className="flex items-center gap-1.5 text-ink-secondary min-w-0 truncate"
+                        title={[
+                          att.bodyName || att.systemName,
+                          att.latitudeDeg != null && att.longitudeDeg != null
+                            ? `${att.latitudeDeg.toFixed(1)}°, ${att.longitudeDeg.toFixed(1)}°`
+                            : null,
+                          att.shipType,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      >
                         {att.bodyName && (
-                          <span className="text-status-complete">{att.bodyName}</span>
+                          <span className="text-status-complete shrink-0">{att.bodyName}</span>
                         )}
                         {!att.bodyName && att.systemName && (
-                          <span>{att.systemName}</span>
+                          <span className="shrink-0">{att.systemName}</span>
                         )}
                         {att.latitudeDeg != null && att.longitudeDeg != null && (
-                          <span>
+                          <span className="shrink-0">
                             {att.latitudeDeg.toFixed(1)}°, {att.longitudeDeg.toFixed(1)}°
                           </span>
                         )}
-                        {att.shipType && <span>· {att.shipType}</span>}
+                        {att.shipType && (
+                          <span className="truncate">· {att.shipType}</span>
+                        )}
                       </div>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1 shrink-0">
                         {att.bodyId != null && (
                           <button
                             type="button"
                             onClick={() => focusBodyIn3D(att.bodyId!)}
+                            aria-label="Focus body in 3D Map"
                             title="Focus body in 3D Map"
-                            className="px-1.5 py-0.5 border border-hairline bg-surface-canvas text-accent-hi hover:border-accent inline-flex items-center gap-1 cursor-pointer"
+                            className="p-1 border border-hairline bg-surface-canvas text-accent-hi hover:border-accent cursor-pointer transition-colors"
                           >
-                            <Crosshair className="w-2.5 h-2.5" />
-                            <span>3D</span>
+                            <Crosshair className="w-3 h-3" />
                           </button>
                         )}
                         {isMine && (
@@ -566,8 +580,9 @@ export function GalleryPage() {
                               await deleteCommsMessage(post.id);
                               await loadGallery();
                             }}
+                            aria-label="Delete screenshot"
                             title="Delete screenshot"
-                            className="p-1 text-ink-tertiary hover:text-status-warning cursor-pointer"
+                            className="p-1 border border-hairline bg-surface-canvas text-ink-tertiary hover:text-status-warning hover:border-status-critical/50 cursor-pointer transition-colors"
                           >
                             <Trash2 className="w-3 h-3" />
                           </button>

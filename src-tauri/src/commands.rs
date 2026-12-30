@@ -1,3 +1,4 @@
+#[cfg(feature = "ai-core")]
 use crate::ai_core::{self, AiCoreStatus, RelicQueryReply};
 use crate::auth::{
     discord_ytec::{self, YtecAuthStatus, YtecEmailSignUpResult},
@@ -23,6 +24,35 @@ use chrono::Utc;
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State};
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildCapabilities {
+    pub ai_core_compiled: bool,
+    pub dev_bridge_compiled: bool,
+    pub debug_build: bool,
+    pub build_profile: &'static str,
+}
+
+#[tauri::command]
+pub fn get_build_capabilities() -> BuildCapabilities {
+    let ai_core_compiled = cfg!(feature = "ai-core");
+    let dev_bridge_compiled = cfg!(any(debug_assertions, feature = "dev-bridge"));
+    let debug_build = cfg!(debug_assertions);
+    let build_profile = if ai_core_compiled && dev_bridge_compiled {
+        "lab"
+    } else if dev_bridge_compiled {
+        "dev"
+    } else {
+        "main"
+    };
+    BuildCapabilities {
+        ai_core_compiled,
+        dev_bridge_compiled,
+        debug_build,
+        build_profile,
+    }
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -206,6 +236,7 @@ pub fn get_trailblazers_catalog() -> Result<Value, String> {
 pub async fn upsert_plan_item(
     state: State<'_, AppState>,
     mut item: ConstructionPlanItem,
+    link_market_id: Option<i64>,
 ) -> Result<ConstructionPlanItem, String> {
     item.updated_at = Utc::now().to_rfc3339();
     let local_only = {
@@ -265,7 +296,27 @@ pub async fn upsert_plan_item(
         .lock()
         .map_err(|_| "Database lock poisoned".to_string())?;
     db::upsert_construction_plan(&conn, &item)?;
+    if let Some(mid) = link_market_id {
+        let _ = db::link_depot_to_plan_if_unlinked(&conn, mid, &item.id);
+    }
+    let _ = db::auto_link_unlinked_depots_on_body(&conn, active_sys, item.body_id);
     Ok(item)
+}
+
+#[tauri::command]
+pub fn set_depot_plan_link(
+    state: State<'_, AppState>,
+    market_id: i64,
+    plan_id: Option<String>,
+) -> Result<(), String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    match plan_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(pid) => db::link_depot_to_plan(&conn, market_id, pid),
+        None => db::unlink_depot_plan(&conn, market_id),
+    }
 }
 
 #[tauri::command]
@@ -296,7 +347,9 @@ pub async fn delete_plan_item(state: State<'_, AppState>, id: String) -> Result<
         .db
         .lock()
         .map_err(|_| "Database lock poisoned".to_string())?;
-    db::delete_construction_plan(&conn, &id)
+    db::delete_construction_plan(&conn, &id)?;
+    let _ = db::clear_depot_links_for_plan(&conn, &id);
+    Ok(())
 }
 
 #[tauri::command]
@@ -505,6 +558,7 @@ pub async fn query_multi_commodity_sources(
     max_ly: f64,
     max_age_hours: Option<i64>,
     exclude_carriers: bool,
+    reference_system: Option<String>,
 ) -> Result<Vec<market_query::MultiCommoditySourceResult>, String> {
     let (local_only, ref_coords) = {
         let conn = state
@@ -512,11 +566,17 @@ pub async fn query_multi_commodity_sources(
             .lock()
             .map_err(|_| "Database lock poisoned".to_string())?;
         let local_only = db::get_setting_bool(&conn, "local_only_mode").unwrap_or(false);
+        let override_coords = reference_system
+            .as_deref()
+            .and_then(|name| db::lookup_system_coords_by_name(&conn, name));
         let active_sys = db::get_active_system_address(&conn);
-        let coords = db::get_managed_system(&conn, active_sys)
-            .ok()
-            .flatten()
-            .map(|m| m.star_pos_ly)
+        let coords = override_coords
+            .or_else(|| {
+                db::get_managed_system(&conn, active_sys)
+                    .ok()
+                    .flatten()
+                    .map(|m| m.star_pos_ly)
+            })
             .unwrap_or(market_query::HIP_88323_COORDS);
         (local_only, coords)
     };
@@ -764,7 +824,66 @@ pub async fn sync_global_state(
         .await
         .ok_or_else(|| "Sign in with Discord (YTEC) before syncing Global HIP 88323 state.".to_string())?;
 
-    let (managed_names, depots, carriers) = {
+    // Plan 75 M75.3: push queued global plan 'built' status transitions BEFORE pulling plans
+    let pending_plan_ids = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        db::load_pending_plan_status_pushes(&conn)
+    };
+    for pid in pending_plan_ids {
+        let plan_row = {
+            let conn = state
+                .db
+                .lock()
+                .map_err(|_| "Database lock poisoned".to_string())?;
+            db::load_construction_plan_row_with_system(&conn, &pid)?
+        };
+        let Some((sys_addr, plan)) = plan_row else {
+            if let Ok(conn) = state.db.lock() {
+                let _ = db::remove_pending_plan_status_push(&conn, &pid);
+            }
+            continue;
+        };
+        if plan.layer != "global" {
+            if let Ok(conn) = state.db.lock() {
+                let _ = db::remove_pending_plan_status_push(&conn, &pid);
+            }
+            continue;
+        }
+        let payload = serde_json::json!({
+            "id": plan.id,
+            "system_address": sys_addr,
+            "body_id": plan.body_id,
+            "slot_kind": plan.slot_kind,
+            "slot_index": plan.slot_index,
+            "facility_key": plan.facility_key,
+            "custom_name": plan.custom_name,
+            "status": plan.status,
+            "priority": plan.priority,
+            "notes": plan.notes,
+            "owner_user_id": plan.owner_user_id.as_deref().unwrap_or(&session.user_id),
+            "updated_by": session.cmdr_name.clone().or(plan.updated_by.clone()),
+            "updated_at": plan.updated_at,
+        });
+        match ytec_client::push_architect_plan_item(&session, &payload).await {
+            Ok(()) => {
+                if let Ok(conn) = state.db.lock() {
+                    let _ = db::remove_pending_plan_status_push(&conn, &pid);
+                }
+            }
+            Err(err) => {
+                crate::diagnostics::log_line(
+                    "WARN",
+                    "sync.ytec",
+                    &format!("Deferred global plan status push for '{pid}' (kept pending): {err}"),
+                );
+            }
+        }
+    }
+
+    let (managed_names, depots, depot_link_meta, carriers) = {
         let conn = state
             .db
             .lock()
@@ -777,6 +896,7 @@ pub async fn sync_global_state(
         (
             managed_names,
             db::load_all_active_depots_with_system(&conn)?,
+            db::load_depot_link_sync_meta(&conn)?,
             db::load_fleet_carriers(&conn)?,
         )
     };
@@ -785,6 +905,7 @@ pub async fn sync_global_state(
         &session,
         &managed_names,
         &depots,
+        &depot_link_meta,
         &carriers,
     )
     .await?;
@@ -793,19 +914,20 @@ pub async fn sync_global_state(
     retry_pending_comms_deletes(&state, &session).await;
     retry_pending_channel_key_rewrap(&state, &session).await;
 
-    let (g_regions, g_managed, g_squadron, g_profiles, g_channel_keys, g_comms) = tokio::join!(
+    let (g_regions, g_managed, g_squadron, g_profiles, g_channel_keys, g_comms, g_roleplay) = tokio::join!(
         ytec_client::pull_colony_regions(&session),
         ytec_client::pull_managed_systems(&session),
         ytec_client::pull_squadron_registry(&session),
         ytec_client::fetch_ytec_roster_profiles(&session),
         ytec_client::fetch_channel_key_envelopes(&session),
         ytec_client::fetch_comms_messages(&session),
+        ytec_client::pull_squadron_roleplay_tables(&session),
     );
     let current_pubkey = e2ee::load_or_create_identity()
         .ok()
         .map(|(_, info)| info.public_key_b64);
 
-    let summary = {
+    let (summary, local_initiatives_for_push, cmdr_for_push) = {
         let conn = state
             .db
             .lock()
@@ -839,8 +961,35 @@ pub async fn sync_global_state(
             }
         }
         let _ = ytec_client::merge_comms_messages_into_sqlite(&conn, &g_comms);
-        s
+        let _ = db::merge_remote_roleplay_into_sqlite(
+            &conn,
+            &session.user_id,
+            &g_roleplay.0,
+            &g_roleplay.1,
+            &g_roleplay.2,
+            &g_roleplay.3,
+            &g_roleplay.4,
+        );
+        let inits = db::list_squadron_initiatives(&conn).unwrap_or_default();
+        let cmdr = session
+            .cmdr_name
+            .clone()
+            .unwrap_or_else(|| "Commander".to_string());
+        (s, inits, cmdr)
     };
+
+    // Plan 88 M88.3: publish own auto-attributed progress for synced active initiatives
+    for init in &local_initiatives_for_push {
+        if init.synced && init.status == "active" && init.auto_progress > 0 {
+            let _ = ytec_client::push_initiative_contribution_remote(
+                &session,
+                &init.id,
+                &cmdr_for_push,
+                init.auto_progress,
+            )
+            .await;
+        }
+    }
 
     let _ = app.emit("sync://status", &summary);
     Ok(summary)
@@ -848,6 +997,7 @@ pub async fn sync_global_state(
 
 // --- Phase 7: Opt-In Local AI Relic Core (Strictly OFF by default, per-account persistent) ---
 
+#[cfg(feature = "ai-core")]
 fn resolve_active_account_and_prefs(
     state: &State<'_, AppState>,
 ) -> Result<(String, db::AccountAiCorePrefs), String> {
@@ -863,33 +1013,35 @@ fn resolve_active_account_and_prefs(
 }
 
 fn sync_ai_core_to_active_account(app: &AppHandle, state: &State<'_, AppState>) {
-    let Ok((user_id, prefs)) = resolve_active_account_and_prefs(state) else {
-        return;
-    };
-    let budget = {
-        let conn = match state.db.lock() {
-            Ok(c) => c,
-            Err(_) => return,
-        };
-        db::load_account_ai_budget_prefs(&conn, &user_id)
-    };
-    let (status, should_autostart) = {
-        let Ok(mut ai) = state.ai_core.lock() else {
-            return;
-        };
-        ai.apply_account_prefs(&user_id, &prefs);
-        ai.apply_budget_prefs(budget);
-        let need_start = ai.should_autostart();
-        (ai.status(), need_start)
-    };
-    let _ = app.emit("ai-core://status", &status);
-    if should_autostart {
-        crate::spawn_ai_core_autostart(app.clone());
+    #[cfg(feature = "ai-core")]
+    {
+        if let Ok((user_id, prefs)) = resolve_active_account_and_prefs(state) {
+            if let Ok(conn) = state.db.lock() {
+                let budget = db::load_account_ai_budget_prefs(&conn, &user_id);
+                drop(conn);
+                if let Ok(mut ai) = state.ai_core.lock() {
+                    ai.apply_account_prefs(&user_id, &prefs);
+                    ai.apply_budget_prefs(budget);
+                    let need_start = ai.should_autostart();
+                    let status = ai.status();
+                    drop(ai);
+                    let _ = app.emit("ai-core://status", &status);
+                    if need_start {
+                        crate::spawn_ai_core_autostart(app.clone());
+                    }
+                }
+            }
+        }
     }
-    // Plan 53 M53.1: re-evaluate per-account Local Control Bridge on every active-account switch
-    crate::control_bridge::spawn_sync_control_bridge_to_active_account(app.clone());
+    #[cfg(any(debug_assertions, feature = "dev-bridge"))]
+    {
+        // Plan 53 M53.1 / Plan 86 M86.1: re-evaluate per-account Local Control Bridge on active-account switch
+        crate::control_bridge::spawn_sync_control_bridge_to_active_account(app.clone());
+    }
+    let _ = (app, state);
 }
 
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn get_ai_core_status(
     app: AppHandle,
@@ -919,6 +1071,7 @@ pub fn get_ai_core_status(
     Ok(status)
 }
 
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn set_ai_core_enabled(
     app: AppHandle,
@@ -960,6 +1113,7 @@ pub fn set_ai_core_enabled(
     Ok(status)
 }
 
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub async fn start_ai_core_verified(
     app: AppHandle,
@@ -1053,6 +1207,7 @@ pub async fn start_ai_core_verified(
     Ok(status)
 }
 
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn stop_ai_core(app: AppHandle, state: State<'_, AppState>) -> Result<AiCoreStatus, String> {
     let status = {
@@ -1072,6 +1227,7 @@ pub fn stop_ai_core(app: AppHandle, state: State<'_, AppState>) -> Result<AiCore
     Ok(status)
 }
 
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn execute_relic_tool_check(tool_name: String) -> Result<bool, String> {
     ai_core::validate_relic_tool_call(&tool_name)?;
@@ -1082,6 +1238,7 @@ pub fn execute_relic_tool_check(tool_name: String) -> Result<bool, String> {
 /// (relic-lore-v1.sqlite, opened read-only by query_vault_prompt_block) and returns the
 /// formatted lore block, or None when the vault is absent or nothing matches.
 /// Refuses while Nadir is disabled so Zero-AI Mode performs no AI-side work.
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn search_lore_vault(
     state: State<'_, AppState>,
@@ -1111,6 +1268,7 @@ pub fn search_lore_vault(
     ))
 }
 
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub async fn download_ai_core_asset(
     state: State<'_, AppState>,
@@ -1133,6 +1291,7 @@ pub async fn download_ai_core_asset(
     Ok(ai.status())
 }
 
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub async fn query_ai_core(
     app: AppHandle,
@@ -1157,6 +1316,7 @@ pub async fn query_ai_core(
 /// block and asks Nadir for the final grounded answer. Shares Plan 29 cancellation, idle-restart,
 /// and Zero-AI guards with query_ai_core. since_cancel_epoch is the cancelEpoch returned by the
 /// first pass; if Cancel (or Stop / disable) bumped the epoch since then, the follow-up is refused.
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub async fn query_ai_core_with_tool_result(
     app: AppHandle,
@@ -1181,6 +1341,7 @@ pub async fn query_ai_core_with_tool_result(
     .await
 }
 
+#[cfg(feature = "ai-core")]
 async fn run_ai_core_query(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -1380,6 +1541,7 @@ async fn run_ai_core_query(
 }
 
 /// Plan 29 M29.3 — drops the in-flight sidecar request so a pending reply ends cleanly.
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn cancel_ai_core_query(state: State<'_, AppState>) -> Result<AiCoreStatus, String> {
     let ai = state
@@ -1392,6 +1554,7 @@ pub fn cancel_ai_core_query(state: State<'_, AppState>) -> Result<AiCoreStatus, 
 
 /// Plan 29 — saves thread cap / idle unload / VRAM floor for the active account.
 /// threadCap = null or 0 restores the automatic cap. Does not change the Nadir opt-in.
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn set_ai_resource_budget(
     app: AppHandle,
@@ -1429,6 +1592,7 @@ pub fn set_ai_resource_budget(
 
 /// Plan 29 M29.5 — hook for Plan 34 sleep-time compute: true only when Nadir is enabled,
 /// memory is available, and Elite Dangerous is closed or the commander is docked.
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn get_ai_background_compute_allowed(state: State<'_, AppState>) -> Result<bool, String> {
     use crate::ai_core::resource_budget as rb;
@@ -1464,6 +1628,7 @@ pub fn get_ai_background_compute_allowed(state: State<'_, AppState>) -> Result<b
     ))
 }
 
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn rate_relic_turn(
     turn_id: String,
@@ -1480,11 +1645,123 @@ pub fn rate_relic_turn(
     )
 }
 
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn get_relic_transcripts_path() -> String {
     ai_core::default_transcripts_dir()
         .to_string_lossy()
         .to_string()
+}
+
+// Plan 86 M86.1: Main-release compile-time stubs (zero ai_core symbols compiled in).
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn get_ai_core_status() -> Result<Value, String> {
+    Ok(serde_json::json!({
+        "enabled": false,
+        "running": false,
+        "starting": false,
+        "boundEndpoint": null,
+        "computeMode": "cpu",
+        "binaryPresent": false,
+        "modelPresent": false,
+        "vaultPresent": false,
+        "binaryVerified": false,
+        "modelVerified": false,
+        "lastError": null,
+        "accountUserId": "local:default",
+        "pinnedBinarySha256": "",
+        "pinnedModelSha256": ""
+    }))
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn set_ai_core_enabled(_enabled: bool, _compute_mode: Option<String>) -> Result<Value, String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub async fn start_ai_core_verified(_binary_sha256: String, _model_sha256: String) -> Result<Value, String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn stop_ai_core() -> Result<Value, String> {
+    get_ai_core_status()
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn execute_relic_tool_check(_tool_name: String) -> Result<bool, String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn search_lore_vault(_query: String) -> Result<Option<String>, String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub async fn download_ai_core_asset(_url: String, _expected_sha256: String, _kind: String) -> Result<Value, String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub async fn query_ai_core(_prompt: String, _system_context: String, _history: Option<Vec<Value>>) -> Result<Value, String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub async fn query_ai_core_with_tool_result(
+    _prompt: String,
+    _system_context: String,
+    _tool_name: String,
+    _tool_result: String,
+    _since_cancel_epoch: Option<u64>,
+    _history: Option<Vec<Value>>,
+) -> Result<Value, String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn cancel_ai_core_query() -> Result<Value, String> {
+    get_ai_core_status()
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn set_ai_resource_budget(
+    _thread_cap: Option<u32>,
+    _idle_unload_minutes: Option<u32>,
+    _vram_floor_mib: Option<u32>,
+) -> Result<Value, String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn get_ai_background_compute_allowed() -> Result<bool, String> {
+    Ok(false)
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn rate_relic_turn(_turn_id: String, _rating: String, _note: Option<String>, _ideal_reply: Option<String>) -> Result<(), String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn get_relic_transcripts_path() -> String {
+    String::new()
 }
 
 // --- Phase 8: Social Hub, Squadron Comms & Native Rust E2EE DMs ---
@@ -2862,6 +3139,7 @@ pub struct Layer2VoiceGate {
     pub allowed: bool,
 }
 
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn get_layer2_voice_gate(state: State<'_, AppState>) -> Result<Layer2VoiceGate, String> {
     use crate::ai_core::resource_budget as rb;
@@ -2876,6 +3154,17 @@ pub fn get_layer2_voice_gate(state: State<'_, AppState>) -> Result<Layer2VoiceGa
         memory_pressure,
         teardown_requested: rb::voice_teardown_requested(),
         allowed: enabled && rb::voice_restart_allowed(enabled, memory_pressure),
+    })
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn get_layer2_voice_gate() -> Result<Layer2VoiceGate, String> {
+    Ok(Layer2VoiceGate {
+        enabled: false,
+        memory_pressure: false,
+        teardown_requested: false,
+        allowed: false,
     })
 }
 
@@ -4749,6 +5038,7 @@ fn resolve_active_account_id(state: &State<'_, AppState>) -> Result<String, Stri
     Ok(profile.user_id)
 }
 
+#[cfg(any(debug_assertions, feature = "dev-bridge"))]
 #[tauri::command]
 pub fn get_control_bridge_status(
     state: State<'_, AppState>,
@@ -4772,6 +5062,7 @@ pub fn get_control_bridge_status(
     Ok(rt.status())
 }
 
+#[cfg(any(debug_assertions, feature = "dev-bridge"))]
 #[tauri::command]
 pub async fn set_control_bridge_enabled(
     app: AppHandle,
@@ -4816,6 +5107,7 @@ pub async fn set_control_bridge_enabled(
     }
 }
 
+#[cfg(any(debug_assertions, feature = "dev-bridge"))]
 #[tauri::command]
 pub fn regenerate_control_bridge_token(
     app: AppHandle,
@@ -4833,6 +5125,7 @@ pub fn regenerate_control_bridge_token(
     Ok(status)
 }
 
+#[cfg(any(debug_assertions, feature = "dev-bridge"))]
 #[tauri::command]
 pub fn control_bridge_reply(
     state: State<'_, AppState>,
@@ -4857,11 +5150,54 @@ pub fn control_bridge_reply(
     Ok(())
 }
 
+#[cfg(not(any(debug_assertions, feature = "dev-bridge")))]
+#[tauri::command]
+pub fn get_control_bridge_status() -> Result<serde_json::Value, String> {
+    Ok(serde_json::json!({
+        "available": false,
+        "enabled": false,
+        "running": false,
+        "endpoint": null,
+        "port": 47321,
+        "bearerToken": "",
+        "lastError": null,
+        "accountUserId": "local:default",
+        "discoveryFilePath": "",
+        "startedAt": null
+    }))
+}
+
+#[cfg(not(any(debug_assertions, feature = "dev-bridge")))]
+#[tauri::command]
+pub async fn set_control_bridge_enabled(
+    _enabled: bool,
+    _port: Option<u16>,
+) -> Result<serde_json::Value, String> {
+    Err("Local Control Bridge is excluded from this release build.".to_string())
+}
+
+#[cfg(not(any(debug_assertions, feature = "dev-bridge")))]
+#[tauri::command]
+pub fn regenerate_control_bridge_token() -> Result<serde_json::Value, String> {
+    Err("Local Control Bridge is excluded from this release build.".to_string())
+}
+
+#[cfg(not(any(debug_assertions, feature = "dev-bridge")))]
+#[tauri::command]
+pub fn control_bridge_reply(
+    _request_id: String,
+    _ok: bool,
+    _payload: Option<serde_json::Value>,
+    _error: Option<String>,
+) -> Result<(), String> {
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // Dev-Only Localhost MCP Status Aliases & 3-Way Relic Forum (stripped in release)
 // ---------------------------------------------------------------------------
 
-#[cfg(debug_assertions)]
+#[cfg(all(debug_assertions, feature = "ai-core"))]
 #[tauri::command]
 pub fn get_dev_mcp_status(
     state: State<'_, AppState>,
@@ -4888,7 +5224,7 @@ pub fn get_dev_mcp_status(
     })
 }
 
-#[cfg(not(debug_assertions))]
+#[cfg(not(all(debug_assertions, feature = "ai-core")))]
 #[tauri::command]
 pub fn get_dev_mcp_status() -> Result<serde_json::Value, String> {
     Ok(serde_json::json!({
@@ -4903,7 +5239,7 @@ pub fn get_dev_mcp_status() -> Result<serde_json::Value, String> {
     }))
 }
 
-#[cfg(debug_assertions)]
+#[cfg(all(debug_assertions, feature = "ai-core"))]
 #[tauri::command]
 pub async fn set_dev_mcp_enabled(
     app: AppHandle,
@@ -4929,16 +5265,16 @@ pub async fn set_dev_mcp_enabled(
     })
 }
 
-#[cfg(not(debug_assertions))]
+#[cfg(not(all(debug_assertions, feature = "ai-core")))]
 #[tauri::command]
 pub async fn set_dev_mcp_enabled(
     _enabled: bool,
     _port: Option<u16>,
 ) -> Result<serde_json::Value, String> {
-    Err("Dev MCP Server is disabled in release builds.".to_string())
+    Err("Dev MCP Server is disabled unless built with --features ai-core.".to_string())
 }
 
-#[cfg(debug_assertions)]
+#[cfg(all(debug_assertions, feature = "ai-core"))]
 #[tauri::command]
 pub fn list_dev_forum_messages(
     state: State<'_, AppState>,
@@ -4950,13 +5286,13 @@ pub fn list_dev_forum_messages(
     Ok(mcp.forum_messages.clone())
 }
 
-#[cfg(not(debug_assertions))]
+#[cfg(not(all(debug_assertions, feature = "ai-core")))]
 #[tauri::command]
 pub fn list_dev_forum_messages() -> Result<Vec<serde_json::Value>, String> {
     Ok(Vec::new())
 }
 
-#[cfg(debug_assertions)]
+#[cfg(all(debug_assertions, feature = "ai-core"))]
 #[tauri::command]
 pub fn post_dev_forum_message(
     app: AppHandle,
@@ -4977,7 +5313,7 @@ pub fn post_dev_forum_message(
     Ok(msg)
 }
 
-#[cfg(not(debug_assertions))]
+#[cfg(not(all(debug_assertions, feature = "ai-core")))]
 #[tauri::command]
 pub fn post_dev_forum_message(
     _role: String,
@@ -4985,10 +5321,10 @@ pub fn post_dev_forum_message(
     _text: String,
     _thinking: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    Err("Dev Forum is disabled in release builds.".to_string())
+    Err("Dev Forum is disabled unless built with --features ai-core.".to_string())
 }
 
-#[cfg(debug_assertions)]
+#[cfg(all(debug_assertions, feature = "ai-core"))]
 #[tauri::command]
 pub fn clear_dev_forum_messages(state: State<'_, AppState>) -> Result<(), String> {
     let mut mcp = state
@@ -4999,7 +5335,7 @@ pub fn clear_dev_forum_messages(state: State<'_, AppState>) -> Result<(), String
     Ok(())
 }
 
-#[cfg(not(debug_assertions))]
+#[cfg(not(all(debug_assertions, feature = "ai-core")))]
 #[tauri::command]
 pub fn clear_dev_forum_messages() -> Result<(), String> {
     Ok(())
@@ -5215,6 +5551,7 @@ pub fn list_colony_rename_assets(
 // All commands refuse while Nadir is disabled so Zero-AI Mode performs no AI-side work.
 // ---------------------------------------------------------------------------
 
+#[cfg(feature = "ai-core")]
 fn plan33_require_nadir_enabled(state: &State<'_, AppState>) -> Result<(), String> {
     let ai = state
         .ai_core
@@ -5226,6 +5563,7 @@ fn plan33_require_nadir_enabled(state: &State<'_, AppState>) -> Result<(), Strin
     Ok(())
 }
 
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn list_nadir_memory(
     state: State<'_, AppState>,
@@ -5237,6 +5575,7 @@ pub fn list_nadir_memory(
     di::list_episodes(&conn)
 }
 
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn update_nadir_memory_episode(
     state: State<'_, AppState>,
@@ -5249,6 +5588,7 @@ pub fn update_nadir_memory_episode(
     di::update_episode(&conn, id, &summary)
 }
 
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn delete_nadir_memory_episode(state: State<'_, AppState>, id: i64) -> Result<(), String> {
     plan33_require_nadir_enabled(&state)?;
@@ -5257,6 +5597,7 @@ pub fn delete_nadir_memory_episode(state: State<'_, AppState>, id: i64) -> Resul
     di::delete_episode(&conn, id)
 }
 
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn clear_nadir_memory(state: State<'_, AppState>) -> Result<(), String> {
     plan33_require_nadir_enabled(&state)?;
@@ -5268,6 +5609,7 @@ pub fn clear_nadir_memory(state: State<'_, AppState>) -> Result<(), String> {
     ai_core::moonshot::clear_graph_and_briefs(&conn)
 }
 
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn get_nadir_compute_tier(
     state: State<'_, AppState>,
@@ -5280,6 +5622,7 @@ pub fn get_nadir_compute_tier(
     ))
 }
 
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn set_nadir_compute_tier(
     state: State<'_, AppState>,
@@ -5294,6 +5637,7 @@ pub fn set_nadir_compute_tier(
     ))
 }
 
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn get_nadir_staged_model(
     state: State<'_, AppState>,
@@ -5304,6 +5648,7 @@ pub fn get_nadir_staged_model(
     ))
 }
 
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn approve_nadir_staged_model(
     state: State<'_, AppState>,
@@ -5315,6 +5660,7 @@ pub fn approve_nadir_staged_model(
     ))
 }
 
+#[cfg(feature = "ai-core")]
 fn plan33_persist_pin(state: &State<'_, AppState>, model_sha: &str) -> Result<(), String> {
     let binary_sha = {
         let mut ai = state
@@ -5336,6 +5682,7 @@ fn plan33_persist_pin(state: &State<'_, AppState>, model_sha: &str) -> Result<()
 
 /// Activates an approved, checksum-matching staged model. The previous model is kept for rollback.
 /// The sidecar is stopped; the next start re-verifies the new pinned checksum.
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn activate_nadir_staged_model(
     state: State<'_, AppState>,
@@ -5361,6 +5708,7 @@ pub fn activate_nadir_staged_model(
     ))
 }
 
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn rollback_nadir_model(
     state: State<'_, AppState>,
@@ -5388,6 +5736,7 @@ pub fn rollback_nadir_model(
 // micro-LoRA adapter gate, cockpit-speed options. All local; all refuse in Zero-AI Mode.
 // ---------------------------------------------------------------------------
 
+#[cfg(feature = "ai-core")]
 fn plan34_pinned_model_sha(state: &State<'_, AppState>) -> Result<String, String> {
     let ai = state
         .ai_core
@@ -5396,6 +5745,7 @@ fn plan34_pinned_model_sha(state: &State<'_, AppState>) -> Result<String, String
     Ok(ai.pinned_model_sha256.clone())
 }
 
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn get_nadir_moonshot_status(
     state: State<'_, AppState>,
@@ -5405,6 +5755,7 @@ pub fn get_nadir_moonshot_status(
     ai_core::moonshot::moonshot_status(&pinned)
 }
 
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn set_nadir_moonshot_prefs(
     state: State<'_, AppState>,
@@ -5416,6 +5767,7 @@ pub fn set_nadir_moonshot_prefs(
     ai_core::moonshot::moonshot_status(&pinned)
 }
 
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn clear_nadir_sleep_briefs(
     state: State<'_, AppState>,
@@ -5429,6 +5781,7 @@ pub fn clear_nadir_sleep_briefs(
 }
 
 /// Rebuilds episode-to-lore links and returns associative recall for a prompt (Settings preview).
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub async fn rebuild_nadir_memory_graph(
     state: State<'_, AppState>,
@@ -5445,6 +5798,7 @@ pub async fn rebuild_nadir_memory_graph(
     .map_err(|e| format!("rebuild_nadir_memory_graph task failed: {e}"))?
 }
 
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn preview_nadir_associative_recall(
     state: State<'_, AppState>,
@@ -5461,6 +5815,7 @@ pub fn preview_nadir_associative_recall(
 }
 
 /// Deterministic router readout for the current prompt (no model call).
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn preview_nadir_router(
     state: State<'_, AppState>,
@@ -5475,6 +5830,7 @@ pub fn preview_nadir_router(
     ))
 }
 
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn approve_nadir_adapter(
     state: State<'_, AppState>,
@@ -5487,6 +5843,7 @@ pub fn approve_nadir_adapter(
 }
 
 /// Rollback: un-approves every adapter. Takes effect on the next sidecar start.
+#[cfg(feature = "ai-core")]
 #[tauri::command]
 pub fn rollback_nadir_adapters(
     state: State<'_, AppState>,
@@ -5495,6 +5852,114 @@ pub fn rollback_nadir_adapters(
     ai_core::moonshot::rollback_adapters()?;
     let pinned = plan34_pinned_model_sha(&state)?;
     ai_core::moonshot::moonshot_status(&pinned)
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn list_nadir_memory() -> Result<Vec<Value>, String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn update_nadir_memory_episode(_id: i64, _summary: String) -> Result<(), String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn delete_nadir_memory_episode(_id: i64) -> Result<(), String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn clear_nadir_memory() -> Result<(), String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn get_nadir_compute_tier() -> Result<Value, String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn set_nadir_compute_tier(_tier: String) -> Result<Value, String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn get_nadir_staged_model() -> Result<Value, String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn approve_nadir_staged_model() -> Result<Value, String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn activate_nadir_staged_model() -> Result<Value, String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn rollback_nadir_model() -> Result<Value, String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn get_nadir_moonshot_status() -> Result<Value, String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn set_nadir_moonshot_prefs(_prefs: Value) -> Result<Value, String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn clear_nadir_sleep_briefs() -> Result<Value, String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub async fn rebuild_nadir_memory_graph() -> Result<Value, String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn preview_nadir_associative_recall(_prompt: String) -> Result<Vec<Value>, String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn preview_nadir_router(_prompt: String, _system_context: Option<String>) -> Result<Value, String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn approve_nadir_adapter(_specialty: String) -> Result<Value, String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
+}
+
+#[cfg(not(feature = "ai-core"))]
+#[tauri::command]
+pub fn rollback_nadir_adapters() -> Result<Value, String> {
+    Err("AI Core (Nadir) is excluded from this release build.".to_string())
 }
 
 // ---------------------------------------------------------------------------
@@ -5762,6 +6227,413 @@ pub fn get_mission_ledger(
 #[tauri::command]
 pub async fn backfill_bgs_missions(app: AppHandle) -> Result<usize, String> {
     run_manual_backfill(app, "backfill_bgs_missions", |conn, dir| journal::bgs_missions::backfill_history(conn, dir)).await
+}
+
+/// Plan 76 M76.7: Sets local-only squadron visibility on one mission row (hidden by default).
+#[tauri::command]
+pub fn set_mission_squadron_visibility(
+    state: State<'_, AppState>,
+    mission_id: String,
+    visible: bool,
+) -> Result<(), String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::set_mission_squadron_visible(&conn, &mission_id, visible)
+}
+
+/// Plan 76 M76.7: Sets local-only master squadron visibility for the pilot's missions (hidden by default).
+#[tauri::command]
+pub fn set_missions_master_visibility(
+    state: State<'_, AppState>,
+    visible: bool,
+) -> Result<(), String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::set_missions_master_visible(&conn, visible)
+}
+
+// ---------------------------------------------------------------------------
+// Plan 78: Unified Corporation Contribution, Rewards & Promotions (local-first)
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn get_corporation_overview(
+    state: State<'_, AppState>,
+    window: Option<String>,
+) -> Result<db::CorporationOverview, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::load_corporation_overview(&conn, window.as_deref())
+}
+
+#[tauri::command]
+pub fn set_corporation_sharing_settings(
+    state: State<'_, AppState>,
+    patch: db::CorporationSharingPatch,
+) -> Result<db::CorporationSharingSettings, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::update_corporation_sharing_settings(&conn, &patch)
+}
+
+#[tauri::command]
+pub fn record_corp_promotion(
+    state: State<'_, AppState>,
+    input: db::NewCorpPromotionInput,
+) -> Result<db::CorpPromotionRecord, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::record_corp_promotion(&conn, &input)
+}
+
+#[tauri::command]
+pub fn record_corp_recognition(
+    state: State<'_, AppState>,
+    input: db::NewCorpRecognitionInput,
+) -> Result<db::CorpRecognitionRecord, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::record_corp_recognition(&conn, &input)
+}
+
+#[tauri::command]
+pub fn create_corp_objective(
+    state: State<'_, AppState>,
+    input: db::NewCorpObjectiveInput,
+) -> Result<db::CorpObjectiveRecord, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::create_corp_objective(&conn, &input)
+}
+
+#[tauri::command]
+pub fn toggle_corp_objective_opt_in(
+    state: State<'_, AppState>,
+    id: String,
+    opted_in: bool,
+) -> Result<(), String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::toggle_corp_objective_opt_in(&conn, &id, opted_in)
+}
+
+#[tauri::command]
+pub fn delete_corp_objective(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::delete_corp_objective(&conn, &id)
+}
+
+// Plan 87 + Plan 88 M88.3 — YKE Technologies Corporate Initiatives, Commander Flight Logs & Squadron Events (local-first + opt-in YTEC Supabase sync).
+
+async fn active_online_session_if_allowed(state: &State<'_, AppState>) -> Option<discord_ytec::YtecSession> {
+    let online = state
+        .db
+        .lock()
+        .ok()
+        .map(|c| db::require_online_mode(&c).is_ok())
+        .unwrap_or(false);
+    if !online {
+        return None;
+    }
+    discord_ytec::ensure_fresh_session()
+        .await
+        .filter(|s| s.approved)
+}
+
+#[tauri::command]
+pub async fn list_ytec_members_admin(
+    state: State<'_, AppState>,
+) -> Result<Vec<ytec_client::YtecMemberAdminRow>, String> {
+    {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        db::require_online_mode(&conn)?;
+    }
+    let session = discord_ytec::ensure_fresh_session()
+        .await
+        .ok_or_else(|| "Sign in to YKE Technologies Cloud first.".to_string())?;
+    ytec_client::list_ytec_members_admin(&session).await
+}
+
+#[tauri::command]
+pub async fn set_ytec_member_approval(
+    state: State<'_, AppState>,
+    user_id: String,
+    approved: bool,
+    role: String,
+) -> Result<(), String> {
+    {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        db::require_online_mode(&conn)?;
+    }
+    let session = discord_ytec::ensure_fresh_session()
+        .await
+        .ok_or_else(|| "Sign in to YKE Technologies Cloud first.".to_string())?;
+    ytec_client::set_ytec_member_approval(&session, &user_id, approved, &role).await
+}
+
+#[tauri::command]
+pub fn get_squadron_roleplay_bundle(
+    state: State<'_, AppState>,
+) -> Result<db::SquadronRoleplayBundle, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::load_squadron_roleplay_bundle(&conn)
+}
+
+#[tauri::command]
+pub async fn upsert_squadron_initiative(
+    state: State<'_, AppState>,
+    input: db::UpsertSquadronInitiativeInput,
+) -> Result<db::SquadronInitiative, String> {
+    let mut item = {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        db::upsert_squadron_initiative(&conn, &input)?
+    };
+    if let Some(session) = active_online_session_if_allowed(&state).await {
+        if ytec_client::push_squadron_initiative_remote(&session, &item)
+            .await
+            .is_ok()
+        {
+            if let Ok(conn) = state.db.lock() {
+                db::mark_initiative_synced(&conn, &item.id, true);
+            }
+            item.synced = true;
+        }
+    }
+    Ok(item)
+}
+
+#[tauri::command]
+pub async fn delete_squadron_initiative(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        db::delete_squadron_initiative(&conn, &id)?;
+    }
+    if let Some(session) = active_online_session_if_allowed(&state).await {
+        let _ = ytec_client::delete_squadron_initiative_remote(&session, &id).await;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn create_flight_log_entry(
+    state: State<'_, AppState>,
+    input: db::CreateFlightLogInput,
+) -> Result<db::FlightLogEntry, String> {
+    let mut entry = {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        db::create_flight_log_entry(&conn, &input)?
+    };
+    if entry.squadron_shared {
+        if let Some(session) = active_online_session_if_allowed(&state).await {
+            if ytec_client::push_flight_log_remote(&session, &entry)
+                .await
+                .is_ok()
+            {
+                if let Ok(conn) = state.db.lock() {
+                    db::mark_flight_log_synced(&conn, &entry.id, true);
+                }
+                entry.synced = true;
+            }
+        }
+    }
+    Ok(entry)
+}
+
+#[tauri::command]
+pub async fn update_flight_log_entry(
+    state: State<'_, AppState>,
+    patch: db::UpdateFlightLogPatch,
+) -> Result<(), String> {
+    let updated_entry = {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        db::update_flight_log_entry(&conn, &patch)?;
+        db::list_flight_log_entries(&conn, Some(200))?
+            .into_iter()
+            .find(|e| e.id == patch.id)
+    };
+    if let Some(entry) = updated_entry {
+        if let Some(session) = active_online_session_if_allowed(&state).await {
+            if entry.squadron_shared {
+                if ytec_client::push_flight_log_remote(&session, &entry)
+                    .await
+                    .is_ok()
+                {
+                    if let Ok(conn) = state.db.lock() {
+                        db::mark_flight_log_synced(&conn, &entry.id, true);
+                    }
+                }
+            } else {
+                let _ = ytec_client::delete_flight_log_remote(&session, &entry.id).await;
+                if let Ok(conn) = state.db.lock() {
+                    db::mark_flight_log_synced(&conn, &entry.id, false);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn delete_flight_log_entry(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        db::delete_flight_log_entry(&conn, &id)?;
+    }
+    if let Some(session) = active_online_session_if_allowed(&state).await {
+        let _ = ytec_client::delete_flight_log_remote(&session, &id).await;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn upsert_squadron_event(
+    state: State<'_, AppState>,
+    input: db::UpsertSquadronEventInput,
+) -> Result<db::SquadronEventRecord, String> {
+    let mut evt = {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        db::upsert_squadron_event(&conn, &input)?
+    };
+    if let Some(session) = active_online_session_if_allowed(&state).await {
+        if ytec_client::push_squadron_event_remote(&session, &evt)
+            .await
+            .is_ok()
+        {
+            let cmdr = session
+                .cmdr_name
+                .clone()
+                .unwrap_or_else(|| evt.host_cmdr.clone());
+            let _ = ytec_client::push_event_rsvp_remote(&session, &evt.id, &cmdr, &evt.rsvp_status).await;
+            if let Ok(conn) = state.db.lock() {
+                db::mark_event_synced(&conn, &evt.id, true);
+            }
+            evt.synced = true;
+        }
+    }
+    Ok(evt)
+}
+
+#[tauri::command]
+pub async fn set_squadron_event_rsvp(
+    state: State<'_, AppState>,
+    id: String,
+    rsvp_status: String,
+) -> Result<(), String> {
+    {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        db::set_squadron_event_rsvp(&conn, &id, &rsvp_status)?;
+    }
+    if let Some(session) = active_online_session_if_allowed(&state).await {
+        let cmdr = session
+            .cmdr_name
+            .clone()
+            .unwrap_or_else(|| "Commander".to_string());
+        let _ = ytec_client::push_event_rsvp_remote(&session, &id, &cmdr, &rsvp_status).await;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn delete_squadron_event(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        db::delete_squadron_event(&conn, &id)?;
+    }
+    if let Some(session) = active_online_session_if_allowed(&state).await {
+        let _ = ytec_client::delete_squadron_event_remote(&session, &id).await;
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Plan 69: App-Based Journal Query (read-only local SQLite + bounded log scan)
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn lookup_journal_entity(
+    state: State<'_, AppState>,
+    query: String,
+    limit: Option<usize>,
+) -> Result<db::EntityLookupResult, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::lookup_journal_entity(&conn, &query, limit)
+}
+
+#[tauri::command]
+pub fn query_journal_events(
+    state: State<'_, AppState>,
+    filter: Option<journal::query::JournalEventQueryFilter>,
+) -> Result<journal::query::JournalEventQueryResult, String> {
+    let dir = {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        journal::resolve_journal_dir(&conn)
+    };
+    journal::query::query_journal_events(&dir, &filter.unwrap_or_default())
+}
+
+// ---------------------------------------------------------------------------
+// Plan 50: Galactic Map Colony Reach (real Spansh / local data only)
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn query_colony_reach_candidates(
+    state: State<'_, AppState>,
+    anchor_name: String,
+    anchor_pos_ly: [f64; 3],
+    radius_ly: Option<f64>,
+    uncolonized_only: Option<bool>,
+) -> Result<crate::sourcing::colony_reach::ColonyReachResult, String> {
+    let uncol = uncolonized_only.unwrap_or(false);
+    let local_only = {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        db::get_setting_bool(&conn, "local_only_mode").unwrap_or(false)
+    };
+    if local_only {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        return crate::sourcing::colony_reach::local_reach_fallback(
+            &conn,
+            &anchor_name,
+            anchor_pos_ly,
+            radius_ly.unwrap_or(15.0).clamp(5.0, 30.0),
+            uncol,
+        );
+    }
+    crate::sourcing::colony_reach::fetch_spansh_colony_reach(
+        &anchor_name,
+        anchor_pos_ly,
+        radius_ly,
+        uncol,
+    )
+    .await
+}
+
+// ---------------------------------------------------------------------------
+// Plan 79: Universal Galactic Map Journal Cartography (local SQLite only)
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn get_galaxy_journal_context(
+    state: State<'_, AppState>,
+) -> Result<db::GalaxyJournalContext, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::load_galaxy_journal_context(&conn)
+}
+
+#[tauri::command]
+pub fn get_trade_market_book(
+    state: State<'_, AppState>,
+) -> Result<db::TradeMarketBook, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::load_trade_market_book(&conn)
+}
+
+#[tauri::command]
+pub fn get_commodity_treasury(
+    state: State<'_, AppState>,
+) -> Result<db::CommodityTreasurySnapshot, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::load_commodity_treasury(&conn)
 }
 
 // ---------------------------------------------------------------------------
@@ -6037,48 +6909,80 @@ pub async fn set_config_value(
             Ok(serde_json::json!(snap.privacy_mode))
         }
         "control_bridge_enabled" => {
-            let enabled = value
-                .as_bool()
-                .ok_or_else(|| "control_bridge_enabled must be a boolean".to_string())?;
-            let status = set_control_bridge_enabled(app, state, enabled, None).await?;
-            Ok(serde_json::json!(status.enabled))
+            #[cfg(any(debug_assertions, feature = "dev-bridge"))]
+            {
+                let enabled = value
+                    .as_bool()
+                    .ok_or_else(|| "control_bridge_enabled must be a boolean".to_string())?;
+                let status = set_control_bridge_enabled(app, state, enabled, None).await?;
+                Ok(serde_json::json!(status.enabled))
+            }
+            #[cfg(not(any(debug_assertions, feature = "dev-bridge")))]
+            {
+                let _ = (app, state, value);
+                Err("Local Control Bridge is excluded from this release build.".to_string())
+            }
         }
         "control_bridge_port" => {
-            let port_u64 = value
-                .as_u64()
-                .ok_or_else(|| "control_bridge_port must be an integer".to_string())?;
-            let port = u16::try_from(port_u64)
-                .map_err(|_| "control_bridge_port out of u16 range".to_string())?
-                .max(1024);
-            let current_enabled = {
-                let user_id = resolve_active_account_id(&state)?;
-                let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
-                db::load_account_control_bridge_prefs(&conn, &user_id).enabled
-            };
-            let status =
-                set_control_bridge_enabled(app, state, current_enabled, Some(port)).await?;
-            Ok(serde_json::json!(status.port))
+            #[cfg(any(debug_assertions, feature = "dev-bridge"))]
+            {
+                let port_u64 = value
+                    .as_u64()
+                    .ok_or_else(|| "control_bridge_port must be an integer".to_string())?;
+                let port = u16::try_from(port_u64)
+                    .map_err(|_| "control_bridge_port out of u16 range".to_string())?
+                    .max(1024);
+                let current_enabled = {
+                    let user_id = resolve_active_account_id(&state)?;
+                    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+                    db::load_account_control_bridge_prefs(&conn, &user_id).enabled
+                };
+                let status =
+                    set_control_bridge_enabled(app, state, current_enabled, Some(port)).await?;
+                Ok(serde_json::json!(status.port))
+            }
+            #[cfg(not(any(debug_assertions, feature = "dev-bridge")))]
+            {
+                let _ = (app, state, value);
+                Err("Local Control Bridge is excluded from this release build.".to_string())
+            }
         }
         "ai_core_enabled" => {
-            let enabled = value
-                .as_bool()
-                .ok_or_else(|| "ai_core_enabled must be a boolean".to_string())?;
-            let status = set_ai_core_enabled(app, state, enabled, None)?;
-            Ok(serde_json::json!(status.enabled))
+            #[cfg(feature = "ai-core")]
+            {
+                let enabled = value
+                    .as_bool()
+                    .ok_or_else(|| "ai_core_enabled must be a boolean".to_string())?;
+                let status = set_ai_core_enabled(app, state, enabled, None)?;
+                Ok(serde_json::json!(status.enabled))
+            }
+            #[cfg(not(feature = "ai-core"))]
+            {
+                let _ = (app, state, value);
+                Err("AI Core (Nadir) is excluded from this release build.".to_string())
+            }
         }
         "ai_core_compute_mode" => {
-            let mode = value
-                .as_str()
-                .filter(|m| *m == "cpu" || *m == "vulkan")
-                .ok_or_else(|| "ai_core_compute_mode must be 'cpu' or 'vulkan'".to_string())?
-                .to_string();
-            let current_enabled = {
-                let user_id = resolve_active_account_id(&state)?;
-                let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
-                db::load_account_ai_core_prefs(&conn, &user_id).enabled
-            };
-            let status = set_ai_core_enabled(app, state, current_enabled, Some(mode))?;
-            Ok(serde_json::json!(status.compute_mode))
+            #[cfg(feature = "ai-core")]
+            {
+                let mode = value
+                    .as_str()
+                    .filter(|m| *m == "cpu" || *m == "vulkan")
+                    .ok_or_else(|| "ai_core_compute_mode must be 'cpu' or 'vulkan'".to_string())?
+                    .to_string();
+                let current_enabled = {
+                    let user_id = resolve_active_account_id(&state)?;
+                    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+                    db::load_account_ai_core_prefs(&conn, &user_id).enabled
+                };
+                let status = set_ai_core_enabled(app, state, current_enabled, Some(mode))?;
+                Ok(serde_json::json!(status.compute_mode))
+            }
+            #[cfg(not(feature = "ai-core"))]
+            {
+                let _ = (app, state, value);
+                Err("AI Core (Nadir) is excluded from this release build.".to_string())
+            }
         }
         _ => {
             let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;

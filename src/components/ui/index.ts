@@ -15,3 +15,15 @@ export {
 } from "./Input";
 export { Toast, type ToastProps, type ToastTone } from "./Toast";
 export { Modal, type ModalProps } from "./Modal";
+export {
+  MagnitudeBarRow,
+  type MagnitudeBarRowProps,
+  type MagnitudeBarTone,
+} from "./MagnitudeBarRow";
+export {
+  SpatialIconRail,
+  type SpatialIconRailItem,
+  type SpatialIconRailProps,
+  type SpatialIconTone,
+} from "./SpatialIconRail";
+export { QuietDeltaBadge, type QuietDeltaBadgeProps } from "./QuietDeltaBadge";

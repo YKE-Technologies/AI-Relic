@@ -288,6 +288,16 @@ try {
 
     Assert-Cli -Name "cmd logs --lines 20 --file app" -Mode "cmd" -ArgsStr "logs --lines 20 --file app --port $mockPort --token $mockToken" -ExpectedExit 0 -StdoutMatch "line-1" | Out-Null
     Assert-Cli -Name "ps1 logs --lines=10 --json" -Mode "ps1" -ArgsStr "logs --lines=10 --json --port=$mockPort --token=$mockToken" -ExpectedExit 0 -StdoutMatch '"count":\s*2' | Out-Null
+
+    # 6. Plan 85 M85.5: theme-smoke validation + execution against mock server
+    Assert-Cli -Name "ps1 theme-smoke unknown theme exits 4" -Mode "ps1" -ArgsStr "theme-smoke --themes not-a-theme --port $mockPort --token $mockToken" -ExpectedExit 4 -StderrMatch "Unknown theme/palette" | Out-Null
+    $smokeDir = Join-Path $tmpRoot "theme_smoke_out"
+    Assert-Cli -Name "ps1 theme-smoke ok with new Plan 85 themes" -Mode "ps1" -ArgsStr ("theme-smoke --themes california-salvage,astral-observatory,zaonce-exchange --views dashboard --delay-ms 0 --out " + $q + $smokeDir + $q + " --port $mockPort --token $mockToken") -ExpectedExit 0 -StdoutMatch "THEME_SMOKE count=3 failures=0" | Out-Null
+    foreach ($expectedFile in @("theme-smoke.json", "california-salvage\dashboard.png", "astral-observatory\dashboard.png", "zaonce-exchange\dashboard.png")) {
+        if (-not (Test-Path -LiteralPath (Join-Path $smokeDir $expectedFile))) {
+            $failed++; $failures.Add("FAIL  theme-smoke missing $expectedFile")
+        }
+    }
 } finally {
     if ($sync.Listener) { try { $sync.Listener.Stop() } catch {}; try { $sync.Listener.Close() } catch {} }
     try { $psServer.Stop() } catch {}
@@ -297,6 +307,7 @@ try {
 }
 
 Write-Output ""
+foreach ($f in $failures) { Write-Output $f }
 Write-Output ("Summary: {0} passed, {1} failed" -f $passed, $failed)
 if ($failed -gt 0) {
     exit 1

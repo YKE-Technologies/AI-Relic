@@ -36,3 +36,14 @@ Raw ideas captured from Dylan. Nothing here is approved or scheduled. Turn an en
 - **Audience & permissions:** Is this view Architect-only (leadership) or visible to all approved squadron members?
 - **Time range & history:** Current snapshot only, or historical trend tracking (daily tick diffs, 7-day / 30-day curves)?
 - **Granularity:** Multi-system / region-level aggregate roll-up, per-system drill-down, or both?
+
+## Unified squadron statistics, rewards and promotions (vision, 2026-12-28)
+
+> **Status:** Notes only, not an approved plan. Recorded from Dylan's voice revisions of Plan 76.
+
+- **Framing (Dylan):** one statistics system that is global across the app, so the squadron can operate as an actual corporation in the game universe, with rewards, promotions and contribution tracking. It unifies mining, missions, colonization and hauling, and later engineering, into one contribution-and-reward framework, so squadrons can see statistics and who is contributing versus who is not.
+- **Missions piece:** [[backlog/76-dedicated-missions-tab|Plan 76]] builds the dedicated Missions tab, separate from Factions, tracking intentional mission contracts only, plus a small local per-pilot mission summary. Plan 76 stays local-only.
+- **Existing pieces:** per-commander colony haulage from `depot_contributions` (`load_hauler_stats`, `db/mod.rs:3661`); local-pilot mining yields (`mining_yield_events`); Multi-Discipline Career Telemetry (`db/mod.rs:4825`); squadron rank from `SquadronStartup` (Plan 46); Engineering Bench as a Mining sub-tab (Plan 47). Only hauler claims sync per pilot today.
+- **Follow-up umbrella plan should cover:** per-pilot contribution statistics across activities, cloud sync, privacy of opted-in sharing, rewards, promotions, and the squadron dashboard.
+- **Engineering tab:** Dylan wants a dedicated Engineering tab; recorded as a follow-up in Plan 76 (Q5, default its own plan).
+- **Research gaps:** no saved research on squadron promotion rules or a rewards framework; no Pilot's Handbook import found.

@@ -9,6 +9,15 @@ edition = "2021"
 name = "ai_relic_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# Plan 86 M86.1: Main release builds exclude both Nadir (`ai-core`) and the loopback
+# Control Bridge (`dev-bridge`) at compile time. `tauri dev` automatically enables
+# `control_bridge` via `cfg(debug_assertions)`; pass `--features lab` for full AI + Bridge.
+default = []
+ai-core = []
+dev-bridge = []
+lab = ["ai-core", "dev-bridge"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

@@ -39,12 +39,31 @@ fn local_row_is_newer(local_updated_at: &str, remote_updated_at: Option<&str>) -
     local_ts > remote_ts
 }
 
+/// Plan 75 M75.6 / D9 / D11: computes the outgoing `plan_id` for a depot push.
+/// Local-layer plan ids never leave SQLite; non-cleared local NULL never overwrites a remote link.
+pub fn resolve_outgoing_depot_plan_id(
+    local_plan_id: Option<&str>,
+    plan_link_cleared: bool,
+    linked_plan_is_local: bool,
+    remote_plan_id: Option<&str>,
+) -> Option<String> {
+    if linked_plan_is_local {
+        return remote_plan_id.map(str::to_string);
+    }
+    match local_plan_id {
+        Some(pid) => Some(pid.to_string()),
+        None if plan_link_cleared => None,
+        None => remote_plan_id.map(str::to_string),
+    }
+}
+
 /// Synchronizes Global multi-system YTEC state (plans, active depots, staged carriers, hauler claims)
 /// with the private YTEC Supabase backend for an approved member.
 pub async fn sync_global_ytec(
     session: &YtecSession,
     managed_system_names: &[String],
     local_depots: &[(i64, crate::journal::models::ActiveDepot)],
+    depot_link_meta: &std::collections::HashMap<i64, db::DepotLinkSyncMeta>,
     local_carriers: &[crate::journal::models::FleetCarrier],
 ) -> Result<(Vec<Value>, Vec<Value>, Vec<Value>, Vec<Value>), String> {
     if !session.approved {
@@ -94,31 +113,79 @@ pub async fn sync_global_ytec(
     };
 
     // 1. Push any locally discovered depots across all managed systems using each depot's true system_address
-    let remote_depot_timestamps = match fetch_remote_timestamps("hip88323_depots").await {
-        Ok(map) => Some(map),
-        Err(err) => {
-            crate::diagnostics::log_line(
-                "WARN",
-                "sync.ytec",
-                &format!("Skipping depot pushes because remote timestamp pre-read failed: {err}"),
-            );
-            None
+    let remote_depot_meta: Option<std::collections::HashMap<i64, (String, Option<String>)>> = {
+        let url = format!("{base}/rest/v1/hip88323_depots?select=market_id,updated_at,plan_id");
+        let res = async {
+            let resp = client
+                .get(&url)
+                .header("apikey", &session.anon_key)
+                .bearer_auth(&session.access_token)
+                .send()
+                .await
+                .map_err(|e| format!("pre-read hip88323_depots meta failed: {e}"))?;
+            if !resp.status().is_success() {
+                return Err(format!(
+                    "pre-read hip88323_depots meta HTTP {}",
+                    resp.status()
+                ));
+            }
+            let rows = resp
+                .json::<Vec<Value>>()
+                .await
+                .map_err(|e| format!("parse hip88323_depots meta: {e}"))?;
+            let mut map = std::collections::HashMap::with_capacity(rows.len());
+            for row in rows {
+                if let Some(market_id) = row.get("market_id").and_then(Value::as_i64) {
+                    let updated_at = row
+                        .get("updated_at")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string();
+                    let plan_id = row
+                        .get("plan_id")
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    map.insert(market_id, (updated_at, plan_id));
+                }
+            }
+            Ok::<_, String>(map)
+        }
+        .await;
+        match res {
+            Ok(map) => Some(map),
+            Err(err) => {
+                crate::diagnostics::log_line(
+                    "WARN",
+                    "sync.ytec",
+                    &format!("Skipping depot pushes because remote timestamp pre-read failed: {err}"),
+                );
+                None
+            }
         }
     };
 
     for (sys_addr, d) in local_depots {
-        let Some(ref remote_map) = remote_depot_timestamps else {
+        let Some(ref remote_map) = remote_depot_meta else {
             continue;
         };
-        let remote_updated_at = remote_map.get(&d.market_id).map(String::as_str);
+        let remote_entry = remote_map.get(&d.market_id);
+        let remote_updated_at = remote_entry.map(|(u, _)| u.as_str());
         if !local_row_is_newer(&d.updated_at, remote_updated_at) {
             continue;
         }
+        let remote_plan_id = remote_entry.and_then(|(_, p)| p.as_deref());
+        let link_meta = depot_link_meta.get(&d.market_id);
+        let outgoing_plan_id = resolve_outgoing_depot_plan_id(
+            d.plan_id.as_deref(),
+            link_meta.map(|m| m.plan_link_cleared).unwrap_or(false),
+            link_meta.map(|m| m.linked_plan_is_local).unwrap_or(false),
+            remote_plan_id,
+        );
         let payload = json!({
             "market_id": d.market_id,
             "system_address": sys_addr,
             "body_id": d.body_id,
-            "plan_id": d.plan_id,
+            "plan_id": outgoing_plan_id,
             "build_type": d.build_type,
             "station_name": d.station_name,
             "progress": d.progress,
@@ -471,6 +538,15 @@ pub fn apply_global_sync_to_sqlite(
             ON CONFLICT(market_id) DO UPDATE SET
                 system_address = excluded.system_address,
                 body_id = COALESCE(excluded.body_id, active_depots.body_id),
+                plan_id = CASE
+                    WHEN excluded.plan_id IS NOT NULL THEN excluded.plan_id
+                    WHEN active_depots.plan_link_cleared = 1 THEN NULL
+                    ELSE active_depots.plan_id
+                END,
+                plan_link_cleared = CASE
+                    WHEN excluded.plan_id IS NOT NULL THEN 0
+                    ELSE active_depots.plan_link_cleared
+                END,
                 build_type = COALESCE(excluded.build_type, active_depots.build_type),
                 station_name = excluded.station_name,
                 progress = excluded.progress,
@@ -498,6 +574,9 @@ pub fn apply_global_sync_to_sqlite(
         )
         .map_err(|e| format!("merge global depot {mid}: {e}"))?;
     }
+
+    // Plan 75 M75.6: clear dangling links whose referenced plan no longer exists locally
+    db::clear_dangling_depot_plan_links(&tx)?;
 
     for c in carriers {
         let Some(mid) = c.get("market_id").and_then(Value::as_i64) else {
@@ -2270,6 +2349,430 @@ pub async fn pull_npc_encounters(
     Ok(out)
 }
 
+// =============================================================================
+// Plan 88 M88.2: In-App Architect Member Approvals & Role Manager
+// =============================================================================
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YtecMemberAdminRow {
+    pub user_id: String,
+    pub discord_handle: Option<String>,
+    pub cmdr_name: Option<String>,
+    pub role: String,
+    pub approved: bool,
+    pub created_at: Option<String>,
+}
+
+pub async fn list_ytec_members_admin(
+    session: &YtecSession,
+) -> Result<Vec<YtecMemberAdminRow>, String> {
+    if !session.approved || session.role != "architect" {
+        return Err("Only approved YTEC Architects can manage squadron member approvals.".to_string());
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(12))
+        .build()
+        .map_err(|e| format!("http client: {e}"))?;
+    let base = session.supabase_url.trim_end_matches('/');
+    let resp = client
+        .get(format!(
+            "{base}/rest/v1/ytec_members?select=user_id,discord_handle,cmdr_name,role,approved,created_at&order=approved.asc,created_at.desc"
+        ))
+        .header("apikey", &session.anon_key)
+        .bearer_auth(&session.access_token)
+        .send()
+        .await
+        .map_err(|e| format!("fetch ytec_members: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("fetch ytec_members HTTP {}", resp.status()));
+    }
+    let rows = resp
+        .json::<Vec<Value>>()
+        .await
+        .map_err(|e| format!("parse ytec_members: {e}"))?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|v| {
+            let user_id = v.get("user_id").and_then(Value::as_str)?.to_string();
+            Some(YtecMemberAdminRow {
+                user_id,
+                discord_handle: v.get("discord_handle").and_then(Value::as_str).map(str::to_string),
+                cmdr_name: v.get("cmdr_name").and_then(Value::as_str).map(str::to_string),
+                role: v
+                    .get("role")
+                    .and_then(Value::as_str)
+                    .unwrap_or("pending")
+                    .to_string(),
+                approved: v.get("approved").and_then(Value::as_bool).unwrap_or(false),
+                created_at: v.get("created_at").and_then(Value::as_str).map(str::to_string),
+            })
+        })
+        .collect())
+}
+
+pub async fn set_ytec_member_approval(
+    session: &YtecSession,
+    target_user_id: &str,
+    approved: bool,
+    role: &str,
+) -> Result<(), String> {
+    if !session.approved || session.role != "architect" {
+        return Err("Only approved YTEC Architects can update member approvals.".to_string());
+    }
+    let clean_role = match role {
+        "architect" | "hauler" | "pending" => role,
+        _ => return Err(format!("Invalid role '{role}'.")),
+    };
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(12))
+        .build()
+        .map_err(|e| format!("http client: {e}"))?;
+    let base = session.supabase_url.trim_end_matches('/');
+    let encoded_uid = url::form_urlencoded::byte_serialize(target_user_id.as_bytes())
+        .collect::<String>();
+    let resp = client
+        .patch(format!("{base}/rest/v1/ytec_members?user_id=eq.{encoded_uid}"))
+        .header("apikey", &session.anon_key)
+        .bearer_auth(&session.access_token)
+        .header("Prefer", "return=representation")
+        .json(&json!({
+            "approved": approved,
+            "role": clean_role,
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("update ytec_members: {e}"))?;
+    if !resp.status().is_success() {
+        let st = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("update ytec_members rejected (HTTP {st}): {body}"));
+    }
+    Ok(())
+}
+
+// =============================================================================
+// Plan 88 M88.3: Shared Squadron Initiatives, Flight Chronicles & Events Sync
+// =============================================================================
+
+pub async fn push_squadron_initiative_remote(
+    session: &YtecSession,
+    item: &db::SquadronInitiative,
+) -> Result<(), String> {
+    if !session.approved {
+        return Ok(());
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(12))
+        .build()
+        .map_err(|e| format!("http client: {e}"))?;
+    let base = session.supabase_url.trim_end_matches('/');
+    let payload = json!({
+        "id": item.id,
+        "squadron_id": "ytec",
+        "code": item.code,
+        "title": item.title,
+        "narrative_brief": item.narrative_brief,
+        "division": item.division,
+        "sponsor_faction": item.sponsor_faction,
+        "activity_kind": item.activity_kind,
+        "target_system": item.target_system,
+        "target_commodity": item.target_commodity,
+        "target_amount": item.target_amount,
+        "unit": item.unit,
+        "manual_progress": item.manual_progress,
+        "status": item.status,
+        "starts_at": item.starts_at,
+        "ends_at": item.ends_at,
+        "created_by": item.created_by,
+        "created_by_user_id": session.user_id,
+        "updated_at": item.updated_at,
+    });
+    let resp = client
+        .post(format!("{base}/rest/v1/ytec_squadron_initiatives"))
+        .header("apikey", &session.anon_key)
+        .bearer_auth(&session.access_token)
+        .header("Prefer", "resolution=merge-duplicates")
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|e| format!("push initiative: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("push initiative HTTP {}", resp.status()));
+    }
+    Ok(())
+}
+
+pub async fn push_initiative_contribution_remote(
+    session: &YtecSession,
+    initiative_id: &str,
+    cmdr_name: &str,
+    contributed_amount: i64,
+) -> Result<(), String> {
+    if !session.approved {
+        return Ok(());
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|e| format!("http client: {e}"))?;
+    let base = session.supabase_url.trim_end_matches('/');
+    let resp = client
+        .post(format!("{base}/rest/v1/ytec_initiative_contributions"))
+        .header("apikey", &session.anon_key)
+        .bearer_auth(&session.access_token)
+        .header("Prefer", "resolution=merge-duplicates")
+        .json(&json!({
+            "initiative_id": initiative_id,
+            "user_id": session.user_id,
+            "cmdr_name": cmdr_name,
+            "contributed_amount": contributed_amount.max(0),
+            "updated_at": chrono::Utc::now().to_rfc3339(),
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("push initiative contrib: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("push initiative contrib HTTP {}", resp.status()));
+    }
+    Ok(())
+}
+
+pub async fn delete_squadron_initiative_remote(
+    session: &YtecSession,
+    id: &str,
+) -> Result<(), String> {
+    if !session.approved {
+        return Ok(());
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|e| format!("http client: {e}"))?;
+    let base = session.supabase_url.trim_end_matches('/');
+    let enc = url::form_urlencoded::byte_serialize(id.as_bytes()).collect::<String>();
+    let resp = client
+        .delete(format!("{base}/rest/v1/ytec_squadron_initiatives?id=eq.{enc}"))
+        .header("apikey", &session.anon_key)
+        .bearer_auth(&session.access_token)
+        .send()
+        .await
+        .map_err(|e| format!("delete initiative: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("delete initiative HTTP {}", resp.status()));
+    }
+    Ok(())
+}
+
+pub async fn push_flight_log_remote(
+    session: &YtecSession,
+    entry: &db::FlightLogEntry,
+) -> Result<(), String> {
+    if !session.approved || !entry.squadron_shared {
+        return Ok(());
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(12))
+        .build()
+        .map_err(|e| format!("http client: {e}"))?;
+    let base = session.supabase_url.trim_end_matches('/');
+    let resp = client
+        .post(format!("{base}/rest/v1/ytec_flight_logs"))
+        .header("apikey", &session.anon_key)
+        .bearer_auth(&session.access_token)
+        .header("Prefer", "resolution=merge-duplicates")
+        .json(&json!({
+            "id": entry.id,
+            "squadron_id": "ytec",
+            "author_user_id": session.user_id,
+            "cmdr_name": entry.cmdr_name,
+            "entry_kind": entry.entry_kind,
+            "title": entry.title,
+            "body": entry.body,
+            "division": entry.division,
+            "system_name": entry.system_name,
+            "body_name": entry.body_name,
+            "ship_name": entry.ship_name,
+            "tags_json": entry.tags,
+            "initiative_id": entry.initiative_id,
+            "pinned": entry.pinned,
+            "logged_at": entry.logged_at,
+            "updated_at": chrono::Utc::now().to_rfc3339(),
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("push flight log: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("push flight log HTTP {}", resp.status()));
+    }
+    Ok(())
+}
+
+pub async fn delete_flight_log_remote(session: &YtecSession, id: &str) -> Result<(), String> {
+    if !session.approved {
+        return Ok(());
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|e| format!("http client: {e}"))?;
+    let base = session.supabase_url.trim_end_matches('/');
+    let enc = url::form_urlencoded::byte_serialize(id.as_bytes()).collect::<String>();
+    let resp = client
+        .delete(format!("{base}/rest/v1/ytec_flight_logs?id=eq.{enc}"))
+        .header("apikey", &session.anon_key)
+        .bearer_auth(&session.access_token)
+        .send()
+        .await
+        .map_err(|e| format!("delete flight log: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("delete flight log HTTP {}", resp.status()));
+    }
+    Ok(())
+}
+
+pub async fn push_squadron_event_remote(
+    session: &YtecSession,
+    evt: &db::SquadronEventRecord,
+) -> Result<(), String> {
+    if !session.approved {
+        return Ok(());
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(12))
+        .build()
+        .map_err(|e| format!("http client: {e}"))?;
+    let base = session.supabase_url.trim_end_matches('/');
+    let resp = client
+        .post(format!("{base}/rest/v1/ytec_squadron_events"))
+        .header("apikey", &session.anon_key)
+        .bearer_auth(&session.access_token)
+        .header("Prefer", "resolution=merge-duplicates")
+        .json(&json!({
+            "id": evt.id,
+            "squadron_id": "ytec",
+            "host_user_id": session.user_id,
+            "host_cmdr": evt.host_cmdr,
+            "title": evt.title,
+            "event_kind": evt.event_kind,
+            "division": evt.division,
+            "staging_system": evt.staging_system,
+            "staging_station": evt.staging_station,
+            "brief": evt.brief,
+            "starts_at": evt.starts_at,
+            "initiative_id": evt.initiative_id,
+            "updated_at": chrono::Utc::now().to_rfc3339(),
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("push event: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("push event HTTP {}", resp.status()));
+    }
+    Ok(())
+}
+
+pub async fn push_event_rsvp_remote(
+    session: &YtecSession,
+    event_id: &str,
+    cmdr_name: &str,
+    rsvp_status: &str,
+) -> Result<(), String> {
+    if !session.approved {
+        return Ok(());
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|e| format!("http client: {e}"))?;
+    let base = session.supabase_url.trim_end_matches('/');
+    let resp = client
+        .post(format!("{base}/rest/v1/ytec_event_rsvps"))
+        .header("apikey", &session.anon_key)
+        .bearer_auth(&session.access_token)
+        .header("Prefer", "resolution=merge-duplicates")
+        .json(&json!({
+            "event_id": event_id,
+            "user_id": session.user_id,
+            "cmdr_name": cmdr_name,
+            "rsvp_status": rsvp_status,
+            "updated_at": chrono::Utc::now().to_rfc3339(),
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("push rsvp: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("push rsvp HTTP {}", resp.status()));
+    }
+    Ok(())
+}
+
+pub async fn delete_squadron_event_remote(session: &YtecSession, id: &str) -> Result<(), String> {
+    if !session.approved {
+        return Ok(());
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|e| format!("http client: {e}"))?;
+    let base = session.supabase_url.trim_end_matches('/');
+    let enc = url::form_urlencoded::byte_serialize(id.as_bytes()).collect::<String>();
+    let resp = client
+        .delete(format!("{base}/rest/v1/ytec_squadron_events?id=eq.{enc}"))
+        .header("apikey", &session.anon_key)
+        .bearer_auth(&session.access_token)
+        .send()
+        .await
+        .map_err(|e| format!("delete event: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("delete event HTTP {}", resp.status()));
+    }
+    Ok(())
+}
+
+pub async fn pull_squadron_roleplay_tables(
+    session: &YtecSession,
+) -> (Vec<Value>, Vec<Value>, Vec<Value>, Vec<Value>, Vec<Value>) {
+    if !session.approved {
+        return (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    }
+    let Ok(client) = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(12))
+        .build()
+    else {
+        return (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    };
+    let base = session.supabase_url.trim_end_matches('/').to_string();
+    let fetch = |table: &'static str| {
+        let client = client.clone();
+        let url = format!("{base}/rest/v1/{table}?select=*");
+        let apikey = session.anon_key.clone();
+        let token = session.access_token.clone();
+        async move {
+            let Ok(resp) = client
+                .get(&url)
+                .header("apikey", &apikey)
+                .bearer_auth(&token)
+                .send()
+                .await
+            else {
+                return Vec::new();
+            };
+            if !resp.status().is_success() {
+                return Vec::new();
+            }
+            resp.json::<Vec<Value>>().await.unwrap_or_default()
+        }
+    };
+    tokio::join!(
+        fetch("ytec_squadron_initiatives"),
+        fetch("ytec_initiative_contributions"),
+        fetch("ytec_flight_logs"),
+        fetch("ytec_squadron_events"),
+        fetch("ytec_event_rsvps"),
+    )
+}
+
 #[cfg(test)]
 mod plan54_e2ee_comms_tests {
     use super::*;
@@ -2376,5 +2879,113 @@ mod plan54_e2ee_comms_tests {
         assert_eq!(stored.len(), 1);
         assert_eq!(stored[0].sender_pubkey_b64, new_pub);
         assert_eq!(stored[0].wrapped_key_b64, new_wrapped.wrapped_key_b64);
+    }
+
+    #[test]
+    fn plan75_push_and_pull_depot_plan_link_merge_rules() {
+        // Push merge helper rules (D9, D11)
+        assert_eq!(
+            resolve_outgoing_depot_plan_id(Some("plan-g1"), false, false, Some("plan-old")).as_deref(),
+            Some("plan-g1")
+        );
+        assert_eq!(
+            resolve_outgoing_depot_plan_id(None, false, false, Some("plan-remote")).as_deref(),
+            Some("plan-remote")
+        );
+        assert_eq!(
+            resolve_outgoing_depot_plan_id(None, true, false, Some("plan-remote")),
+            None
+        );
+        assert_eq!(
+            resolve_outgoing_depot_plan_id(Some("plan-local"), false, true, Some("plan-remote")).as_deref(),
+            Some("plan-remote")
+        );
+        assert_eq!(
+            resolve_outgoing_depot_plan_id(Some("plan-local"), false, true, None),
+            None
+        );
+
+        // Pull conflict merge & dangling cleanup
+        let conn = Connection::open_in_memory().unwrap();
+        initialize_schema_and_seed(&conn).unwrap();
+
+        let plans = vec![
+            json!({
+                "id": "plan-r1",
+                "system_address": 560182888811i64,
+                "body_id": 1,
+                "slot_kind": "orbital",
+                "slot_index": 0,
+                "facility_key": "outpost_commercial",
+                "custom_name": "Alpha",
+                "status": "active",
+                "updated_at": "2026-12-28T10:00:00Z"
+            }),
+            json!({
+                "id": "plan-r2",
+                "system_address": 560182888811i64,
+                "body_id": 2,
+                "slot_kind": "orbital",
+                "slot_index": 0,
+                "facility_key": "outpost_commercial",
+                "custom_name": "Beta",
+                "status": "active",
+                "updated_at": "2026-12-28T10:00:00Z"
+            }),
+        ];
+        // Pre-seed 3 local depots:
+        // 5001: unlinked locally -> receives remote plan-r1
+        // 5002: linked locally to plan-r2 -> newer remote NULL preserves unsynced local link
+        // 5003: explicitly unlinked locally (plan_link_cleared=1) -> newer remote NULL stays NULL
+        // 5004: linked to plan-deleted (missing remotely) -> dangling cleanup sets NULL
+        conn.execute_batch(
+            r#"
+            INSERT INTO active_depots (market_id, system_address, body_id, plan_id, plan_link_cleared, station_name, updated_at)
+            VALUES
+              (5001, 560182888811, 1, NULL, 0, 'Orbital Construction Site: Alpha', '2026-12-28T09:00:00Z'),
+              (5002, 560182888811, 2, 'plan-r2', 0, 'Orbital Construction Site: Beta', '2026-12-28T09:00:00Z'),
+              (5003, 560182888811, 3, NULL, 1, 'Orbital Construction Site: Gamma', '2026-12-28T09:00:00Z'),
+              (5004, 560182888811, 4, 'plan-deleted', 0, 'Orbital Construction Site: Delta', '2026-12-28T09:00:00Z');
+            "#,
+        )
+        .unwrap();
+
+        let remote_depots = vec![
+            json!({
+                "market_id": 5001,
+                "system_address": 560182888811i64,
+                "body_id": 1,
+                "plan_id": "plan-r1",
+                "station_name": "Orbital Construction Site: Alpha",
+                "updated_at": "2026-12-28T11:00:00Z"
+            }),
+            json!({
+                "market_id": 5002,
+                "system_address": 560182888811i64,
+                "body_id": 2,
+                "plan_id": Value::Null,
+                "station_name": "Orbital Construction Site: Beta",
+                "updated_at": "2026-12-28T11:00:00Z"
+            }),
+            json!({
+                "market_id": 5003,
+                "system_address": 560182888811i64,
+                "body_id": 3,
+                "plan_id": Value::Null,
+                "station_name": "Orbital Construction Site: Gamma",
+                "updated_at": "2026-12-28T11:00:00Z"
+            }),
+        ];
+
+        apply_global_sync_to_sqlite(&conn, &plans, &remote_depots, &[], &[]).unwrap();
+
+        let get_pid = |mid: i64| -> Option<String> {
+            conn.query_row("SELECT plan_id FROM active_depots WHERE market_id = ?1", params![mid], |r| r.get(0))
+                .unwrap()
+        };
+        assert_eq!(get_pid(5001).as_deref(), Some("plan-r1"));
+        assert_eq!(get_pid(5002).as_deref(), Some("plan-r2"));
+        assert_eq!(get_pid(5003), None);
+        assert_eq!(get_pid(5004), None);
     }
 }

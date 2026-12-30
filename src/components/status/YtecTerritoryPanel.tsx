@@ -336,8 +336,8 @@ export function YtecTerritoryPanel() {
         )}
       </div>
 
-      {/* Territory Table */}
-      <div className="bg-surface-panel border border-hairline overflow-x-auto">
+      {/* Territory Table (sticky header inside bounded scroll container) */}
+      <div className="bg-surface-panel border border-hairline max-h-[68vh] overflow-auto">
         {filtered.length === 0 ? (
           <div
             className={`p-6 text-xs ${loadErr && systems.length === 0 ? "text-status-warning" : "text-ink-secondary"}`}
@@ -350,7 +350,7 @@ export function YtecTerritoryPanel() {
           </div>
         ) : (
           <table className="w-full text-left border-collapse text-caption">
-            <thead className="bg-surface-elevated text-ink-secondary uppercase text-micro tracking-wider border-b border-hairline select-none">
+            <thead className="sticky top-0 z-10 bg-surface-elevated text-ink-secondary uppercase text-micro tracking-wider border-b border-hairline select-none shadow-[0_1px_0_var(--border-hairline)]">
               <tr>
                 {(
                   [
@@ -376,17 +376,23 @@ export function YtecTerritoryPanel() {
                     </button>
                   </th>
                 ))}
-                <th className="py-2 px-2 text-right">Probe / Share</th>
+                <th className="py-2 px-2.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-hairline">
               {filtered.map((s) => {
                 const lowInf = s.ytecInfluence > 0 && s.ytecInfluence < 0.1;
-                const infPct = (s.ytecInfluence * 100).toFixed(1);
+                const infNum = Math.max(0, Math.min(100, s.ytecInfluence * 100));
+                const infPct = infNum.toFixed(1);
                 const distLy = distFromHip(s);
                 const facName = s.overseenFaction || "YKE Technologies";
                 const facHex =
                   factionColorMap.get(facName.toLowerCase()) ?? "#3B9EFF";
+                const infBarColor = lowInf
+                  ? "bg-status-critical"
+                  : s.ytecControlling
+                    ? "bg-status-complete"
+                    : "bg-accent";
                 return (
                   <tr
                     key={s.systemAddress}
@@ -414,28 +420,44 @@ export function YtecTerritoryPanel() {
                         </span>
                       )}
                     </td>
-                    <td
-                      className={`py-2 px-3 text-right font-semibold ${
-                        lowInf
-                          ? "text-status-warning"
-                          : s.ytecControlling
-                            ? "text-status-complete"
-                            : "text-accent-hi"
-                      }`}
-                    >
-                      {s.ytecInfluence > 0 ? `${infPct}%` : "--"}
+                    <td className="py-2 px-3 text-right">
+                      <div
+                        className={`font-semibold ${
+                          lowInf
+                            ? "text-status-warning"
+                            : s.ytecControlling
+                              ? "text-status-complete"
+                              : "text-accent-hi"
+                        }`}
+                      >
+                        {s.ytecInfluence > 0 ? `${infPct}%` : "--"}
+                      </div>
+                      {s.ytecInfluence > 0 && (
+                        <div className="relative ml-auto mt-1 w-16 h-1 bg-surface-canvas border border-hairline/70 overflow-hidden">
+                          <div
+                            className={`h-full ${infBarColor}`}
+                            style={{ width: `${Math.max(3, infNum)}%` }}
+                          />
+                          <div
+                            className="pointer-events-none absolute top-0 bottom-0 w-px bg-ink/35"
+                            style={{ left: "75%" }}
+                          />
+                        </div>
+                      )}
                     </td>
                     <td className="py-2 px-3 text-right text-ink-secondary">
                       {distLy < 0.1 ? "0.0" : distLy.toFixed(1)}
                     </td>
                     <td className="py-2 px-3">
                       {s.conflictState ? (
-                        <span className="text-status-warning inline-flex items-center gap-1">
+                        <span className="px-1.5 py-0.5 border border-status-critical/50 bg-status-critical/12 text-status-warning text-micro uppercase inline-flex items-center gap-1">
                           <AlertTriangle className="w-3 h-3" />
                           <span>{s.conflictState}</span>
                         </span>
-                      ) : (
+                      ) : s.activeState && s.activeState !== "None" ? (
                         <span className="text-ink">{s.activeState}</span>
+                      ) : (
+                        <span className="text-ink-tertiary">Steady</span>
                       )}
                     </td>
                     <td className="py-2 px-3 text-ink-secondary truncate max-w-[220px]">
@@ -444,11 +466,12 @@ export function YtecTerritoryPanel() {
                     <td className="py-2 px-3 text-right text-ink-secondary">
                       {s.population > 0 ? s.population.toLocaleString() : "--"}
                     </td>
-                    <td className="py-2 px-2 text-right">
+                    <td className="py-2 px-2.5 text-right">
                       <div className="inline-flex items-center gap-1">
                         <button
                           type="button"
                           disabled={localOnlyMode}
+                          aria-label={`Probe ${s.name} live astrometry`}
                           title="Dynamically probe full system bodies, stations & factions (Spansh + Ardent)"
                           onClick={() =>
                             setProbingSystem({
@@ -456,13 +479,13 @@ export function YtecTerritoryPanel() {
                               address: s.systemAddress,
                             })
                           }
-                          className="px-1.5 py-1 border border-hairline bg-surface-canvas text-ink-secondary hover:text-status-complete hover:border-status-complete/60 inline-flex items-center gap-1 text-micro uppercase cursor-pointer disabled:opacity-40"
+                          className="p-1.5 border border-hairline bg-surface-canvas text-ink-secondary hover:text-status-complete hover:border-status-complete/60 cursor-pointer transition-colors disabled:opacity-40"
                         >
-                          <Compass className="w-3 h-3" />
-                          <span>Probe</span>
+                          <Compass className="w-3.5 h-3.5" />
                         </button>
                         <button
                           type="button"
+                          aria-label={`Share ${s.name} to Comms`}
                           title="Share system BGS status to Comms #colony-ops"
                           onClick={() =>
                             void shareOpsCardToComms({
@@ -473,9 +496,9 @@ export function YtecTerritoryPanel() {
                               jumpView: "territory",
                             })
                           }
-                          className="p-1 border border-hairline bg-surface-canvas text-ink-secondary hover:text-accent-hi hover:border-accent cursor-pointer"
+                          className="p-1.5 border border-hairline bg-surface-canvas text-ink-secondary hover:text-accent-hi hover:border-accent cursor-pointer transition-colors"
                         >
-                          <Send className="w-3 h-3" />
+                          <Send className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </td>

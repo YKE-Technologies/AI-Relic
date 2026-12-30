@@ -44,6 +44,7 @@ import {
   VoiceWingClient,
   type VoiceWingSnapshot,
 } from "../../lib/comms/voiceWing";
+import { shortBodyLabel } from "../../lib/orbital/bodyLabel";
 import { logSilentError } from "../../lib/diagnostics/errorReporter";
 import type {
   CommsAttachment,
@@ -52,23 +53,25 @@ import type {
 } from "../../lib/types";
 import { useAppStore } from "../../store/appStore";
 
-const SQUADRON_CHANNELS = [
-  {
-    id: "channel:colony-ops",
-    name: "colony-ops",
-    topic: "HIP 88323 architecture directives, slot priorities & colony milestones",
-  },
-  {
-    id: "channel:hauling-dispatch",
-    name: "hauling-dispatch",
-    topic: "Active depot shortage calls, wing hauling loops & delivery coordination",
-  },
-  {
-    id: "channel:carrier-traffic",
-    name: "carrier-traffic",
-    topic: "Fleet Carrier jump slots, parking orbits & tritium staging",
-  },
-] as const;
+function buildSquadronChannels(systemName: string) {
+  return [
+    {
+      id: "channel:colony-ops",
+      name: "colony-ops",
+      topic: `${systemName} architecture directives, slot priorities & colony milestones`,
+    },
+    {
+      id: "channel:hauling-dispatch",
+      name: "hauling-dispatch",
+      topic: "Active depot shortage calls, wing hauling loops & delivery coordination",
+    },
+    {
+      id: "channel:carrier-traffic",
+      name: "carrier-traffic",
+      topic: "Fleet Carrier jump slots, parking orbits & tritium staging",
+    },
+  ] as const;
+}
 
 type PickerMode = "none" | "body" | "depot" | "carrier" | "poll";
 type ForumFilter = "all" | "polls" | "beacons" | "telemetry" | "pinned";
@@ -133,6 +136,11 @@ export function CommsPage() {
   const refreshJournalStatus = useAppStore((s) => s.refreshJournalStatus);
 
   const profile = snapshot?.activeProfile ?? null;
+  const activeSystemName = snapshot?.systemName ?? "HIP 88323";
+  const SQUADRON_CHANNELS = useMemo(
+    () => buildSquadronChannels(activeSystemName),
+    [activeSystemName]
+  );
   const myUserId = profile?.userId ?? "local:default";
   const roster = snapshot?.roster ?? [];
   const bodies = snapshot?.bodies ?? [];
@@ -381,11 +389,11 @@ export function CommsPage() {
     const map = new Map<string, string>();
     for (const a of liveTelemetry?.remoteAnchors ?? []) {
       const key = a.cmdrName.trim().toLowerCase();
-      const loc = a.latLonAlt?.bodyName ?? a.originStationName ?? "HIP 88323";
-      map.set(key, `${a.shipType ?? "Ship"} · ${loc.replace(/^HIP 88323\s*/i, "")}`);
+      const loc = a.latLonAlt?.bodyName ?? a.originStationName ?? activeSystemName;
+      map.set(key, `${a.shipType ?? "Ship"} · ${shortBodyLabel(loc, activeSystemName)}`);
     }
     return map;
-  }, [liveTelemetry?.remoteAnchors]);
+  }, [liveTelemetry?.remoteAnchors, activeSystemName]);
 
   const [draft, setDraft] = useState("");
   const [pickerMode, setPickerMode] = useState<PickerMode>("none");
@@ -818,7 +826,7 @@ export function CommsPage() {
           </div>
           {depots.length === 0 ? (
             <div className="px-2 py-1 text-micro font-mono-tabular text-ink-tertiary">
-              No active HIP 88323 depots
+              No active {activeSystemName} depots
             </div>
           ) : (
             depots.map((d) => {
@@ -1162,7 +1170,7 @@ export function CommsPage() {
               )}
               <span className="truncate">
                 {activeChannel
-                  ? `#${activeChannel.name}`
+                  ? activeChannel.name
                   : activeDepotThread
                     ? activeDepotThread.stationName
                     : activeDmPeer
@@ -1176,7 +1184,7 @@ export function CommsPage() {
               {activeChannel
                 ? activeChannel.topic
                 : activeDepotThread
-                  ? `Dedicated HIP 88323 construction ops thread · ${inferDepotBuildType(activeDepotThread, catalog).buildType}`
+                  ? `Dedicated ${activeSystemName} construction ops thread · ${inferDepotBuildType(activeDepotThread, catalog).buildType}`
                   : activeDmPeer?.userId === myUserId
                     ? "Private encrypted notes · visible only on your device"
                     : "End-to-end encrypted direct channel"}
@@ -1306,7 +1314,7 @@ export function CommsPage() {
               )}
               <button
                 type="button"
-                onClick={() => setActiveView("construction")}
+                onClick={() => setActiveView("hauling")}
                 className="px-2 py-0.5 border border-status-active/50 bg-status-active/15 text-status-active cursor-pointer"
               >
                 Open Hauling
@@ -1489,7 +1497,7 @@ export function CommsPage() {
                       ? "Try a different keyword or clear the room search box."
                       : isDmRoom
                         ? "Messages here are encrypted on your device before leaving the app."
-                        : "Post colony updates or use the Pin Body, Pin Depot, and Pin Carrier buttons below to drop clickable HIP 88323 telemetry cards right into the feed."}
+                        : `Post colony updates or use the Pin Body, Pin Depot, and Pin Carrier buttons below to drop clickable ${activeSystemName} telemetry cards right into the feed.`}
                   </p>
                 </div>
               );
@@ -1599,7 +1607,7 @@ export function CommsPage() {
                             onClick={() => setActiveView(jumpView)}
                             className="px-2.5 py-1 border border-accent/55 bg-accent/12 text-micro font-mono-tabular uppercase text-accent-hi hover:bg-accent/25 cursor-pointer"
                           >
-                            Open {labelForJumpView(jumpView)} →
+                            Open {labelForJumpView(jumpView, activeSystemName)} →
                           </button>
                         )}
                       </div>
@@ -1930,7 +1938,7 @@ export function CommsPage() {
                   type="text"
                   value={pollQuestion}
                   onChange={(e) => setPollQuestion(e.target.value)}
-                  placeholder="Directive / Poll question (e.g. Next HIP 88323 build?)"
+                  placeholder={`Directive / Poll question (e.g. Next ${activeSystemName} build?)`}
                   className="bg-surface-panel border border-hairline px-2.5 py-1.5 text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-status-complete"
                 />
                 <input
@@ -1986,7 +1994,7 @@ export function CommsPage() {
                     }}
                     className="px-2 py-0.5 border border-hairline bg-surface-panel text-ink hover:border-accent cursor-pointer"
                   >
-                    {b.name.replace(/^HIP 88323\s*/i, "")}
+                    {shortBodyLabel(b.name, activeSystemName)}
                   </button>
                 ))}
               {pickerMode === "depot" &&
@@ -2034,7 +2042,7 @@ export function CommsPage() {
                           callsign: c.callsign,
                           name: c.name,
                           parkedBody: parked
-                            ? parked.name.replace(/^HIP 88323\s*/i, "")
+                            ? shortBodyLabel(parked.name, activeSystemName)
                             : c.currentSystem ?? undefined,
                         });
                         setPickerMode("none");

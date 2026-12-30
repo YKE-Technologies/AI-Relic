@@ -18,13 +18,28 @@ import { useAppStore } from "../../store/appStore";
 export interface DeficitCommodityOption {
   name: string;
   deficit: number;
+  /** Optional total mission reward credits for Source & Return buy-cost vs. reward checks. */
+  rewardCredits?: number;
+  /** Optional active contract count requesting this commodity. */
+  missionCount?: number;
 }
 
 interface SourcingDrawerProps {
   commodityName: string | null;
   defaultMinSupply: number;
   availableDeficits?: DeficitCommodityOption[];
+  referenceSystem?: string | null;
+  contextLabel?: string | null;
   onClose: () => void;
+}
+
+function formatCompactCr(credits: number): string {
+  const abs = Math.abs(credits);
+  const sign = credits < 0 ? "-" : "";
+  if (abs >= 1_000_000_000) return `${sign}${(abs / 1_000_000_000).toFixed(2)}B Cr`;
+  if (abs >= 1_000_000) return `${sign}${(abs / 1_000_000).toFixed(1)}M Cr`;
+  if (abs >= 1_000) return `${sign}${Math.round(abs / 1_000).toLocaleString()}k Cr`;
+  return `${sign}${Math.round(abs).toLocaleString()} Cr`;
 }
 
 function formatAgeLabel(ageHours: number | null): {
@@ -51,10 +66,13 @@ export function SourcingDrawer({
   commodityName,
   defaultMinSupply,
   availableDeficits = [],
+  referenceSystem = null,
+  contextLabel = null,
   onClose,
 }: SourcingDrawerProps) {
   const localOnlyMode = useAppStore((s) => s.snapshot?.localOnlyMode ?? false);
   const profile = useAppStore((s) => s.snapshot?.activeProfile);
+  const activeSystemName = useAppStore((s) => s.snapshot?.systemName ?? "HIP 88323");
 
   const [basket, setBasket] = useState<MultiCommodityQueryItem[]>([]);
   const [customInput, setCustomInput] = useState("");
@@ -64,10 +82,35 @@ export function SourcingDrawer({
   const [maxLy, setMaxLy] = useState(profile?.defaultSourcingLy ?? 50);
   const [maxAgeHours, setMaxAgeHours] = useState<number>(24);
   const [excludeCarriers, setExcludeCarriers] = useState(true);
+  const [useRefAnchor, setUseRefAnchor] = useState<boolean>(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastRefreshed, setLastRefreshed] = useState<string | null>(null);
   const [results, setResults] = useState<MultiCommoditySourceResult[]>([]);
+
+  const normalizedRef = referenceSystem?.trim() || null;
+  const effectiveAnchor =
+    useRefAnchor && normalizedRef ? normalizedRef : activeSystemName;
+  const deficitsFingerprint = useMemo(
+    () =>
+      availableDeficits
+        .slice(0, 8)
+        .map((d) => `${d.name}:${d.deficit}:${d.rewardCredits ?? 0}`)
+        .join("|"),
+    [availableDeficits]
+  );
+  const deficitByNameLower = useMemo(() => {
+    const map = new Map<string, DeficitCommodityOption>();
+    for (const d of availableDeficits) {
+      map.set(d.name.trim().toLowerCase(), d);
+    }
+    return map;
+  }, [availableDeficits]);
+
+  // Reset anchor preference when switching reference system
+  useEffect(() => {
+    setUseRefAnchor(true);
+  }, [normalizedRef]);
 
   // Initialize basket whenever opened with a target commodity (or multi-mode)
   useEffect(() => {
@@ -87,24 +130,34 @@ export function SourcingDrawer({
       ]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [commodityName, defaultMinSupply]);
+  }, [commodityName, defaultMinSupply, deficitsFingerprint]);
 
   const basketNamesLower = useMemo(
     () => new Set(basket.map((b) => b.name.toLowerCase())),
     [basket]
   );
 
-  const runLookup = async (itemsToRun: MultiCommodityQueryItem[] = basket) => {
+  const runLookup = async (
+    itemsToRun: MultiCommodityQueryItem[] = basket,
+    anchorOverride?: string | null
+  ) => {
     if (itemsToRun.length === 0 || localOnlyMode) return;
     setLoading(true);
     setError(null);
+    const anchorToUse =
+      anchorOverride !== undefined
+        ? anchorOverride
+        : useRefAnchor
+          ? normalizedRef
+          : null;
     try {
       const rows = await queryMultiCommoditySources(
         itemsToRun,
         padSize,
         maxLy,
         maxAgeHours > 0 ? maxAgeHours : null,
-        excludeCarriers
+        excludeCarriers,
+        anchorToUse
       );
       setResults(rows);
       setLastRefreshed(
@@ -127,7 +180,7 @@ export function SourcingDrawer({
       void runLookup(basket);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [basket.length, commodityName]);
+  }, [basket.length, commodityName, normalizedRef, useRefAnchor, deficitsFingerprint]);
 
   const toggleDeficitInBasket = (d: DeficitCommodityOption) => {
     if (basketNamesLower.has(d.name.toLowerCase())) {
@@ -165,11 +218,27 @@ export function SourcingDrawer({
       <div className="p-3.5 border-b border-hairline flex items-center justify-between bg-surface-inset">
         <div className="min-w-0">
           <div className="text-micro font-mono-tabular uppercase tracking-[0.16em] text-accent-hi flex items-center gap-1.5">
-            <Layers className="w-3.5 h-3.5" />
-            <span>Multi-Commodity One-Stop Sourcing</span>
+            <Layers className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">
+              {contextLabel || "Multi-Commodity One-Stop Sourcing"}
+            </span>
           </div>
-          <div className="text-xs font-mono-tabular text-ink-secondary mt-0.5">
-            Combines up to 6 commodities to cut hauling trips · Read-only Spansh/EDDN
+          <div className="text-xs font-mono-tabular text-ink-secondary mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span>
+              Anchor: <strong className="text-ink">{effectiveAnchor}</strong>
+            </span>
+            {normalizedRef &&
+              normalizedRef.toLowerCase() !== activeSystemName.toLowerCase() && (
+                <button
+                  type="button"
+                  onClick={() => setUseRefAnchor((v) => !v)}
+                  className="text-micro text-accent-hi hover:underline cursor-pointer"
+                >
+                  {useRefAnchor
+                    ? `Switch to ${activeSystemName}`
+                    : `Use ${normalizedRef}`}
+                </button>
+              )}
           </div>
         </div>
         <button
@@ -202,14 +271,14 @@ export function SourcingDrawer({
                 }}
                 className="text-accent-hi hover:underline cursor-pointer"
               >
-                Load Top 4 Deficits
+                Load Top 4 Needs
               </button>
             )}
           </div>
 
           {basket.length === 0 ? (
             <div className="text-micro text-ink-tertiary py-1">
-              Pick depot deficits below or add a commodity name.
+              Pick needed commodities below or add a commodity name.
             </div>
           ) : (
             <div className="space-y-1">
@@ -448,25 +517,82 @@ export function SourcingDrawer({
                 </div>
               </div>
 
-              {/* Per-commodity stock breakdown */}
-              <div className="space-y-1 border-t border-hairline pt-1.5 text-micro">
-                {r.commodities.map((c) => (
-                  <div
-                    key={c.name}
-                    className="flex items-center justify-between gap-2"
-                  >
-                    <span className="text-ink truncate">{c.name}</span>
-                    <span className="text-status-complete shrink-0">
-                      {c.supply.toLocaleString()} t
-                      {c.buyPrice > 0 && (
-                        <span className="text-ink-secondary ml-1.5">
-                          @ {c.buyPrice.toLocaleString()} CR
+              {/* Per-commodity stock breakdown + optional Source & Return buy-cost check */}
+              {(() => {
+                let estBuyCost = 0;
+                let matchedReward = 0;
+                let totalNeededTons = 0;
+                let hasRewardContext = false;
+                for (const c of r.commodities) {
+                  const opt = deficitByNameLower.get(c.name.trim().toLowerCase());
+                  if (opt && opt.rewardCredits && opt.rewardCredits > 0 && c.buyPrice > 0) {
+                    hasRewardContext = true;
+                    estBuyCost += c.buyPrice * opt.deficit;
+                    matchedReward += opt.rewardCredits;
+                    totalNeededTons += opt.deficit;
+                  }
+                }
+                const netMargin = matchedReward - estBuyCost;
+                const marginPct =
+                  matchedReward > 0 ? (netMargin / matchedReward) * 100 : 0;
+
+                return (
+                  <>
+                    <div className="space-y-1 border-t border-hairline pt-1.5 text-micro">
+                      {r.commodities.map((c) => {
+                        const opt = deficitByNameLower.get(c.name.trim().toLowerCase());
+                        return (
+                          <div
+                            key={c.name}
+                            className="flex items-center justify-between gap-2"
+                          >
+                            <span className="text-ink truncate">
+                              {c.name}
+                              {opt && opt.deficit > 0 && (
+                                <span className="text-ink-tertiary ml-1">
+                                  (need {opt.deficit.toLocaleString()}t)
+                                </span>
+                              )}
+                            </span>
+                            <span className="text-status-complete shrink-0">
+                              {c.supply.toLocaleString()} t
+                              {c.buyPrice > 0 && (
+                                <span className="text-ink-secondary ml-1.5">
+                                  @ {c.buyPrice.toLocaleString()} CR
+                                </span>
+                              )}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {hasRewardContext && (
+                      <div
+                        className={`px-2 py-1 border text-micro flex flex-wrap items-center justify-between gap-1.5 ${
+                          netMargin <= 0
+                            ? "border-status-critical/50 bg-status-critical/10 text-status-warning"
+                            : marginPct < 15
+                              ? "border-status-active/45 bg-status-active/10 text-status-active"
+                              : "border-status-complete/40 bg-status-complete/10 text-status-complete"
+                        }`}
+                      >
+                        <span className="text-ink-secondary">
+                          Buy {totalNeededTons.toLocaleString()}t:{" "}
+                          <strong className="text-ink">
+                            {formatCompactCr(estBuyCost)}
+                          </strong>{" "}
+                          vs. {formatCompactCr(matchedReward)}
                         </span>
-                      )}
-                    </span>
-                  </div>
-                ))}
-              </div>
+                        <span className="font-semibold">
+                          Net {netMargin >= 0 ? "+" : ""}
+                          {formatCompactCr(netMargin)}
+                        </span>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
 
               {/* Pad, LS, and Freshness footer */}
               <div className="flex items-center justify-between text-micro pt-1 border-t border-hairline">
@@ -492,5 +618,62 @@ export function SourcingDrawer({
         })}
       </div>
     </div>
+  );
+}
+
+/**
+ * Universal app-wide commodity sourcing overlay.
+ * Mounted once in App.tsx and triggered from any workspace (Missions, Construction,
+ * Planning, Hauling, Commodities, Carriers, Trade) via `useAppStore.openSourcingDrawer`.
+ */
+export function GlobalSourcingDrawer() {
+  const target = useAppStore((s) => s.sourcingDrawer);
+  const closeSourcingDrawer = useAppStore((s) => s.closeSourcingDrawer);
+  const depots = useAppStore((s) => s.snapshot?.depots);
+
+  useEffect(() => {
+    if (!target) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") closeSourcingDrawer();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [target, closeSourcingDrawer]);
+
+  const fallbackDeficits = useMemo<DeficitCommodityOption[]>(() => {
+    if (target?.availableDeficits && target.availableDeficits.length > 0) {
+      return target.availableDeficits;
+    }
+    const map = new Map<string, DeficitCommodityOption>();
+    for (const d of depots ?? []) {
+      if (d.complete || d.failed) continue;
+      for (const r of d.resources) {
+        const rem = Math.max(0, r.required - r.provided);
+        if (rem <= 0) continue;
+        const key = r.name.toLowerCase();
+        const prev = map.get(key);
+        if (prev) prev.deficit += rem;
+        else map.set(key, { name: r.name, deficit: rem });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.deficit - a.deficit);
+  }, [target?.availableDeficits, depots]);
+
+  if (!target) return null;
+
+  return (
+    <aside
+      aria-label="Universal Commodity Sourcing Drawer"
+      className="fixed top-10 right-0 bottom-7 z-40 shadow-2xl flex max-w-full"
+    >
+      <SourcingDrawer
+        commodityName={target.name}
+        defaultMinSupply={target.deficit}
+        availableDeficits={fallbackDeficits}
+        referenceSystem={target.referenceSystem ?? null}
+        contextLabel={target.contextLabel ?? null}
+        onClose={closeSourcingDrawer}
+      />
+    </aside>
   );
 }

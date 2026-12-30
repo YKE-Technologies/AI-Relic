@@ -356,7 +356,7 @@ export function TouristBeaconsPage() {
                 </div>
 
                 {/* Transmission Body */}
-                <div className="p-6 text-body leading-7 text-ink whitespace-pre-wrap">
+                <div className="p-6 text-body leading-7 text-ink whitespace-pre-wrap relic-prose">
                   {active.body.trim()
                     ? active.body.replace(/\s*\/\s*/g, "\n\n")
                     : "No transmission text logged for this beacon yet."}

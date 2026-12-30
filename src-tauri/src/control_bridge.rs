@@ -579,7 +579,7 @@ pub fn build_tools_list(include_debug_tools: bool) -> Vec<Value> {
                 "properties": {
                     "view": {
                         "type": "string",
-                        "description": "Target view ID (dashboard, galaxy, map3d, orrery2d, planetary, construction, mining, commodities, carriers, factions, territory, economy, galnet, beacons, codex, archive, relic, comms, gallery, squadron, roster, profile, settings)."
+                        "description": "Target view ID (dashboard, missions, passengers, trade, galaxy, map3d, orrery2d, planetary, planning, hauling, construction, mining, engineering, commodities, carriers, factions, territory, economy, galnet, beacons, codex, archive, relic, comms, gallery, squadron, roster, profile, settings)."
                     },
                     "subTab": { "type": "string", "description": "Optional page sub-tab ID." },
                     "settingsTab": { "type": "string", "description": "Optional Settings modal tab (appearance, audio, keybinds, general, cloud, ai, baseline, diagnostics)." },
@@ -589,6 +589,63 @@ pub fn build_tools_list(include_debug_tools: bool) -> Vec<Value> {
                     "mapScale": { "type": "string", "description": "Optional map scale target: galaxy, system, or planetary." }
                 },
                 "required": ["view"]
+            }
+        }),
+        json!({
+            "name": "scroll_view",
+            "description": "Scrolls the active view's primary scrollable container to a target position ('top', 'mid', 'bottom'), normalized ratio (0..1), or pixel offset (scrollTop), returning resulting scroll metrics.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "position": { "type": "string", "description": "Preset position: top, mid, or bottom." },
+                    "ratio": { "type": "number", "description": "Normalized scroll ratio from 0.0 to 1.0." },
+                    "scrollTop": { "type": "integer", "description": "Exact pixel scrollTop target." }
+                }
+            }
+        }),
+        json!({
+            "name": "get_view_telemetry",
+            "description": "Bridge v2: Returns live structured telemetry for the active view (registered 3D/Galaxy Map camera, lens, selection, filters, plus visible interactive targets and table/card summaries).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "includeTargets": { "type": "boolean", "description": "If true (default), include visible clickable controls and their viewport coordinates." }
+                }
+            }
+        }),
+        json!({
+            "name": "set_view_filter",
+            "description": "Bridge v2: Applies structured filter/display settings directly on the active view (e.g., Galaxy Map lens, focusSystem, centerOnClick, searchQuery, layer toggles).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "patch": { "type": "object", "description": "Key-value filter/display patch understood by the active view." },
+                    "agentId": { "type": "string", "description": "Optional agent identifier for dev-only virtual cursor attribution." },
+                    "agentLabel": { "type": "string", "description": "Optional display label for the agent cursor." }
+                },
+                "required": ["patch"]
+            }
+        }),
+        json!({
+            "name": "dispatch_ui_action",
+            "description": "Bridge v2: Interacts with the active UI (click, hover, move, type, wheel, key) by selector, data-bridge-id, accessible text, or viewport coordinates, driving the dev-only multi-agent cursor automatically.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "description": "Action type: click, hover, move, type, wheel, key." },
+                    "selector": { "type": "string", "description": "Optional CSS selector for target element." },
+                    "bridgeId": { "type": "string", "description": "Optional data-bridge-id attribute value." },
+                    "text": { "type": "string", "description": "Optional visible button/tab/control label to match." },
+                    "x": { "type": "number", "description": "Optional viewport X coordinate." },
+                    "y": { "type": "number", "description": "Optional viewport Y coordinate." },
+                    "value": { "type": "string", "description": "Text value for 'type' action." },
+                    "key": { "type": "string", "description": "Key name for 'key' action (e.g., Escape, Enter)." },
+                    "deltaY": { "type": "number", "description": "Wheel deltaY for 'wheel' zoom/scroll action." },
+                    "agentId": { "type": "string", "description": "Optional agent ID (default: antigravity) for multi-agent cursor tracking." },
+                    "agentLabel": { "type": "string", "description": "Optional agent display label." },
+                    "agentAccent": { "type": "string", "description": "Optional cursor accent: fusion, amber, emerald, or violet." }
+                },
+                "required": ["action"]
             }
         }),
         json!({
@@ -618,10 +675,39 @@ pub fn build_tools_list(include_debug_tools: bool) -> Vec<Value> {
             "description": "Read-only snapshot of live active system colony state (bodies, depots, carriers, plans).",
             "inputSchema": { "type": "object", "properties": {} }
         }),
+        json!({
+            "name": "lookup_journal_entity",
+            "description": "Read-only entity lookup fan-out across AI-Relic's local SQLite tables (NPC encounters & dossiers, systems, bodies, stations, factions, missions, incidents, carriers, crew, costs).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "Name or search term (e.g. 'Ariel', 'YKE Technologies', 'Evangelisti Reach')." },
+                    "limit": { "type": "integer", "description": "Max matches per category (default 15, max 50)." }
+                },
+                "required": ["query"]
+            }
+        }),
+        json!({
+            "name": "query_journal_events",
+            "description": "Bounded read-only structured query over recent local Elite Dangerous Journal.*.log files (supports eventTypes, text, system, fromTs, toTs, limit, contextLines, maxFiles).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "eventTypes": { "type": "array", "items": { "type": "string" }, "description": "Optional event names to match (e.g. ['ShipTargeted', 'SendText'])." },
+                    "text": { "type": "string", "description": "Case-insensitive substring match against event JSON." },
+                    "system": { "type": "string", "description": "Optional star system name filter." },
+                    "fromTs": { "type": "string", "description": "Optional inclusive ISO-8601 start timestamp." },
+                    "toTs": { "type": "string", "description": "Optional inclusive ISO-8601 end timestamp." },
+                    "limit": { "type": "integer", "description": "Max matching events (default 50, max 200)." },
+                    "contextLines": { "type": "integer", "description": "Surrounding events before/after each match (0..5)." },
+                    "maxFiles": { "type": "integer", "description": "Max newest journal files to scan (default 15, max 100)." }
+                }
+            }
+        }),
     ];
 
     if include_debug_tools {
-        #[cfg(debug_assertions)]
+        #[cfg(all(debug_assertions, feature = "ai-core"))]
         {
             tools.extend(crate::ai_core::dev_mcp::debug_tool_definitions());
         }
@@ -999,6 +1085,44 @@ fn handle_get_hip88323_context_tool(id: Value, conn: &rusqlite::Connection) -> V
     mcp_text_ok(id, &summary.to_string())
 }
 
+fn handle_lookup_journal_entity_tool(
+    id: Value,
+    args: &Value,
+    conn: &rusqlite::Connection,
+) -> Value {
+    let query = args
+        .get("query")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let limit = args
+        .get("limit")
+        .and_then(Value::as_u64)
+        .map(|n| n as usize);
+    match crate::db::lookup_journal_entity(conn, query, limit) {
+        Ok(res) => match serde_json::to_string(&res) {
+            Ok(text) => mcp_text_ok(id, &text),
+            Err(e) => mcp_text_err(id, &format!("serialize lookup result: {e}")),
+        },
+        Err(e) => mcp_text_err(id, &e),
+    }
+}
+
+fn handle_query_journal_events_tool(
+    id: Value,
+    args: &Value,
+    dir: &std::path::Path,
+) -> Value {
+    let filter: crate::journal::query::JournalEventQueryFilter =
+        serde_json::from_value(args.clone()).unwrap_or_default();
+    match crate::journal::query::query_journal_events(dir, &filter) {
+        Ok(res) => match serde_json::to_string(&res) {
+            Ok(text) => mcp_text_ok(id, &text),
+            Err(e) => mcp_text_err(id, &format!("serialize journal query result: {e}")),
+        },
+        Err(e) => mcp_text_err(id, &e),
+    }
+}
+
 async fn handle_tool_call(app: &AppHandle, id: Value, tool_name: &str, args: &Value) -> Value {
     let state = app.state::<AppState>();
     match tool_name {
@@ -1064,6 +1188,53 @@ async fn handle_tool_call(app: &AppHandle, id: Value, tool_name: &str, args: &Va
                 request_frontend_action(app, "navigate_view", fwd_args, Duration::from_secs(5))
             })
             .await
+        }
+        "scroll_view" => {
+            match request_frontend_action(app, "scroll_view", args.clone(), Duration::from_secs(5))
+                .await
+            {
+                Ok(v) => mcp_text_ok(id, &v.to_string()),
+                Err(e) => mcp_text_err(id, &e),
+            }
+        }
+        "get_view_telemetry" => {
+            match request_frontend_action(
+                app,
+                "get_view_telemetry",
+                args.clone(),
+                Duration::from_secs(5),
+            )
+            .await
+            {
+                Ok(v) => mcp_text_ok(id, &v.to_string()),
+                Err(e) => mcp_text_err(id, &e),
+            }
+        }
+        "set_view_filter" => {
+            match request_frontend_action(
+                app,
+                "set_view_filter",
+                args.clone(),
+                Duration::from_secs(5),
+            )
+            .await
+            {
+                Ok(v) => mcp_text_ok(id, &v.to_string()),
+                Err(e) => mcp_text_err(id, &e),
+            }
+        }
+        "dispatch_ui_action" => {
+            match request_frontend_action(
+                app,
+                "dispatch_ui_action",
+                args.clone(),
+                Duration::from_secs(5),
+            )
+            .await
+            {
+                Ok(v) => mcp_text_ok(id, &v.to_string()),
+                Err(e) => mcp_text_err(id, &e),
+            }
         }
         "capture_view" => {
             let (restore, include_xray) = parse_capture_view_args(args);
@@ -1191,8 +1362,19 @@ async fn handle_tool_call(app: &AppHandle, id: Value, tool_name: &str, args: &Va
             Ok(conn) => handle_get_hip88323_context_tool(id, &conn),
             Err(_) => mcp_text_ok(id, &json!({ "error": "db lock poisoned" }).to_string()),
         }
+        "lookup_journal_entity" => match state.db.lock() {
+            Ok(conn) => handle_lookup_journal_entity_tool(id, args, &conn),
+            Err(_) => mcp_text_err(id, "db lock poisoned"),
+        }
+        "query_journal_events" => {
+            let dir = match state.db.lock() {
+                Ok(conn) => crate::journal::resolve_journal_dir(&conn),
+                Err(_) => return mcp_text_err(id, "db lock poisoned"),
+            };
+            handle_query_journal_events_tool(id, args, &dir)
+        }
         _ => {
-            #[cfg(debug_assertions)]
+            #[cfg(all(debug_assertions, feature = "ai-core"))]
             {
                 if let Some(res) =
                     crate::ai_core::dev_mcp::handle_debug_tool_call(app, id.clone(), tool_name, args)
@@ -1377,9 +1559,12 @@ mod tests {
         assert!(names.contains(&"get_bridge_status"));
         assert!(names.contains(&"get_ui_state"));
         assert!(names.contains(&"navigate_view"));
+        assert!(names.contains(&"scroll_view"));
         assert!(names.contains(&"capture_view"));
         assert!(names.contains(&"read_diagnostics"));
         assert!(names.contains(&"get_hip88323_context"));
+        assert!(names.contains(&"lookup_journal_entity"));
+        assert!(names.contains(&"query_journal_events"));
         assert!(!names.contains(&"query_nadir"));
         assert!(!names.contains(&"read_relic_forum"));
         assert!(!names.contains(&"post_relic_forum"));
@@ -1554,5 +1739,20 @@ mod tests {
         assert!(body.get("activeDepots").is_some());
         assert!(body.get("carriers").is_some());
         assert!(body.get("plans").is_some());
+    }
+
+    #[test]
+    fn plan69_bridge_lookup_and_journal_tools_return_structured_json() {
+        let conn = rusqlite::Connection::open_in_memory().expect("in-memory sqlite");
+        crate::db::initialize_schema_and_seed(&conn).expect("schema and seed");
+        let resp = handle_lookup_journal_entity_tool(
+            json!(120),
+            &json!({ "query": "HIP 88323", "limit": 5 }),
+            &conn,
+        );
+        assert!(resp["result"].get("isError").is_none());
+        let body: Value = serde_json::from_str(extract_mcp_text(&resp)).unwrap();
+        assert_eq!(body["query"], "HIP 88323");
+        assert!(body["totalMatches"].as_u64().unwrap_or(0) > 0);
     }
 }

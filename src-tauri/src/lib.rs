@@ -1,8 +1,10 @@
+#[cfg(feature = "ai-core")]
 pub mod ai_core;
 pub mod auth;
 pub mod capture;
 pub mod commands;
 pub mod config_registry;
+#[cfg(any(debug_assertions, feature = "dev-bridge"))]
 pub mod control_bridge;
 pub mod crypto;
 pub mod db;
@@ -13,6 +15,7 @@ pub mod math;
 pub mod sourcing;
 pub mod sync;
 
+#[cfg(feature = "ai-core")]
 use crate::ai_core::AiCoreRuntime;
 use crate::auth::discord_ytec;
 use crate::journal::{status::LiveTelemetryRuntime, JournalRuntime};
@@ -23,10 +26,12 @@ pub struct AppState {
     pub db: Mutex<rusqlite::Connection>,
     pub db_path: std::path::PathBuf,
     pub journal: Mutex<JournalRuntime>,
+    #[cfg(feature = "ai-core")]
     pub ai_core: Mutex<AiCoreRuntime>,
     pub live_telemetry: Mutex<LiveTelemetryRuntime>,
+    #[cfg(any(debug_assertions, feature = "dev-bridge"))]
     pub control_bridge: control_bridge::ControlBridgeMutex,
-    #[cfg(debug_assertions)]
+    #[cfg(all(debug_assertions, feature = "ai-core"))]
     pub dev_mcp: ai_core::dev_mcp::DevMcpMutex,
 }
 
@@ -55,6 +60,7 @@ pub fn log_boot_stage(t0: std::time::Instant, stage: &str) {
 /// Spawns a non-blocking worker thread to SHA-256 verify and start the local `llama-server`
 /// sidecar ONLY when the active account has explicitly opted in and artifacts exist on disk.
 /// Releases `AppState::ai_core` before hashing the 2.6 GB GGUF so the UI never freezes on boot.
+#[cfg(feature = "ai-core")]
 pub fn spawn_ai_core_autostart(app: tauri::AppHandle) {
     let (compute_mode, bin_sha, mod_sha) = {
         let state = app.state::<AppState>();
@@ -134,6 +140,7 @@ pub fn spawn_ai_core_autostart(app: tauri::AppHandle) {
 /// Nadir is disabled or sleep-time compute is off. Otherwise it runs a pass only when Plan 29's
 /// background-compute rule allows it (game closed or docked, no memory pressure), the sidecar is
 /// already running, and no commander request is active or recent. It never starts the sidecar.
+#[cfg(feature = "ai-core")]
 pub fn spawn_nadir_sleep_daemon(app: tauri::AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_secs(60));
@@ -195,6 +202,7 @@ pub fn spawn_nadir_sleep_daemon(app: tauri::AppHandle) {
 /// Plan 29 M29.2 / M29.5 — idle-unload timer plus voice teardown on memory pressure.
 /// Sleeps 30 s between ticks and does no work while Nadir is disabled (Zero-AI Mode), so it never
 /// starts the sidecar, voice processes, or any sampling loop while AI is off.
+#[cfg(feature = "ai-core")]
 pub fn spawn_ai_core_idle_watchdog(app: tauri::AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_secs(30));
@@ -248,51 +256,64 @@ pub fn run() {
                 .map_err(|e| format!("Failed to initialize SQLite database: {e}"))?;
             log_boot_stage(t0, "setup: sqlite opened & pruned");
 
-            // AI Core respects per-account persisted opt-in flag; strictly OFF by default for new accounts
+            // Resolve active account for optional feature runtimes (AI Core & Control Bridge)
             let pilot = db::load_pilot_state(&conn).unwrap_or_default();
             let session = discord_ytec::load_session();
             let active_user_id = db::resolve_active_profile(&conn, session.as_ref(), &pilot)
                 .map(|p| p.user_id)
                 .unwrap_or_else(|_| "local:default".to_string());
-            let ai_prefs = db::load_account_ai_core_prefs(&conn, &active_user_id);
 
-            let mut ai_rt = AiCoreRuntime::default();
-            ai_rt.apply_account_prefs(&active_user_id, &ai_prefs);
-            ai_rt.apply_budget_prefs(db::load_account_ai_budget_prefs(&conn, &active_user_id));
-            let should_autostart = ai_rt.enabled;
+            #[cfg(feature = "ai-core")]
+            let (ai_rt, should_autostart) = {
+                let ai_prefs = db::load_account_ai_core_prefs(&conn, &active_user_id);
+                let mut rt = AiCoreRuntime::default();
+                rt.apply_account_prefs(&active_user_id, &ai_prefs);
+                rt.apply_budget_prefs(db::load_account_ai_budget_prefs(&conn, &active_user_id));
+                let autostart = rt.enabled;
+                (rt, autostart)
+            };
 
             let (privacy_mode, pace_factor) = journal::status::load_telemetry_prefs(&conn);
             let live_rt = LiveTelemetryRuntime::new(privacy_mode, pace_factor);
 
-            let cb_prefs = db::load_account_control_bridge_prefs(&conn, &active_user_id);
-            let mut cb_rt = control_bridge::ControlBridgeRuntime::default();
-            cb_rt.account_user_id = active_user_id.clone();
-            cb_rt.port = cb_prefs.port;
+            #[cfg(any(debug_assertions, feature = "dev-bridge"))]
+            let cb_rt = {
+                let cb_prefs = db::load_account_control_bridge_prefs(&conn, &active_user_id);
+                let mut rt = control_bridge::ControlBridgeRuntime::default();
+                rt.account_user_id = active_user_id.clone();
+                rt.port = cb_prefs.port;
+                rt
+            };
+            let _ = &active_user_id;
 
             app.manage(AppState {
                 db: Mutex::new(conn),
                 db_path,
                 journal: Mutex::new(JournalRuntime::default()),
+                #[cfg(feature = "ai-core")]
                 ai_core: Mutex::new(ai_rt),
                 live_telemetry: Mutex::new(live_rt),
+                #[cfg(any(debug_assertions, feature = "dev-bridge"))]
                 control_bridge: Mutex::new(cb_rt),
-                #[cfg(debug_assertions)]
+                #[cfg(all(debug_assertions, feature = "ai-core"))]
                 dev_mcp: Mutex::new(ai_core::dev_mcp::DevMcpRuntime::default()),
             });
 
-            // Plan 53 M53.1: sync Local Control Bridge to active account prefs & clean stale discovery file on background task
+            // Plan 53 M53.1 / Plan 86 M86.1: sync Local Control Bridge only when compiled in
+            #[cfg(any(debug_assertions, feature = "dev-bridge"))]
             control_bridge::spawn_sync_control_bridge_to_active_account(app.handle().clone());
 
-            if should_autostart {
-                spawn_ai_core_autostart(app.handle().clone());
-                log_boot_stage(t0, "setup: ai_core autostart spawned (non-blocking)");
+            #[cfg(feature = "ai-core")]
+            {
+                if should_autostart {
+                    spawn_ai_core_autostart(app.handle().clone());
+                    log_boot_stage(t0, "setup: ai_core autostart spawned (non-blocking)");
+                }
+                // Plan 29 M29.2: lightweight idle-unload timer (30 s tick, no VRAM/process polling).
+                spawn_ai_core_idle_watchdog(app.handle().clone());
+                // Plan 34 M34.2: sleep-time compute daemon (60 s tick; idle unless enabled).
+                spawn_nadir_sleep_daemon(app.handle().clone());
             }
-
-            // Plan 29 M29.2: lightweight idle-unload timer (30 s tick, no VRAM/process polling).
-            spawn_ai_core_idle_watchdog(app.handle().clone());
-
-            // Plan 34 M34.2: sleep-time compute daemon (60 s tick; idle unless enabled).
-            spawn_nadir_sleep_daemon(app.handle().clone());
 
             // Start read-only local ED journal & F10 screenshot watchers on background threads
             journal::start_watcher(app.handle().clone());
@@ -415,12 +436,15 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 if tokio::signal::ctrl_c().await.is_ok() {
                     if let Some(state) = ctrlc_handle.try_state::<AppState>() {
+                        #[cfg(feature = "ai-core")]
                         if let Ok(mut ai) = state.ai_core.lock() {
                             ai.stop_sidecar();
                         }
+                        #[cfg(any(debug_assertions, feature = "dev-bridge"))]
                         if let Ok(mut cb) = state.control_bridge.lock() {
                             cb.stop();
                         }
+                        let _ = &state;
                     }
                     ctrlc_handle.exit(0);
                 }
@@ -428,6 +452,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::get_build_capabilities,
             commands::get_system_snapshot,
             commands::get_active_profile,
             commands::update_user_profile,
@@ -442,6 +467,7 @@ pub fn run() {
             commands::delete_plan_item,
             commands::update_body_slots,
             commands::set_depot_build_type,
+            commands::set_depot_plan_link,
             commands::bind_station_to_body,
             commands::bind_signal_to_body,
             commands::sync_hip_88323_public_assets,
@@ -593,9 +619,41 @@ pub fn run() {
             commands::get_hangar_ships,
             commands::get_stored_modules,
             commands::backfill_hangar,
-            // Plan 44 — BGS mission influence ledger.
+            // Plan 44 & 76 — BGS mission influence ledger & dedicated Missions tab.
             commands::get_mission_ledger,
             commands::backfill_bgs_missions,
+            commands::set_mission_squadron_visibility,
+            commands::set_missions_master_visibility,
+            // Plan 78 — Unified Corporation Contribution, Rewards & Promotions (local-first).
+            commands::get_corporation_overview,
+            commands::set_corporation_sharing_settings,
+            commands::record_corp_promotion,
+            commands::record_corp_recognition,
+            commands::create_corp_objective,
+            commands::toggle_corp_objective_opt_in,
+            commands::delete_corp_objective,
+            // Plan 87 + Plan 88 — YKE Technologies Squadron Initiatives, Flight Logs, Events & Architect Approvals.
+            commands::list_ytec_members_admin,
+            commands::set_ytec_member_approval,
+            commands::get_squadron_roleplay_bundle,
+            commands::upsert_squadron_initiative,
+            commands::delete_squadron_initiative,
+            commands::create_flight_log_entry,
+            commands::update_flight_log_entry,
+            commands::delete_flight_log_entry,
+            commands::upsert_squadron_event,
+            commands::set_squadron_event_rsvp,
+            commands::delete_squadron_event,
+            // Plan 69 — App-based journal entity lookup & bounded structured event query.
+            commands::lookup_journal_entity,
+            commands::query_journal_events,
+            // Plan 50 — Galactic Map real-data Colony Reach (15-30 LY expansion bubble).
+            commands::query_colony_reach_candidates,
+            // Plan 79 — Universal Galactic Map journal cartography (visited systems, live ship, trail, assets, missions).
+            commands::get_galaxy_journal_context,
+            // Plan 82 — FinTech Trade Desk (two-sided local order book + double-entry commodity treasury).
+            commands::get_trade_market_book,
+            commands::get_commodity_treasury,
             // Plan 45 — colonization timeline.
             commands::get_colonization_timeline,
             commands::backfill_colonization_timeline,
@@ -636,12 +694,15 @@ pub fn run() {
                 tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
             ) {
                 if let Some(state) = app_handle.try_state::<AppState>() {
+                    #[cfg(feature = "ai-core")]
                     if let Ok(mut ai) = state.ai_core.lock() {
                         ai.stop_sidecar();
                     }
+                    #[cfg(any(debug_assertions, feature = "dev-bridge"))]
                     if let Ok(mut cb) = state.control_bridge.lock() {
                         cb.stop();
                     }
+                    let _ = &state;
                 }
             }
         });

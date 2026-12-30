@@ -1,7 +1,7 @@
 ---
 id: "68"
 title: "Dynamic Active-System Labels & Body-Name Prefix Sweep"
-status: backlog
+status: completed
 target_version: "v1.6.4"
 priority: p2
 ai_connectivity: low
@@ -11,7 +11,7 @@ depends_on:
   - "[[64-new-user-onboarding-account-screen-and-approval-ux]]"
 shipped_modules: []
 tags: [plan, grok, multi-system, labels, hip-88323, ui]
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 ## Antigravity Prompt (Copy & Paste)

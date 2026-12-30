@@ -9,24 +9,24 @@ properties:
   id:
     displayName: "#"
   title:
-    displayName: "Plan"
+    displayName: Plan
   status:
-    displayName: "Status"
+    displayName: Status
   priority:
-    displayName: "Priority"
+    displayName: Priority
   ai_connectivity:
-    displayName: "AI Impact"
+    displayName: AI Impact
   target_version:
-    displayName: "Target"
+    displayName: Target
   depends_on:
-    displayName: "Depends On"
+    displayName: Depends On
   shipped_modules:
-    displayName: "Shipped Modules"
+    displayName: Shipped Modules
   updated:
-    displayName: "Updated"
+    displayName: Updated
 views:
   - type: table
-    name: "Backlog (Not Completed)"
+    name: Backlog (Not Completed)
     filters:
       and:
         - status != "done"
@@ -42,7 +42,7 @@ views:
       - property: id
         direction: ASC
   - type: table
-    name: "Completed"
+    name: Completed
     filters:
       and:
         - status == "done"
@@ -57,7 +57,7 @@ views:
       - property: id
         direction: ASC
   - type: table
-    name: "All Plans"
+    name: All Plans
     order:
       - id
       - file.folder
@@ -70,7 +70,7 @@ views:
       - property: id
         direction: ASC
   - type: table
-    name: "AI Connectivity Priority"
+    name: AI Connectivity Priority
     filters:
       or:
         - ai_connectivity == "core"

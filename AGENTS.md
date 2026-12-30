@@ -45,9 +45,9 @@ Every architectural, mathematical, and visual decision is self-contained inside 
 ## Commands & Workflow (Windows PowerShell 5.1)
 
 - **Shell:** PowerShell 5.1 on Windows. Never emit bash syntax (`&&`, `export`, `rm -rf`, heredocs); chain commands with `;`. Use `npm.cmd` / `npx.cmd` so PowerShell execution policy does not block `.ps1` shims.
-- **16 GB RAM & Elite Dangerous Rule:** Pass `--jobs 4` to `cargo` commands, and **do not run `cargo` or `npm` builds/tests while `EliteDangerous64.exe` is running**.
+- **16 GB RAM & Elite Dangerous Rule:** Pass `--jobs 4` to `cargo` commands, and **do not run `cargo` builds/tests, `npm` builds, or `vitest` while `EliteDangerous64.exe` is running**. Exception: pure read-only `npx.cmd tsc --noEmit` (~300–450 MB RAM, ~3 s, no writes to `dist/` or `target/`) IS permitted while Elite is running (unless an active build/link is already running) so frontend type mismatches are caught before full rebuilds.
 - **Commands (from repo root):**
   - Dev: `npm.cmd run dev` | App: `npm.cmd run tauri dev`
   - Frontend typecheck / tests / build: `npx.cmd tsc --noEmit` | `npx.cmd vitest run` | `npm.cmd run build`
   - Rust check / tests: `cargo check --manifest-path src-tauri\Cargo.toml --all-targets --jobs 4` | `cargo test --manifest-path src-tauri\Cargo.toml --jobs 4`
-- **Discipline:** Read files before editing; never invent paths, symbols, or APIs; make small targeted edits; report real command output and never claim a build or test passed without running it.
+- **Discipline:** Read files before editing; never invent paths, symbols, or APIs; verify every imported `ipc.ts` function signature before calling it, grep the whole file for every removed identifier after refactoring, and read TypeScript interfaces all the way through their closing `}` before authoring test fixtures; run `npx.cmd tsc --noEmit` after every TypeScript edit batch; report real command output and never claim a build or test passed without running it.

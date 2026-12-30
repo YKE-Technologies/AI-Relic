@@ -4,12 +4,18 @@ export type DataLayer = "local" | "global";
 
 export type NavSection =
   | "dashboard"
+  | "missions"
+  | "passengers"
+  | "trade"
   | "galaxy"
   | "orrery2d"
   | "map3d"
   | "planetary"
+  | "planning"
+  | "hauling"
   | "construction"
   | "mining"
+  | "engineering"
   | "commodities"
   | "carriers"
   | "factions"
@@ -548,6 +554,14 @@ export interface PilotKinematicAnchor {
   updatedAt: string;
 }
 
+/** Plan 80 (M80.1): local-only active in-game wing state from journal events. */
+export interface ActiveWingState {
+  inWing: boolean;
+  members: string[];
+  pendingInvites: string[];
+  updatedAt?: string | null;
+}
+
 export interface LiveTelemetrySnapshot {
   selfAnchor: PilotKinematicAnchor | null;
   remoteAnchors: PilotKinematicAnchor[];
@@ -559,6 +573,8 @@ export interface LiveTelemetrySnapshot {
   shipVoiceSeq?: number;
   /** Plan 49 - live cockpit readout from Status.json (local only). */
   cockpit?: CockpitStatus | null;
+  /** Plan 80 - local-only in-game wing state (WingJoin/WingAdd/WingLeave/WingInvite). */
+  activeWing?: ActiveWingState | null;
 }
 
 /** Plan 49 - Status.json cockpit fields. 'pips' are raw half-pips [SYS, ENG, WEP] (8 = 4 pips). */
@@ -1215,6 +1231,30 @@ export interface MissionEffect {
   reputationTrend?: string | null;
 }
 
+export interface MissionMaterialReward {
+  name: string;
+  localisedName?: string | null;
+  category?: string | null;
+  categoryLocalised?: string | null;
+  count: number;
+}
+
+export interface MissionCommodityReward {
+  name: string;
+  localisedName?: string | null;
+  count: number;
+}
+
+/** Plan 76 M76.6: flat local per-pilot mission counts and totals. */
+export interface PilotMissionSummary {
+  activeCount: number;
+  completedCount: number;
+  failedCount: number;
+  abandonedCount: number;
+  totalRewardCredits: number;
+  totalDonatedCredits: number;
+}
+
 export interface MissionRecord {
   /** Decimal text: the colonisation placeholder id exceeds JavaScript's safe integer range. */
   missionId: string;
@@ -1229,6 +1269,12 @@ export interface MissionRecord {
   commodity?: string | null;
   commodityCount?: number | null;
   reward?: number | null;
+  donation?: string | null;
+  donated?: number | null;
+  materialsReward?: MissionMaterialReward[];
+  commodityReward?: MissionCommodityReward[];
+  passengerMission?: boolean | null;
+  squadronVisible?: boolean | null;
   expiry?: string | null;
   wing: boolean;
   status: MissionStatus | string;
@@ -1264,6 +1310,102 @@ export interface MissionLedger {
   completedMissions: number;
   completionsInWindow: number;
   backfillDone: boolean;
+  summary?: PilotMissionSummary;
+  squadronVisibleMaster?: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Plan 78: Unified Corporation Contribution, Rewards & Promotions (local-first)
+// ---------------------------------------------------------------------------
+
+export interface CorporationSharingSettings {
+  colonization: boolean;
+  mining: boolean;
+  missions: boolean;
+  payouts: boolean;
+  missionsMasterVisible: boolean;
+}
+
+export interface CorporationSharingPatch {
+  colonization?: boolean;
+  mining?: boolean;
+  missions?: boolean;
+  payouts?: boolean;
+}
+
+export interface LocalContributionSummary {
+  colonyTons: number;
+  colonyDeliveries: number;
+  colonyBuiltSlots: number;
+  miningRefinedTons: number;
+  miningRawCollected: number;
+  miningCoresCracked: number;
+  missionsActive: number;
+  missionsCompleted: number;
+  missionsFailed: number;
+  missionsAbandoned: number;
+  missionsRewardCredits: number;
+  missionsDonatedCredits: number;
+  lastContributionAt?: string | null;
+}
+
+export interface SharedContributionPreview {
+  anyShared: boolean;
+  colonyTons?: number | null;
+  colonyDeliveries?: number | null;
+  miningRefinedTons?: number | null;
+  miningCoresCracked?: number | null;
+  missionsCompleted?: number | null;
+  missionsRewardCredits?: number | null;
+  missionsDonatedCredits?: number | null;
+}
+
+export interface CorpPromotionRecord {
+  id: string;
+  targetCmdr: string;
+  fromRank?: string | null;
+  toRank: string;
+  note?: string | null;
+  recordedBy: string;
+  recordedAt: string;
+}
+
+export interface CorpRecognitionRecord {
+  id: string;
+  targetCmdr: string;
+  title: string;
+  periodLabel?: string | null;
+  note?: string | null;
+  recordedBy: string;
+  recordedAt: string;
+}
+
+export interface CorpObjectiveRecord {
+  id: string;
+  title: string;
+  activity: "colonization" | "mining" | "missions" | string;
+  targetAmount: number;
+  unit: string;
+  deadline?: string | null;
+  optedIn: boolean;
+  currentProgress: number;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface CorporationOverview {
+  window: MissionLedgerWindow | string;
+  since?: string | null;
+  localCmdrName?: string | null;
+  inGameSquadronName?: string | null;
+  inGameSquadronRankName?: string | null;
+  inGameSquadronRankLevel?: number | null;
+  localSummary: LocalContributionSummary;
+  sharedPreview: SharedContributionPreview;
+  sharing: CorporationSharingSettings;
+  promotions: CorpPromotionRecord[];
+  recognitions: CorpRecognitionRecord[];
+  objectives: CorpObjectiveRecord[];
 }
 
 
@@ -1691,4 +1833,204 @@ export interface CostOfMistakesSnapshot {
   categories: CostCategoryTotal[];
   recentEvents: CostEventRow[];
   backfillDone: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Plan 82: FinTech Trade Desk, Commodity Treasury & Regional Macro Planner
+// ---------------------------------------------------------------------------
+
+export interface TradeMarketQuote {
+  marketId: number;
+  systemName: string;
+  stationName: string;
+  stationType: string;
+  padSize: string;
+  distanceLs: number | null;
+  posLy: [number, number, number] | null;
+  symbol: string;
+  name: string;
+  buyPrice: number;
+  sellPrice: number;
+  meanPrice: number;
+  stock: number;
+  demand: number;
+  stockBracket: number;
+  demandBracket: number;
+  producer: boolean;
+  consumer: boolean;
+  updatedAt: string;
+}
+
+export interface MarketTickRecord {
+  marketId: number;
+  symbol: string;
+  buyPrice: number;
+  sellPrice: number;
+  stock: number;
+  demand: number;
+  recordedAt: string;
+}
+
+export interface TradeMarketBook {
+  stationCount: number;
+  quotes: TradeMarketQuote[];
+  ticks: MarketTickRecord[];
+}
+
+export interface CommodityCostBasisRow {
+  symbol: string;
+  name: string;
+  boughtTons: number;
+  boughtCredits: number;
+  soldTons: number;
+  soldCredits: number;
+  weightedAvgBuyCr: number;
+  weightedAvgSellCr: number;
+  realizedPnlCredits: number;
+  openPositionTons: number;
+  carrierStockTons: number;
+}
+
+export interface CommodityTreasurySnapshot {
+  commodities: CommodityCostBasisRow[];
+  totalBoughtCredits: number;
+  totalSoldCredits: number;
+  totalRealizedPnlCredits: number;
+  carrierWeeklyUpkeepCredits: number;
+  totalCarrierCargoTons: number;
+  tradeEventCount: number;
+}
+
+// ---------------------------------------------------------------------------
+// Plan 87: YKE Technologies Corporate Initiatives, Flight Chronicles & Events
+// ---------------------------------------------------------------------------
+
+export interface SquadronInitiative {
+  id: string;
+  code: string;
+  title: string;
+  narrativeBrief: string;
+  division: string;
+  sponsorFaction: string;
+  activityKind: string;
+  targetSystem?: string | null;
+  targetCommodity?: string | null;
+  targetAmount: number;
+  unit: string;
+  autoProgress: number;
+  remoteContribProgress?: number;
+  manualProgress: number;
+  totalProgress: number;
+  synced?: boolean;
+  status: string;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpsertSquadronInitiativeInput {
+  id?: string | null;
+  code?: string | null;
+  title: string;
+  narrativeBrief?: string | null;
+  division?: string | null;
+  sponsorFaction?: string | null;
+  activityKind: string;
+  targetSystem?: string | null;
+  targetCommodity?: string | null;
+  targetAmount: number;
+  unit?: string | null;
+  manualProgress?: number | null;
+  status?: string | null;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  createdBy?: string | null;
+}
+
+export interface FlightLogEntry {
+  id: string;
+  entryKind: string;
+  title: string;
+  body: string;
+  cmdrName: string;
+  division: string;
+  systemName?: string | null;
+  bodyName?: string | null;
+  shipName?: string | null;
+  tags: string[];
+  screenshotPath?: string | null;
+  initiativeId?: string | null;
+  pinned: boolean;
+  squadronShared: boolean;
+  synced?: boolean;
+  loggedAt: string;
+  createdAt: string;
+}
+
+export interface CreateFlightLogInput {
+  entryKind?: string | null;
+  title: string;
+  body: string;
+  cmdrName?: string | null;
+  division?: string | null;
+  systemName?: string | null;
+  bodyName?: string | null;
+  shipName?: string | null;
+  tags?: string[] | null;
+  screenshotPath?: string | null;
+  initiativeId?: string | null;
+  pinned?: boolean | null;
+  squadronShared?: boolean | null;
+  loggedAt?: string | null;
+}
+
+export interface UpdateFlightLogPatch {
+  id: string;
+  title?: string | null;
+  body?: string | null;
+  division?: string | null;
+  pinned?: boolean | null;
+  squadronShared?: boolean | null;
+}
+
+export interface SquadronEventRecord {
+  id: string;
+  title: string;
+  eventKind: string;
+  division: string;
+  hostCmdr: string;
+  stagingSystem?: string | null;
+  stagingStation?: string | null;
+  brief: string;
+  startsAt: string;
+  rsvpStatus: string;
+  goingCount?: number;
+  tentativeCount?: number;
+  synced?: boolean;
+  initiativeId?: string | null;
+  createdAt: string;
+}
+
+export interface UpsertSquadronEventInput {
+  id?: string | null;
+  title: string;
+  eventKind?: string | null;
+  division?: string | null;
+  hostCmdr?: string | null;
+  stagingSystem?: string | null;
+  stagingStation?: string | null;
+  brief?: string | null;
+  startsAt: string;
+  rsvpStatus?: string | null;
+  initiativeId?: string | null;
+}
+
+export interface SquadronRoleplayBundle {
+  initiatives: SquadronInitiative[];
+  flightLogs: FlightLogEntry[];
+  events: SquadronEventRecord[];
+  activeInitiativeCount: number;
+  pinnedLogCount: number;
 }

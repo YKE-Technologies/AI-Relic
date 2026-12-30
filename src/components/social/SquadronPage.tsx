@@ -1,5 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import {
+  Award,
+  BookOpen,
   Check,
   Compass,
   Flag,
@@ -11,48 +14,83 @@ import {
   Save,
   Shield,
   ShieldCheck,
+  Target,
   Trash2,
   X,
 } from "lucide-react";
 import {
   deleteSquadronFaction,
   getSquadronOverview,
+  getSquadronRoleplayBundle,
+  isTauriRuntime,
   listYtecTerritory,
+  syncGlobalState,
   syncYtecTerritory,
   updateSquadronProfile,
   upsertSquadronFaction,
 } from "../../lib/ipc";
+import { useBridgeSubTab } from "../../lib/bridge/useBridgeSubTab";
+import { usePersistedSubTab } from "../../lib/shell/subTabMemory";
 import type {
   SquadronFaction,
   SquadronFactionRole,
   SquadronOverview,
+  SquadronRoleplayBundle,
   YtecTerritorySystem,
 } from "../../lib/types";
 import { useAppStore } from "../../store/appStore";
 import { DynamicSystemProbeDrawer } from "../status/DynamicSystemProbeDrawer";
 import { GalacticRegionsPanel } from "../status/GalacticRegionsPanel";
 import { MissionInfluencePanel } from "../status/MissionInfluencePanel";
+import { CorporationContributionPanel } from "./CorporationContributionPanel";
+import { MemberApprovalsPanel } from "./MemberApprovalsPanel";
+import { SquadronInitiativesPanel } from "./SquadronInitiativesPanel";
+import { FlightChroniclePanel } from "./FlightChroniclePanel";
+
+export type SquadronSubTab = "initiatives" | "chronicle" | "charter" | "contributions";
+const SQUADRON_TABS: readonly SquadronSubTab[] = [
+  "initiatives",
+  "chronicle",
+  "charter",
+  "contributions",
+];
 
 const ROLE_OPTIONS: Array<{
   value: SquadronFactionRole;
   label: string;
   defaultColor: string;
 }> = [
-  { value: "primary", label: "Primary (Squadron Faction)", defaultColor: "#3B9EFF" },
-  { value: "secondary", label: "Secondary (Overseen BGS)", defaultColor: "#4FB39A" },
+  { value: "primary", label: "Primary (Squadron)", defaultColor: "#3B9EFF" },
+  { value: "secondary", label: "Secondary (BGS)", defaultColor: "#4FB39A" },
   { value: "allied", label: "Allied (Coalition)", defaultColor: "#D99B38" },
-  { value: "watch", label: "Watchlist (Monitor)", defaultColor: "#D93848" },
+  { value: "watch", label: "Watchlist", defaultColor: "#D93848" },
 ];
 
 const COLOR_PRESETS = ["#3B9EFF", "#4FB39A", "#D99B38", "#D93848", "#A78BFA", "#6CC6FF"];
 
 export function SquadronPage() {
-  const localOnlyMode = useAppStore((s) => s.snapshot?.localOnlyMode ?? false);
+  const snapshot = useAppStore((s) => s.snapshot);
+  const localOnlyMode = snapshot?.localOnlyMode ?? false;
   const setActiveView = useAppStore((s) => s.setActiveView);
-  const activeProfile = useAppStore((s) => s.snapshot?.activeProfile ?? null);
+  const activeProfile = snapshot?.activeProfile ?? null;
+
+  const [subTab, setSubTab] = usePersistedSubTab<SquadronSubTab>(
+    "squadron",
+    "initiatives",
+    SQUADRON_TABS
+  );
+  useBridgeSubTab("squadron", SQUADRON_TABS, subTab, setSubTab);
 
   const [overview, setOverview] = useState<SquadronOverview | null>(null);
   const [territory, setTerritory] = useState<YtecTerritorySystem[]>([]);
+  const [roleplay, setRoleplay] = useState<SquadronRoleplayBundle>({
+    initiatives: [],
+    flightLogs: [],
+    events: [],
+    activeInitiativeCount: 0,
+    pinnedLogCount: 0,
+  });
+  const [chronicleInitId, setChronicleInitId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -82,16 +120,27 @@ export function SquadronPage() {
     address?: number | null;
   } | null>(null);
 
+  const reloadRoleplay = useCallback(async () => {
+    try {
+      const rp = await getSquadronRoleplayBundle();
+      setRoleplay(rp);
+    } catch {
+      // keep existing state on transient error
+    }
+  }, []);
+
   const refresh = async () => {
     setLoading(true);
     setError(null);
     try {
-      const [ov, terr] = await Promise.all([
+      const [ov, terr, rp] = await Promise.all([
         getSquadronOverview(),
         listYtecTerritory(),
+        getSquadronRoleplayBundle(),
       ]);
       setOverview(ov);
       setTerritory(terr);
+      setRoleplay(rp);
       setCharterDraft({
         tag: ov.squadron.tag,
         name: ov.squadron.name,
@@ -108,7 +157,22 @@ export function SquadronPage() {
 
   useEffect(() => {
     void refresh();
-  }, []);
+    if (!isTauriRuntime()) return;
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    listen("journal://updated", () => {
+      void reloadRoleplay();
+    })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      if (unlisten) unlisten();
+    };
+  }, [reloadRoleplay]);
 
   const factionStats = useMemo(() => {
     const map = new Map<string, { present: number; controlled: number }>();
@@ -244,10 +308,13 @@ export function SquadronPage() {
                   [{overview?.squadron.tag ?? "YTEC"}]
                 </span>
                 <h1 className="text-base font-display font-semibold text-ink">
-                  {overview?.squadron.name ?? "YKE Technologies"} — Squadron Registry
+                  {overview?.squadron.name ?? "YKE Technologies"} — Corporate Operations
                 </h1>
+                <span className="px-1.5 py-0.5 text-micro font-mono-tabular uppercase border border-status-complete/45 bg-status-complete/12 text-status-complete">
+                  Peace is Paramount
+                </span>
                 <span className="px-1.5 py-0.5 text-micro font-mono-tabular uppercase border border-hairline bg-surface-canvas text-ink-secondary">
-                  Account Role: {overview?.memberRole ?? activeProfile?.role ?? "local"}
+                  Role: {overview?.memberRole ?? activeProfile?.role ?? "local"}
                 </span>
               </div>
               <p className="text-xs text-ink-secondary max-w-3xl leading-relaxed">
@@ -283,33 +350,58 @@ export function SquadronPage() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-micro uppercase">
+            <div className="flex items-center gap-1.5 font-mono-tabular text-micro uppercase shrink-0">
               {overview?.canEdit && !editingCharter && (
                 <button
                   type="button"
                   onClick={() => setEditingCharter(true)}
-                  className="px-2.5 py-1.5 border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink hover:border-accent inline-flex items-center gap-1.5 cursor-pointer"
+                  aria-label="Edit Squadron Charter"
+                  title="Edit Squadron Charter"
+                  className="p-1.5 border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink hover:border-accent cursor-pointer transition-colors"
                 >
-                  <Pencil className="w-3 h-3" />
-                  <span>Edit Charter</span>
+                  <Pencil className="w-3.5 h-3.5" />
                 </button>
               )}
               <button
                 type="button"
                 disabled={syncing || localOnlyMode}
-                onClick={() => void handleSyncAllTerritory()}
-                className="px-3 py-1.5 border border-accent/60 bg-accent/15 text-accent-hi hover:bg-accent/25 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                onClick={async () => {
+                  setSyncing(true);
+                  setError(null);
+                  try {
+                    await syncGlobalState();
+                    await reloadRoleplay();
+                    setNotice("Synced Squadron Initiatives, shared Chronicles, Events, and Roster with YKE Technologies Cloud.");
+                  } catch (e) {
+                    setError(e instanceof Error ? e.message : String(e));
+                  } finally {
+                    setSyncing(false);
+                  }
+                }}
+                title="Sync Initiatives, Chronicles, Events & Roster with YKE Technologies Cloud"
+                className="px-2.5 py-1.5 border border-status-complete/55 bg-status-complete/14 text-status-complete hover:bg-status-complete/25 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-40"
               >
                 <RefreshCw className={`w-3 h-3 ${syncing ? "animate-spin" : ""}`} />
-                <span>{syncing ? "Syncing Factions..." : "Sync Multi-Faction Territory"}</span>
+                <span>Sync Cloud</span>
+              </button>
+              <button
+                type="button"
+                disabled={syncing || localOnlyMode}
+                onClick={() => void handleSyncAllTerritory()}
+                title="Sync Multi-Faction Territory from Spansh (read-only)"
+                className="px-2.5 py-1.5 border border-accent/60 bg-accent/15 text-accent-hi hover:bg-accent/25 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-40"
+              >
+                <RefreshCw className={`w-3 h-3 ${syncing ? "animate-spin" : ""}`} />
+                <span>{syncing ? "Syncing..." : "Sync Territory"}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setActiveView("territory")}
-                className="px-2.5 py-1.5 border border-status-complete/50 bg-status-complete/12 text-status-complete hover:bg-status-complete/20 inline-flex items-center gap-1.5 cursor-pointer"
+                title="Open Multi-Faction Territory table"
+                className="px-2.5 py-1.5 border border-status-complete/50 bg-status-complete/12 text-status-complete hover:bg-status-complete/20 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
                 <MapIcon className="w-3 h-3" />
-                <span>Open Territory</span>
+                <span>Territory</span>
               </button>
             </div>
           </div>
@@ -390,7 +482,97 @@ export function SquadronPage() {
               {error}
             </div>
           )}
+
+          {/* Plan 87 M87.2: 4 focused Squadron sub-tabs */}
+          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-hairline font-mono-tabular text-micro uppercase">
+            {(
+              [
+                {
+                  id: "initiatives",
+                  label: "Initiatives & Events",
+                  count: roleplay.activeInitiativeCount,
+                  icon: Target,
+                },
+                {
+                  id: "chronicle",
+                  label: "Flight Logs & Chronicle",
+                  count: roleplay.flightLogs.length,
+                  icon: BookOpen,
+                },
+                {
+                  id: "charter",
+                  label: "Charter & Territory",
+                  count: overview?.factions.length ?? 0,
+                  icon: Flag,
+                },
+                {
+                  id: "contributions",
+                  label: "Corp Ledger & Ranks",
+                  count: null,
+                  icon: Award,
+                },
+              ] as const
+            ).map((t) => {
+              const Icon = t.icon;
+              const active = subTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    if (t.id !== "chronicle") setChronicleInitId(null);
+                    setSubTab(t.id);
+                  }}
+                  aria-pressed={active}
+                  className={`px-3 py-1.5 border inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                    active
+                      ? "border-accent bg-accent/18 text-accent-hi font-semibold"
+                      : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink hover:border-line-strong"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{t.label}</span>
+                  {t.count != null && t.count > 0 && (
+                    <span className="px-1 py-0.2 text-micro border border-hairline bg-surface-panel text-ink">
+                      {t.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </section>
+
+        {subTab === "initiatives" && (
+          <SquadronInitiativesPanel
+            initiatives={roleplay.initiatives}
+            events={roleplay.events}
+            activeSystemName={snapshot?.systemName ?? "HIP 88323"}
+            cmdrName={activeProfile?.cmdrName ?? snapshot?.pilot.cmdrName ?? "Commander"}
+            onReload={reloadRoleplay}
+            onOpenChronicleForInitiative={(initId) => {
+              setChronicleInitId(initId);
+              setSubTab("chronicle");
+            }}
+          />
+        )}
+
+        {subTab === "chronicle" && (
+          <FlightChroniclePanel
+            logs={roleplay.flightLogs}
+            initiatives={roleplay.initiatives}
+            cmdrName={activeProfile?.cmdrName ?? snapshot?.pilot.cmdrName ?? "Commander"}
+            defaultSystem={snapshot?.systemName ?? "HIP 88323"}
+            defaultShip={snapshot?.pilot.shipType ?? null}
+            initialInitiativeId={chronicleInitId}
+            onReload={reloadRoleplay}
+          />
+        )}
+
+        {subTab === "charter" && (
+        <>
+        {/* Plan 88 M88.2: In-app Architect Member Approvals & Role Manager */}
+        <MemberApprovalsPanel canManage={overview?.canEdit ?? false} />
 
         {/* Main 2-Column Layout: Overseen Minor Factions + Dynamic Intake Field Test */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
@@ -446,15 +628,45 @@ export function SquadronPage() {
                             {fac.notes}
                           </p>
                         )}
-                        <div className="text-micro font-mono-tabular text-ink-tertiary">
-                          Territory cache:{" "}
-                          <span className="text-status-complete">
-                            {st?.controlled ?? 0} controlled
-                          </span>{" "}
-                          ·{" "}
-                          <span className="text-accent-hi">
-                            {st?.present ?? 0} present
-                          </span>
+                        <div className="space-y-1 pt-0.5">
+                          <div className="flex items-center justify-between gap-2 text-micro font-mono-tabular text-ink-tertiary">
+                            <span>
+                              Territory:{" "}
+                              <span className="text-status-complete">
+                                {st?.controlled ?? 0} controlled
+                              </span>{" "}
+                              ·{" "}
+                              <span className="text-accent-hi">
+                                {st?.present ?? 0} present
+                              </span>
+                            </span>
+                            {(st?.present ?? 0) > 0 && (
+                              <span className="text-ink-secondary">
+                                {Math.round(
+                                  ((st?.controlled ?? 0) / Math.max(1, st?.present ?? 1)) * 100
+                                )}
+                                % ctrl
+                              </span>
+                            )}
+                          </div>
+                          {(st?.present ?? 0) > 0 && (
+                            <div className="h-1 w-full bg-surface-panel border border-hairline/70 overflow-hidden">
+                              <div
+                                className="h-full"
+                                style={{
+                                  width: `${Math.max(
+                                    3,
+                                    Math.round(
+                                      ((st?.controlled ?? 0) /
+                                        Math.max(1, st?.present ?? 1)) *
+                                        100
+                                    )
+                                  )}%`,
+                                  backgroundColor: fac.accentHex,
+                                }}
+                              />
+                            </div>
+                          )}
                         </div>
                       </div>
 
@@ -629,7 +841,7 @@ export function SquadronPage() {
                     </span>
                   </div>
                   <div className="text-micro text-ink-secondary mt-0.5">
-                    YKE Technologies flagship colony (`560182888811`)
+                    YKE Technologies flagship colony (560182888811)
                   </div>
                 </div>
                 <button
@@ -693,6 +905,13 @@ export function SquadronPage() {
             setActiveProbe({ name: sys.name, address: sys.address })
           }
         />
+        </>
+        )}
+
+        {subTab === "contributions" && (
+          /* Plan 78: Unified Corporation Contribution, Recognition & Promotions (local-first) */
+          <CorporationContributionPanel canEdit={overview?.canEdit ?? true} />
+        )}
       </div>
 
       {activeProbe && (

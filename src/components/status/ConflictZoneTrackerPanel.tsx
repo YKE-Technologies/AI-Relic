@@ -68,6 +68,9 @@ export function ConflictZoneTrackerPanel({
   const systemAddress = useAppStore(
     (s) => s.snapshot?.systemAddress ?? HIP_88323_ADDRESS
   );
+  const activeSystemName = useAppStore(
+    (s) => s.snapshot?.systemName ?? "HIP 88323"
+  );
   const [czState, setCzState] = useState<{
     address: number;
     entries: CzVictoryEntry[];
@@ -162,7 +165,7 @@ export function ConflictZoneTrackerPanel({
               <span className="inline-flex items-center gap-2">
                 <Shield className="w-4 h-4 text-status-complete shrink-0" />
                 <span>
-                  HIP 88323 is currently at peace — no active War, Civil War, or
+                  {activeSystemName} is currently at peace — no active War, Civil War, or
                   Election detected in the latest BGS tick. When two factions
                   equalize Influence, their Conflict Zone scorecard and daily CZ
                   victory tracker will activate here automatically.

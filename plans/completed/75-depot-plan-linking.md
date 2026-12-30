@@ -1,7 +1,7 @@
 ---
 id: "75"
 title: "Real Construction-to-Plan Linking via Depot plan_id"
-status: ready
+status: completed
 approval: pending-dylan
 target_version: "v1.6.5"
 priority: p2
@@ -12,7 +12,7 @@ depends_on:
   - "[[71-global-sync-stale-row-clobber]]"
 shipped_modules: []
 tags: [plan, grok, construction, planning, depots, plan-linking, sync, sqlite, supabase]
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 ## Antigravity Prompt (Copy & Paste)

@@ -1,14 +1,21 @@
 import { useEffect, useState } from "react";
-import { Monitor, Palette, RotateCcw, Sliders, Sparkles, Type, ZoomIn, ZoomOut } from "lucide-react";
+import { Crosshair, Monitor, Palette, RotateCcw, Sliders, Sparkles, Type, ZoomIn, ZoomOut } from "lucide-react";
 import { Badge, Button, Panel, StatReadout } from "../ui";
 import {
+  COCKPIT_CURSOR_PRESETS,
+  resolveEffectiveCursorMode,
+} from "../../lib/cursors/cockpitCursors";
+import {
   UI_TYPEFACE_PRESETS,
+  loadProseMonoPref,
   loadTypefacePref,
+  saveProseMonoPref,
   saveTypefacePref,
   subscribeTypefacePref,
   type UiTypefaceId,
 } from "../../lib/config/typeface";
 import {
+  auditThemeChromaticSeparation,
   fallbackMatchedProfileKeys,
   HIDEABLE_WORKSPACES,
   loadAccountUiPrefs,
@@ -74,18 +81,29 @@ export function UiCustomizationPanel() {
   const [typeface, setTypeface] = useState<UiTypefaceId>(() =>
     loadTypefacePref()
   );
+  const [proseMono, setProseMono] = useState<boolean>(() =>
+    loadProseMonoPref()
+  );
 
   useEffect(() => {
     setPrefs(loadAccountUiPrefs(userId));
   }, [userId]);
 
   useEffect(() => {
-    return subscribeTypefacePref(() => setTypeface(loadTypefacePref()));
+    return subscribeTypefacePref(() => {
+      setTypeface(loadTypefacePref());
+      setProseMono(loadProseMonoPref());
+    });
   }, []);
 
   const selectTypeface = (id: UiTypefaceId) => {
     const next = saveTypefacePref(id);
     setTypeface(next);
+  };
+
+  const toggleProseMono = () => {
+    const next = saveProseMonoPref(!proseMono);
+    setProseMono(next);
   };
 
   const commit = (next: AccountUiPrefs) => {
@@ -117,9 +135,32 @@ export function UiCustomizationPanel() {
   const activeSurfaceHex = prefs.experimentalTheme
     ? getExperimentalThemeSpec(prefs.experimentalTheme).surfaceHex
     : "#101218";
+  const activeAccentHex = prefs.customAccentHex
+    ? validateAccentContrast(prefs.customAccentHex, activeSurfaceHex).clampedHex
+    : prefs.experimentalTheme
+      ? getExperimentalThemeSpec(prefs.experimentalTheme).accentHex
+      : (UI_ACCENT_PALETTES.find((p) => p.id === prefs.palette)?.hex ?? "#3B9EFF");
   const customAccentCheck = prefs.customAccentHex
     ? validateAccentContrast(prefs.customAccentHex, activeSurfaceHex)
     : null;
+  const chromaticCheck = auditThemeChromaticSeparation(
+    activeAccentHex,
+    prefs.experimentalTheme === "ember-flight-deck"
+      ? { active: "#ffe066" }
+      : prefs.experimentalTheme === "verdant-survey"
+        ? { complete: "#74d97b" }
+        : !prefs.experimentalTheme && prefs.palette === "emerald"
+          ? { complete: "#8ce66b" }
+          : !prefs.experimentalTheme && prefs.palette === "crimson"
+            ? { warning: "#ff944d", active: "#f5c04f" }
+            : {}
+  );
+  const signatureThemes = UI_EXPERIMENTAL_THEMES.filter(
+    (t) => t.tier === "signature"
+  );
+  const stylizedThemes = UI_EXPERIMENTAL_THEMES.filter(
+    (t) => t.tier === "experimental"
+  );
   const glowPct = prefs.glowIntensity ?? DEFAULT_GLOW_INTENSITY;
   const scanPct = prefs.scanlineIntensity ?? DEFAULT_SCANLINE_INTENSITY;
   const hudFrame = prefs.hudFrame ?? DEFAULT_HUD_FRAME;
@@ -127,7 +168,7 @@ export function UiCustomizationPanel() {
 
   return (
     <div className="space-y-4">
-      {/* Live HUD Theme Preview Strip (Plan 74 M74.2) */}
+      {/* Live HUD Theme & Chromatic Separation Preview Strip (Plan 74 M74.2 + Plan 85 M85.3) */}
       <Panel
         eyebrow="LIVE HUD PREVIEW"
         title={
@@ -136,11 +177,25 @@ export function UiCustomizationPanel() {
             : UI_ACCENT_PALETTES.find((p) => p.id === prefs.palette)?.name ?? "Containment Monochrome"
         }
         badge={
-          <Badge tone={customAccentCheck?.wasClamped ? "active" : "complete"}>
-            {customAccentCheck
-              ? `D9 ${customAccentCheck.contrastOnSurface.toFixed(1)}:1`
-              : "D9 VERIFIED"}
-          </Badge>
+          <div className="flex items-center gap-1.5">
+            <Badge tone={customAccentCheck?.wasClamped ? "active" : "complete"}>
+              {customAccentCheck
+                ? `D9 ${customAccentCheck.contrastOnSurface.toFixed(1)}:1`
+                : "D9 VERIFIED"}
+            </Badge>
+            <Badge
+              tone={chromaticCheck.ok ? "complete" : "active"}
+              title={
+                chromaticCheck.ok
+                  ? `Accent cleanly separated from status channels (min Δ ${chromaticCheck.minDistance})`
+                  : `Accent is visually close to: ${chromaticCheck.collisions.map((c) => c.channel).join(", ")}`
+              }
+            >
+              {chromaticCheck.ok
+                ? "CHROMATIC CLEAR"
+                : `NEAR ${chromaticCheck.collisions[0]?.channel.toUpperCase()}`}
+            </Badge>
+          </div>
         }
         actions={
           <Button variant="primary" size="sm" icon={<Sparkles className="w-3 h-3" />}>
@@ -148,27 +203,48 @@ export function UiCustomizationPanel() {
           </Button>
         }
       >
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <StatReadout
-            label="HUD Framing"
-            value={hudFrame.toUpperCase()}
-            size="md"
-            sublabel={`Glow ${glowPct}% · Scanlines ${scanPct}%`}
-          />
-          <StatReadout
-            label="Active Density"
-            value={activeDisplayProfile.density.toUpperCase()}
-            size="md"
-            delta={motionMode === "reduced" ? "REDUCED MOTION" : "SYSTEM MOTION"}
-            deltaTone="nominal"
-          />
-          <StatReadout
-            label="Colony Output"
-            value="14,280"
-            unit="t"
-            delta="+6.4%"
-            deltaTone="complete"
-          />
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <StatReadout
+              label="HUD Framing"
+              value={hudFrame.toUpperCase()}
+              size="md"
+              sublabel={`Glow ${glowPct}% · Scanlines ${scanPct}%`}
+            />
+            <StatReadout
+              label="Active Density"
+              value={activeDisplayProfile.density.toUpperCase()}
+              size="md"
+              delta={motionMode === "reduced" ? "REDUCED MOTION" : "SYSTEM MOTION"}
+              deltaTone="nominal"
+            />
+            <StatReadout
+              label="Colony Output"
+              value="14,280"
+              unit="t"
+              delta="+6.4%"
+              deltaTone="complete"
+            />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-hairline/70 font-mono-tabular text-micro">
+            <span className="uppercase tracking-[0.12em] text-ink-tertiary">
+              4-Channel Signal Separation
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="px-2 py-0.5 border border-accent/60 bg-accent/15 text-accent-hi uppercase">
+                Action
+              </span>
+              <span className="px-2 py-0.5 border border-status-complete/55 bg-status-complete/15 text-status-complete uppercase">
+                +23.0M Cr Profit
+              </span>
+              <span className="px-2 py-0.5 border border-status-active/55 bg-status-active/15 text-status-active uppercase">
+                Soon 18m
+              </span>
+              <span className="px-2 py-0.5 border border-status-critical/55 bg-status-critical/15 text-status-warning uppercase">
+                Deficit Alert
+              </span>
+            </div>
+          </div>
         </div>
       </Panel>
       {/* Display & Viewport Per-Monitor Profiles (Plan 30) */}
@@ -578,20 +654,60 @@ export function UiCustomizationPanel() {
           </div>
         </div>
 
-        {/* Experimental Themes (Plan 65 M65.2) */}
+        {/* Signature Cockpit Themes (Plan 65 + Plan 85 M85.3) */}
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-caption uppercase tracking-[0.14em] text-ink-secondary">
-              Experimental Themes
+              Signature Cockpit Themes
             </div>
             {prefs.experimentalTheme && (
               <span className="text-caption font-sans text-ink-muted">
-                Saved preset ({UI_ACCENT_PALETTES.find((p) => p.id === prefs.palette)?.name ?? prefs.palette}) suspended while active
+                Saved palette ({UI_ACCENT_PALETTES.find((p) => p.id === prefs.palette)?.name ?? prefs.palette}) suspended while active
               </span>
             )}
           </div>
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-2">
-            {UI_EXPERIMENTAL_THEMES.map((t) => {
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+            {signatureThemes.map((t) => {
+              const active = prefs.experimentalTheme === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => selectExperimentalTheme(t.id)}
+                  aria-pressed={active}
+                  className={`px-3 py-2 text-left border transition-colors cursor-pointer ${
+                    active
+                      ? "bg-surface-elevated border-accent text-ink"
+                      : "bg-surface-canvas border-hairline text-ink-secondary hover:border-line-strong hover:text-ink"
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 text-caption font-semibold">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: t.accentHex }}
+                    />
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: t.secondaryHex }}
+                    />
+                    <span className="truncate">{t.name}</span>
+                  </div>
+                  <div className="text-caption font-sans text-ink-secondary mt-0.5 leading-snug">
+                    {t.hint}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Stylized & Experimental Themes */}
+        <div className="space-y-1.5">
+          <div className="text-caption uppercase tracking-[0.14em] text-ink-secondary">
+            Stylized Themes
+          </div>
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-2">
+            {stylizedThemes.map((t) => {
               const active = prefs.experimentalTheme === t.id;
               return (
                 <button
@@ -810,6 +926,74 @@ export function UiCustomizationPanel() {
         </div>
       </section>
 
+      {/* Main-Build Custom & Animated Cockpit Cursor Selector (Plan 86 M86.3) */}
+      <section className="relic-panel relic-hud-frame p-4 space-y-3.5 font-mono-tabular">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs uppercase tracking-[0.14em] text-ink">
+            <Crosshair className="w-4 h-4 text-accent" />
+            <span>Cockpit Cursor</span>
+            <span className="px-1.5 py-0.5 text-micro uppercase border border-hairline bg-surface-canvas text-ink-muted">
+              Zero-Lag Hardware SVG
+            </span>
+          </div>
+          {(prefs.cursorStyle ?? "os") !== "os" && (
+            <button
+              type="button"
+              onClick={() => commit({ ...prefs, cursorStyle: "os" })}
+              className="px-2 py-0.5 border border-hairline bg-surface-canvas text-ink-secondary hover:text-accent-hi hover:border-accent/60 text-caption uppercase inline-flex items-center gap-1 cursor-pointer"
+            >
+              <RotateCcw className="w-2.5 h-2.5" />
+              <span>System Default</span>
+            </button>
+          )}
+        </div>
+        <p className="text-caption font-sans text-ink-secondary leading-snug">
+          Pointer tips always stay hardware-rendered for zero input lag. Animated presets add a subtle GPU-composited hover halo that automatically disables itself under Reduced Motion.
+        </p>
+        {resolveEffectiveCursorMode(prefs.cursorStyle ?? "os", prefs.motion ?? "system", false)
+          .degradedForReducedMotion && (
+          <div className="px-3 py-1.5 border border-status-active/45 bg-status-active/10 text-caption text-status-active">
+            Reduced Motion is active: animated halo paused, crisp hardware cursor tip remains active.
+          </div>
+        )}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+          {COCKPIT_CURSOR_PRESETS.map((preset) => {
+            const active = (prefs.cursorStyle ?? "os") === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => commit({ ...prefs, cursorStyle: preset.id })}
+                aria-pressed={active}
+                className={`px-3 py-2.5 text-left border transition-colors cursor-pointer space-y-1 ${
+                  active
+                    ? "bg-surface-elevated border-accent text-ink"
+                    : "bg-surface-canvas border-hairline text-ink-secondary hover:border-line-strong hover:text-ink"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-caption font-semibold text-ink">
+                    {preset.name}
+                  </span>
+                  <span
+                    className={`px-1.5 py-0.5 text-micro uppercase border ${
+                      preset.animated
+                        ? "border-accent/55 bg-accent/12 text-accent-hi"
+                        : "border-hairline bg-surface-panel text-ink-muted"
+                    }`}
+                  >
+                    {preset.animated ? "Animated" : preset.id === "os" ? "OS" : "Static"}
+                  </span>
+                </div>
+                <div className="text-micro font-sans text-ink-secondary leading-snug">
+                  {preset.hint}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
       {/* Offline-Safe Typeface Selector (Plan 63 M63.4) */}
       <section className="relic-panel relic-hud-frame p-4 space-y-3.5 font-mono-tabular">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -832,8 +1016,17 @@ export function UiCustomizationPanel() {
           )}
         </div>
         <p className="text-caption font-sans text-ink-secondary leading-snug">
-          Local Windows/system font stacks applied live with zero network requests (safe for Local-Only Mode).
+          Local Windows/system font stacks applied live with zero network requests (safe for Local-Only Mode). Long-form Lore, Codex, GalNet, and Field Manual dossiers stay in clean humanist sans by default.
         </p>
+        <label className="px-3 py-2 border border-hairline bg-surface-canvas flex items-center justify-between gap-2 text-caption text-ink cursor-pointer">
+          <span>Use monospace font inside Lore, Codex &amp; Field Manual dossiers (when a Mono typeface is active)</span>
+          <input
+            type="checkbox"
+            checked={proseMono}
+            onChange={() => toggleProseMono()}
+            className="accent-[var(--relic-accent)]"
+          />
+        </label>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
           {UI_TYPEFACE_PRESETS.map((preset) => {
             const active = typeface === preset.id;

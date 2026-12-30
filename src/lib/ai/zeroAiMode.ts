@@ -1,11 +1,14 @@
 import type { NavSection } from "../types";
+import { IS_AI_CORE_BUILD } from "../buildFlags";
 
 /**
- * Plan 35 M35.1 — Zero-AI Mode contract helpers (pure, framework-free so Vitest can cover them).
+ * Plan 35 M35.1 + Plan 86 M86.1 — Zero-AI Mode & compile-time isolation helpers
+ * (pure, framework-free so Vitest can cover both main-release and lab profiles).
  *
- * The master switch is the existing per-account opt-in `aiCoreStatus.enabled`
- * (fallback `snapshot.aiCoreEnabled`), persisted by the backend `setAiCoreEnabled`
- * command and OFF by default. There is deliberately no second flag.
+ * In main release builds (`IS_AI_CORE_BUILD === false`), Nadir is compiled out
+ * completely: `resolveAiEnabled` is unconditionally false and Settings > AI Core
+ * is never listed. In lab builds (`VITE_ENABLE_AI_CORE=true`), the per-account
+ * opt-in `aiCoreStatus.enabled` (OFF by default) governs runtime activation.
  */
 
 /** View shown instead of the Nadir (`relic`) tab while Zero-AI Mode is active. */
@@ -16,14 +19,21 @@ export interface AiFlagSource {
   snapshot?: { aiCoreEnabled?: boolean } | null;
 }
 
-/** Resolves the master Nadir opt-in flag. Unknown state counts as OFF (Zero-AI Mode). */
-export function resolveAiEnabled(source: AiFlagSource): boolean {
+/** Resolves the master Nadir opt-in flag. Always false when AI Core is compiled out. */
+export function resolveAiEnabled(
+  source: AiFlagSource,
+  aiCoreCompiled: boolean = IS_AI_CORE_BUILD
+): boolean {
+  if (!aiCoreCompiled) return false;
   return source.aiCoreStatus?.enabled ?? source.snapshot?.aiCoreEnabled ?? false;
 }
 
-/** True when the shell is in Zero-AI Mode (Nadir disabled). */
-export function isZeroAiMode(source: AiFlagSource): boolean {
-  return !resolveAiEnabled(source);
+/** True when the shell is in Zero-AI Mode (Nadir disabled or compiled out). */
+export function isZeroAiMode(
+  source: AiFlagSource,
+  aiCoreCompiled: boolean = IS_AI_CORE_BUILD
+): boolean {
+  return !resolveAiEnabled(source, aiCoreCompiled);
 }
 
 /** Redirects the Nadir tab to a non-AI view while Zero-AI Mode is active; other views pass through. */
@@ -32,9 +42,12 @@ export function redirectViewForAiState(view: NavSection, aiEnabled: boolean): Na
 }
 
 /**
- * Settings > AI Core (Nadir) is listed in every build, release included, because it holds the
- * master Zero-AI Mode switch. It is the single place AI is mentioned while Nadir is off.
+ * Plan 86 M86.1: Settings > AI Core (Nadir) is ONLY listed when the binary/bundle
+ * was explicitly compiled with AI Core (`--lab` / `VITE_ENABLE_AI_CORE=true`).
+ * Default main release builds omit AI settings completely.
  */
-export function shouldListAiCoreSettingsTab(): boolean {
-  return true;
+export function shouldListAiCoreSettingsTab(
+  aiCoreCompiled: boolean = IS_AI_CORE_BUILD
+): boolean {
+  return aiCoreCompiled;
 }

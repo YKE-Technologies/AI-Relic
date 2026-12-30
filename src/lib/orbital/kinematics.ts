@@ -1,4 +1,5 @@
 import type { PilotKinematicAnchor, SystemBody } from "../types";
+import { shortBodyLabel } from "./bodyLabel";
 import {
   SPEED_OF_LIGHT_MPS,
   addVec3,
@@ -247,11 +248,14 @@ export function evaluatePilotTrack(
   anchor: PilotKinematicAnchor,
   bodies: readonly SystemBody[],
   nowEpochS: number,
-  precomputedWorldM?: Map<number, Vec3>
+  precomputedWorldM?: Map<number, Vec3>,
+  systemName?: string
 ): EvaluatedPilotTrack | null {
   if (anchor.mode === "offline" || bodies.length === 0) {
     return null;
   }
+
+  const activeSystemName = systemName?.trim() || "HIP 88323";
 
   const worldM = precomputedWorldM ?? propagateSystemAtEpoch(bodies, nowEpochS);
   const bodyById = new Map(bodies.map((b) => [b.bodyId, b]));
@@ -302,7 +306,7 @@ export function evaluatePilotTrack(
         : altKm >= 1
           ? `${altKm.toFixed(1)} km`
           : `${Math.round(lla.altitudeM)} m`;
-    const shortBody = lla.bodyName.replace(/^HIP 88323\s*/i, "");
+    const shortBody = shortBodyLabel(lla.bodyName, activeSystemName);
     return {
       anchor,
       worldPosM: addVec3(hostPosM, localM),
@@ -327,8 +331,8 @@ export function evaluatePilotTrack(
     const worldPosM = addVec3(originPosM, { x: rOffset, y: rOffset * 0.25, z: 0 });
     const locName =
       anchor.originStationName ??
-      originBody?.name.replace(/^HIP 88323\s*/i, "") ??
-      "HIP 88323";
+      (originBody ? shortBodyLabel(originBody.name, activeSystemName) : null) ??
+      activeSystemName;
     return {
       anchor,
       worldPosM,
@@ -367,11 +371,12 @@ export function evaluatePilotTrack(
       const len = Math.max(1, vec3Length(delta));
       const speedC = leg.speedMps / SPEED_OF_LIGHT_MPS;
       const remLs = leg.remainingM / LIGHT_SECOND_METERS;
-      const destShort = (
+      const destShort = shortBodyLabel(
         anchor.destName ??
-        bodyById.get(anchor.destBodyId)?.name ??
-        `Body #${anchor.destBodyId}`
-      ).replace(/^HIP 88323\s*/i, "");
+          bodyById.get(anchor.destBodyId)?.name ??
+          `Body #${anchor.destBodyId}`,
+        activeSystemName
+      );
       const speedText =
         speedC >= 1
           ? `${speedC.toFixed(speedC >= 10 ? 0 : 1)}c`
@@ -400,8 +405,9 @@ export function evaluatePilotTrack(
   }
 
   // TIER 3: Deep Space Supercruise (Unconstrained — honest sector halo near last anchor)
-  const sectorName =
-    originBody?.name.replace(/^HIP 88323\s*/i, "") ?? "Star A Sector";
+  const sectorName = originBody
+    ? shortBodyLabel(originBody.name, activeSystemName)
+    : activeSystemName || "Star A Sector";
   const haloOffset = Math.max(5e8, (originBody?.radiusM ?? 2_000_000) * 6);
   return {
     anchor,

@@ -1,11 +1,16 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  DEFAULT_PROSE_FONT,
+  PROSE_MONO_STORAGE_KEY,
   TYPEFACE_STORAGE_KEY,
   UI_TYPEFACE_PRESETS,
   applyTypefaceToDocument,
   getTypefacePreset,
+  loadProseMonoPref,
   loadTypefacePref,
   normalizeTypefaceId,
+  resolveProseFont,
+  saveProseMonoPref,
   saveTypefacePref,
 } from "../typeface";
 
@@ -127,7 +132,19 @@ describe("Plan 63 M63.4 — Offline-safe Typeface presets", () => {
       const monoPreset = getTypefacePreset("terminal-mono");
       expect(props.get("--relic-font-sans")).toBe(monoPreset.sans);
       expect(props.get("--relic-font-mono")).toBe(monoPreset.mono);
+      expect(props.get("--relic-font-prose")).toBe(DEFAULT_PROSE_FONT);
       expect(attrs.get("data-ui-typeface")).toBe("terminal-mono");
+      expect(attrs.get("data-prose-mono")).toBe("false");
+
+      // Plan 85 M85.2: opt-in monospace prose override
+      expect(loadProseMonoPref()).toBe(false);
+      expect(resolveProseFont("terminal-mono", false)).toBe(DEFAULT_PROSE_FONT);
+      expect(resolveProseFont("terminal-mono", true)).toBe(monoPreset.mono);
+      saveTypefacePref("terminal-mono");
+      saveProseMonoPref(true);
+      expect(window.localStorage.getItem(PROSE_MONO_STORAGE_KEY)).toBe("1");
+      expect(props.get("--relic-font-prose")).toBe(monoPreset.mono);
+      expect(attrs.get("data-prose-mono")).toBe("true");
     } finally {
       (globalThis as unknown as { document: Document | undefined }).document =
         prevDoc;

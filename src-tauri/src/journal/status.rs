@@ -84,6 +84,9 @@ pub struct LiveTelemetrySnapshot {
     /// Plan 49: live cockpit readout from Status.json (local only, never persisted).
     #[serde(default)]
     pub cockpit: CockpitStatus,
+    /// Plan 80: local in-game wing state from WingJoin/WingAdd/WingLeave/WingInvite.
+    #[serde(default)]
+    pub active_wing: Option<crate::journal::wing::ActiveWingState>,
 }
 
 /// Plan 49: Status.json fields the cockpit strip shows. Every field is optional so a
@@ -197,6 +200,7 @@ impl LiveTelemetryRuntime {
             ship_voice_events: crate::journal::ship_voice::recent_events().0,
             ship_voice_seq: crate::journal::ship_voice::recent_events().1,
             cockpit: self.cockpit.clone(),
+            active_wing: crate::journal::wing::current_state(),
         }
     }
 
@@ -208,6 +212,7 @@ impl LiveTelemetryRuntime {
         pilot: &PilotState,
         profile: &UserProfile,
     ) -> PilotKinematicAnchor {
+        crate::journal::wing::hydrate_if_empty(conn);
         let now_rfc = raw
             .get("timestamp")
             .and_then(Value::as_str)

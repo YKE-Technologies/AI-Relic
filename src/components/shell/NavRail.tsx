@@ -1,11 +1,13 @@
 import { useEffect, useState, type ComponentType } from "react";
+import { listen } from "@tauri-apps/api/event";
 import {
+  Briefcase,
   ChevronDown,
   ChevronRight,
+  ClipboardList,
   Orbit,
   Globe2,
   Compass,
-  Hammer,
   Pickaxe,
   Package,
   Ship,
@@ -13,6 +15,7 @@ import {
   Building2,
   Layers,
   LayoutDashboard,
+  MapPin,
   MessageSquareLock,
   Image,
   Users,
@@ -21,11 +24,18 @@ import {
   Map,
   PanelLeftClose,
   PanelLeftOpen,
-  Sparkles,
+  Telescope,
+  TrendingUp,
+  Truck,
+  Wrench,
 } from "lucide-react";
+import {
+  getMissionLedger,
+  getSquadronRoleplayBundle,
+  isTauriRuntime,
+} from "../../lib/ipc";
 import type { NavSection } from "../../lib/types";
 import {
-  getPaletteSpec,
   loadAccountUiPrefs,
   subscribeAccountUiPrefs,
   type AccountUiPrefs,
@@ -66,25 +76,34 @@ const PRIMARY_GROUPS: NavGroup[] = [
   {
     label: "Maps",
     items: [
-      { id: "galaxy", label: "Galactic Map", icon: Sparkles },
+      { id: "galaxy", label: "Galactic Map", icon: Telescope },
       { id: "map3d", label: "3D Map", icon: Globe2 },
       { id: "orrery2d", label: "2D Orrery", icon: Orbit },
-      { id: "planetary", label: "Planetary", icon: Compass },
+      { id: "planetary", label: "Planetary", icon: MapPin },
     ],
   },
   {
-    label: "Colony Ops",
+    label: "Trailblazers",
     items: [
-      { id: "construction", label: "Construction", icon: Hammer },
-      { id: "commodities", label: "Commodities", icon: Package },
+      { id: "planning", label: "Planning", icon: Compass },
+      { id: "hauling", label: "Hauling", icon: Truck },
       { id: "carriers", label: "Carriers", icon: Ship },
+    ],
+  },
+  {
+    label: "Pilot Ops",
+    items: [
+      { id: "missions", label: "Missions", icon: ClipboardList },
+      { id: "passengers", label: "Passengers", icon: Briefcase },
+      { id: "trade", label: "Trade", icon: TrendingUp },
       { id: "mining", label: "Mining", icon: Pickaxe },
+      { id: "engineering", label: "Engineering", icon: Wrench },
     ],
   },
   {
     label: "System & BGS",
     items: [
-      { id: "economy", label: "Overview", icon: Building2 },
+      { id: "economy", label: "System Economy", icon: Building2 },
       { id: "factions", label: "Factions", icon: Flag },
       { id: "territory", label: "Territory", icon: Map },
     ],
@@ -93,6 +112,7 @@ const PRIMARY_GROUPS: NavGroup[] = [
     label: "Archive",
     items: [
       { id: "archive", label: "Lore Archive", icon: Layers },
+      { id: "commodities", label: "Commodities", icon: Package },
     ],
   },
 ];
@@ -104,7 +124,7 @@ const RELIC_ITEM: NavItem = {
 };
 
 const SOCIAL_ITEMS: NavItem[] = [
-  { id: "comms", label: "Forums", icon: MessageSquareLock },
+  { id: "comms", label: "Comms", icon: MessageSquareLock },
   { id: "gallery", label: "Gallery", icon: Image },
   { id: "squadron", label: "Squadron", icon: Shield },
   { id: "roster", label: "Roster", icon: Users },
@@ -114,6 +134,10 @@ export function NavRail() {
   const activeView = useAppStore((s) => s.activeView);
   const setActiveView = useAppStore((s) => s.setActiveView);
   const commsUnreadCount = useAppStore((s) => s.commsUnreadCount);
+  const activeDepotCount = useAppStore(
+    (s) =>
+      (s.snapshot?.depots ?? []).filter((d) => !d.complete && !d.failed).length
+  );
   const activeLayer = useAppStore((s) => s.activeLayer);
   // Plan 35 M35.1: Zero-AI Mode hides the Nadir nav item and status strip entirely
   const aiCoreEnabled = useAiEnabled();
@@ -131,6 +155,63 @@ export function NavRail() {
   const [compactViewport, setCompactViewport] = useState(
     () => typeof window !== "undefined" && window.innerWidth < 1024
   );
+  // Plan 81 + Plan 87: lightweight active counters for Missions, Passengers & Squadron Initiatives badges.
+  const [missionBadge, setMissionBadge] = useState<{
+    missions: number;
+    passengers: number;
+    urgentMission: boolean;
+    urgentPassenger: boolean;
+  }>({ missions: 0, passengers: 0, urgentMission: false, urgentPassenger: false });
+  const [activeInitiativeCount, setActiveInitiativeCount] = useState<number>(0);
+
+  useEffect(() => {
+    let disposed = false;
+    const refreshBadges = async () => {
+      try {
+        const [ledger, rp] = await Promise.all([
+          getMissionLedger({ window: "7d" }),
+          getSquadronRoleplayBundle().catch(() => null),
+        ]);
+        if (disposed) return;
+        if (rp) setActiveInitiativeCount(rp.activeInitiativeCount);
+        const now = Date.now();
+        const twoHoursMs = 2 * 3600_000;
+        let missions = 0;
+        let passengers = 0;
+        let urgentMission = false;
+        let urgentPassenger = false;
+        for (const m of ledger.activeMissions) {
+          const exp = m.expiry ? Date.parse(m.expiry) : NaN;
+          const urgent = Number.isFinite(exp) && exp - now <= twoHoursMs;
+          if (m.passengerMission === true) {
+            passengers += 1;
+            if (urgent) urgentPassenger = true;
+          } else {
+            missions += 1;
+            if (urgent) urgentMission = true;
+          }
+        }
+        setMissionBadge({ missions, passengers, urgentMission, urgentPassenger });
+      } catch {
+        // Non-blocking badge update
+      }
+    };
+    void refreshBadges();
+    if (!isTauriRuntime()) return;
+    let unlisten: (() => void) | null = null;
+    listen("journal://updated", () => {
+      void refreshBadges();
+    })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+      if (unlisten) unlisten();
+    };
+  }, []);
 
   useEffect(() => {
     setUiPrefs(loadAccountUiPrefs(userId));
@@ -150,12 +231,11 @@ export function NavRail() {
         ? false
         : navCollapsedPref || compactViewport;
   const hiddenSet = new Set(uiPrefs.hiddenWorkspaces);
-  const paletteSpec = getPaletteSpec(uiPrefs.palette);
 
   const activeBarColor =
-    activeLayer === "global" ? paletteSpec.barClass : "bg-ink";
+    activeLayer === "global" ? "bg-accent" : "bg-ink";
   const activeIconColor =
-    activeLayer === "global" ? paletteSpec.textClass : "text-ink";
+    activeLayer === "global" ? "text-accent-hi" : "text-ink";
 
   // Plan 51: the ladder mirrors Plan 39's scale of the active map view.
   const activeScale = mapScaleForView(activeView);
@@ -235,6 +315,51 @@ export function NavRail() {
             } px-1.5 py-0.2 rounded-full bg-status-complete text-action-ink text-caption font-mono-tabular font-bold leading-tight`}
           >
             {commsUnreadCount > 9 ? "9+" : commsUnreadCount}
+          </span>
+        )}
+        {item.id === "hauling" && activeDepotCount > 0 && (
+          <span
+            className={`${
+              navCollapsed ? "absolute top-1 right-1" : "ml-auto"
+            } px-1.5 py-0.2 rounded-full text-micro font-mono-tabular font-semibold leading-tight border border-accent/55 bg-accent/15 text-accent-hi`}
+          >
+            {activeDepotCount}
+          </span>
+        )}
+        {item.id === "missions" && missionBadge.missions > 0 && (
+          <span
+            className={`${
+              navCollapsed ? "absolute top-1 right-1" : "ml-auto"
+            } px-1.5 py-0.2 rounded-full text-micro font-mono-tabular font-semibold leading-tight border ${
+              missionBadge.urgentMission
+                ? "border-status-active/70 bg-status-active/20 text-status-active"
+                : "border-accent/55 bg-accent/15 text-accent-hi"
+            }`}
+          >
+            {missionBadge.missions}
+          </span>
+        )}
+        {item.id === "passengers" && missionBadge.passengers > 0 && (
+          <span
+            className={`${
+              navCollapsed ? "absolute top-1 right-1" : "ml-auto"
+            } px-1.5 py-0.2 rounded-full text-micro font-mono-tabular font-semibold leading-tight border ${
+              missionBadge.urgentPassenger
+                ? "border-status-active/70 bg-status-active/20 text-status-active"
+                : "border-accent/55 bg-accent/15 text-accent-hi"
+            }`}
+          >
+            {missionBadge.passengers}
+          </span>
+        )}
+        {item.id === "squadron" && activeInitiativeCount > 0 && (
+          <span
+            title={`${activeInitiativeCount} active YTEC Squadron Initiative${activeInitiativeCount === 1 ? "" : "s"}`}
+            className={`${
+              navCollapsed ? "absolute top-1 right-1" : "ml-auto"
+            } px-1.5 py-0.2 rounded-full text-micro font-mono-tabular font-semibold leading-tight border border-status-complete/55 bg-status-complete/15 text-status-complete`}
+          >
+            {activeInitiativeCount}
           </span>
         )}
       </button>
@@ -324,7 +449,8 @@ export function NavRail() {
         navCollapsed ? "w-13" : "w-44"
       } relic-navrail bg-surface-panel border-r border-hairline flex flex-col justify-between shrink-0 select-none transition-[width] duration-150`}
     >
-      <nav className="py-2 flex flex-col gap-2 overflow-y-auto min-h-0">
+      {/* Plan 88 M88.1: Pinned top Workspaces bar + Dashboard anchor (never scrolls or clips MAPS) */}
+      <div className="shrink-0 pt-2 pb-1.5 border-b border-hairline/70 flex flex-col gap-1">
         <div
           className={`${
             navCollapsed ? "px-2 justify-center" : "px-3.5 justify-between"
@@ -350,10 +476,13 @@ export function NavRail() {
           </button>
         </div>
 
-        {/* Pinned Top Anchor: Dashboard (no redundant single-item group) */}
+        {/* Pinned Top Anchor: Dashboard */}
         <div className="flex flex-col gap-0.5">
           {renderNavButton(DASHBOARD_ITEM)}
         </div>
+      </div>
+
+      <nav className="py-1.5 flex-1 flex flex-col gap-1.5 overflow-y-auto min-h-0">
 
         {PRIMARY_GROUPS.map((grp) => {
           const groupItems =
@@ -396,23 +525,23 @@ export function NavRail() {
         })}
       </nav>
 
-      {/* Bottom Docked Comms Section (Profile/Account lives in TitleBar Account Pill) */}
-      <div className="flex flex-col">
+      {/* Bottom Docked Squadron Section (Profile/Account lives in TitleBar Account Pill) */}
+      <div className="flex flex-col shrink-0">
         <nav
-          aria-label="Comms"
-          className="border-t border-hairline py-2 flex flex-col gap-0.5 bg-surface-inset"
+          aria-label="Squadron"
+          className="border-t border-hairline py-1.5 flex flex-col gap-0.5 bg-surface-inset"
         >
           {!navCollapsed && (() => {
-            const collapsed = groupCollapse.isCollapsed("Comms");
+            const collapsed = groupCollapse.isCollapsed("Squadron");
             const hasActive = SOCIAL_ITEMS.some((it) => it.id === activeView);
             return (
               <button
                 type="button"
-                onClick={() => groupCollapse.toggle("Comms")}
+                onClick={() => groupCollapse.toggle("Squadron")}
                 className="w-full px-3.5 pb-0.5 flex items-center justify-between text-caption font-mono-tabular uppercase tracking-[0.18em] text-ink-muted hover:text-ink-secondary transition-colors cursor-pointer"
               >
                 <span className="inline-flex items-center gap-1.5">
-                  <span>Comms</span>
+                  <span>Squadron</span>
                   {collapsed && hasActive && (
                     <span className={`w-1.5 h-1.5 rounded-full ${activeBarColor}`} />
                   )}
@@ -425,7 +554,7 @@ export function NavRail() {
               </button>
             );
           })()}
-          {(navCollapsed || !groupCollapse.isCollapsed("Comms")) &&
+          {(navCollapsed || !groupCollapse.isCollapsed("Squadron")) &&
             SOCIAL_ITEMS.filter(
               (it) => !hiddenSet.has(it.id) || it.id === activeView
             ).map((item) => renderNavButton(item))}

@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
+  BookOpen,
   Compass,
   Cpu,
   Flag,
@@ -15,21 +16,30 @@ import {
   Orbit,
   Pickaxe,
   Ship,
+  Target,
   Users,
 } from "lucide-react";
+import { applyPageSubTab } from "../../lib/bridge/controlBridge";
 import {
+  getSquadronRoleplayBundle,
   listGalnetArticles,
   listYtecTerritory,
   type GalnetArticle,
 } from "../../lib/ipc";
+import {
+  computeInitiativeTier,
+  resolveDivisionSpec,
+} from "../../lib/social/corporateDivisions";
 import { formatCommodityDisplayName } from "../../lib/commodities/catalog";
 import { summarizeConstructionCounts } from "../../lib/construction/constructionSummary";
 import { logSilentError } from "../../lib/diagnostics/errorReporter";
 import { aggregateActiveDepots } from "../../lib/trailblazers/planner";
-import type { YtecTerritorySystem } from "../../lib/types";
+import type { SquadronRoleplayBundle, YtecTerritorySystem } from "../../lib/types";
 import { useAppStore } from "../../store/appStore";
 import { AiGate } from "../ai/AiGate";
 import { CareerDashboardPanel } from "../social/CareerDashboardPanel";
+import { GalaxyMapCard } from "../galaxy/GalaxyMapCard";
+import { MagnitudeBarRow } from "../ui";
 
 export function DashboardPage() {
   const snapshot = useAppStore((s) => s.snapshot);
@@ -38,6 +48,7 @@ export function DashboardPage() {
   const setActiveView = useAppStore((s) => s.setActiveView);
   const [recentGalnet, setRecentGalnet] = useState<GalnetArticle[]>([]);
   const [territory, setTerritory] = useState<YtecTerritorySystem[]>([]);
+  const [roleplay, setRoleplay] = useState<SquadronRoleplayBundle | null>(null);
   const [galnetLoadErr, setGalnetLoadErr] = useState<string | null>(null);
   const [territoryLoadErr, setTerritoryLoadErr] = useState<string | null>(null);
 
@@ -60,7 +71,15 @@ export function DashboardPage() {
         logSilentError("dashboard:listYtecTerritory", err);
         setTerritoryLoadErr("Couldn't load squadron territory data.");
       });
+    void getSquadronRoleplayBundle()
+      .then((bundle) => setRoleplay(bundle))
+      .catch(() => {});
   }, []);
+
+  const topInitiatives = useMemo(
+    () => (roleplay?.initiatives ?? []).filter((i) => i.status === "active").slice(0, 2),
+    [roleplay?.initiatives]
+  );
 
   const territoryPulse = useMemo(() => {
     let controlled = 0;
@@ -177,11 +196,19 @@ export function DashboardPage() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveView("construction")}
+              onClick={() => setActiveView("hauling")}
               className="px-3 py-2 border border-hairline bg-surface-canvas text-ink hover:border-accent uppercase inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Hammer className="w-3.5 h-3.5 text-ink-secondary" />
-              <span>Construction</span>
+              <span>Hauling</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveView("planning")}
+              className="px-3 py-2 border border-hairline bg-surface-canvas text-ink hover:border-accent uppercase inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Layers className="w-3.5 h-3.5 text-ink-secondary" />
+              <span>Planning</span>
             </button>
             <button
               type="button"
@@ -202,11 +229,32 @@ export function DashboardPage() {
           </div>
         </section>
 
+        {/* Plan 88 M88.4: Fresh-install Day-1 journal folder guidance */}
+        {journalStatus && journalStatus.filesTracked === 0 && (
+          <section className="relic-panel border-status-active/55 bg-status-active/8 p-3.5 flex flex-wrap items-center justify-between gap-3 font-mono-tabular">
+            <div className="space-y-0.5 text-caption">
+              <div className="text-status-active uppercase tracking-[0.14em] font-semibold">
+                No Elite Dangerous Journals Detected Yet
+              </div>
+              <p className="text-xs font-sans text-ink-secondary">
+                Launch Elite Dangerous once or point AI-Relic to your custom Saved Games folder to populate live ship status, missions, trade markets, and colony hauling automatically.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => useAppStore.getState().openSettingsTab("general")}
+              className="px-3 py-1.5 border border-status-active/60 bg-status-active/15 text-status-active hover:bg-status-active/25 text-micro uppercase cursor-pointer shrink-0"
+            >
+              Configure Journal Folder
+            </button>
+          </section>
+        )}
+
         {/* 4-Column Operational KPI Strip */}
         <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 font-mono-tabular">
           <button
             type="button"
-            onClick={() => setActiveView("construction")}
+            onClick={() => setActiveView("hauling")}
             className="text-left relic-panel relic-hud-frame hover:border-accent/70 p-4 space-y-1 transition-colors cursor-pointer"
           >
             <div className="flex items-center justify-between text-caption uppercase text-ink-secondary">
@@ -280,6 +328,92 @@ export function DashboardPage() {
           </button>
         </section>
 
+        {/* Plan 87 M87.2: Active YKE Technologies Corporate Mandates Strip */}
+        {topInitiatives.length > 0 && (
+          <section className="relic-panel relic-hud-frame p-4 space-y-3 font-mono-tabular">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs uppercase tracking-[0.14em] text-ink font-semibold">
+                <Target className="w-3.5 h-3.5 text-accent-hi" />
+                <span>Active YKE Technologies Mandates</span>
+                <span className="px-1.5 py-0.2 text-micro border border-status-complete/45 bg-status-complete/12 text-status-complete">
+                  Peace is Paramount
+                </span>
+              </div>
+              <div className="flex items-center gap-2 text-micro uppercase">
+                <button
+                  type="button"
+                  onClick={() => {
+                    applyPageSubTab("squadron", "chronicle");
+                    setActiveView("squadron");
+                  }}
+                  className="text-ink-secondary hover:text-accent-hi inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <BookOpen className="w-3 h-3" />
+                  <span>Flight Chronicle ({roleplay?.flightLogs.length ?? 0})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    applyPageSubTab("squadron", "initiatives");
+                    setActiveView("squadron");
+                  }}
+                  className="text-accent-hi hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <span>All Initiatives</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              {topInitiatives.map((item) => {
+                const div = resolveDivisionSpec(item.division);
+                const tier = computeInitiativeTier(item.totalProgress, item.targetAmount);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      applyPageSubTab("squadron", "initiatives");
+                      setActiveView("squadron");
+                    }}
+                    className="text-left border border-hairline bg-surface-canvas hover:border-accent/60 p-2.5 space-y-1.5 transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-micro">
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        <span className={`px-1.5 py-0.2 border uppercase shrink-0 ${div.badgeClass}`}>
+                          {div.shortLabel}
+                        </span>
+                        <span className="text-ink font-semibold truncate">
+                          {item.title}
+                        </span>
+                      </span>
+                      <span className="text-accent-hi shrink-0">{tier.tierLabel}</span>
+                    </div>
+                    <MagnitudeBarRow
+                      pct={tier.pct}
+                      tone={tier.complete ? "complete" : "accent"}
+                      thresholdPct={75}
+                      left={
+                        <span className="text-micro text-ink-secondary">
+                          {item.sponsorFaction}
+                          {item.targetSystem ? ` · ${item.targetSystem}` : ""}
+                        </span>
+                      }
+                      right={
+                        <span className="text-caption font-semibold text-ink">
+                          {item.totalProgress.toLocaleString()} /{" "}
+                          {item.targetAmount.toLocaleString()} {item.unit} ({tier.pct.toFixed(0)}%)
+                        </span>
+                      }
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         {/* Main 2-Column Operational Workspace */}
         <section className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
           {/* Left Column: Colony Logistics & Staged Carriers */}
@@ -292,7 +426,7 @@ export function DashboardPage() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => setActiveView("construction")}
+                  onClick={() => setActiveView("planning")}
                   className="text-caption uppercase text-accent-hi hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >
                   <span>Open Planner</span>
@@ -302,26 +436,36 @@ export function DashboardPage() {
 
               {bottlenecks.length === 0 ? (
                 <div className="p-3 bg-surface-canvas border border-hairline text-xs text-ink-secondary">
-                  No active {activeSystemName} construction shortages right now. Open Construction to plan new orbital or surface builds.
+                  No active {activeSystemName} construction shortages right now. Open Planning to plan new orbital or surface builds.
                 </div>
-              ) : (
+              ) : (() => {
+                const topSix = bottlenecks.slice(0, 6);
+                const maxDeficit = Math.max(1, topSix[0]?.netDeficit ?? 1);
+                return (
                 <div className="divide-y divide-hairline border border-hairline bg-surface-canvas">
-                  {bottlenecks.slice(0, 6).map((b) => (
-                    <div
-                      key={b.symbol}
-                      className="px-3.5 py-2 flex items-center justify-between gap-3 text-xs"
-                    >
-                      <span className="text-ink truncate">{b.name}</span>
-                      <span className="text-status-active shrink-0">
-                        {b.netDeficit.toLocaleString()} t net ·{" "}
-                        <span className="text-ink-secondary">
-                          {Math.ceil(b.netDeficit / shipCap)} runs
-                        </span>
-                      </span>
-                    </div>
-                  ))}
+                  {topSix.map((b) => {
+                    const pct = Math.max(4, Math.round((b.netDeficit / maxDeficit) * 100));
+                    return (
+                      <MagnitudeBarRow
+                        key={b.symbol}
+                        pct={pct}
+                        tone="active"
+                        className="px-3.5"
+                        left={<span className="text-ink truncate">{b.name}</span>}
+                        right={
+                          <span className="text-status-active shrink-0">
+                            {b.netDeficit.toLocaleString()} t net ·{" "}
+                            <span className="text-ink-secondary">
+                              {Math.ceil(b.netDeficit / shipCap)} runs
+                            </span>
+                          </span>
+                        }
+                      />
+                    );
+                  })}
                 </div>
-              )}
+                );
+              })()}
             </div>
 
             <div className="relic-panel relic-hud-frame p-4 space-y-3 font-mono-tabular">
@@ -432,41 +576,9 @@ export function DashboardPage() {
               )}
             </div>
 
-            {(profile?.pinnedCommodities?.length ?? 0) > 0 && (
-              <div className="relic-panel relic-hud-frame p-4 space-y-2.5 font-mono-tabular">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs uppercase tracking-[0.14em] text-ink">
-                    Pinned Commodity Wishlist ({profile!.pinnedCommodities.length})
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveView("commodities")}
-                    className="text-caption uppercase text-accent-hi hover:underline inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <span>Commodities</span>
-                    <ArrowRight className="w-3 h-3" />
-                  </button>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {profile!.pinnedCommodities.map((sym) => (
-                    <button
-                      key={sym}
-                      type="button"
-                      onClick={() => setActiveView("commodities")}
-                      className="px-2 py-1 text-caption border border-accent/40 bg-accent/10 text-accent-hi hover:border-accent cursor-pointer"
-                    >
-                      {formatCommodityDisplayName(sym)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Plan 46: compact commander career summary */}
-            <CareerDashboardPanel variant="compact" />
           </div>
 
-          {/* Right Column: Latest GalNet + Squadron & Subsystem Quick Links */}
+          {/* Right Column: Latest GalNet + Commander Career + Wishlist + Subsystem Links (Balanced Height) */}
           <div className="xl:col-span-5 space-y-4">
             <div className="relic-panel relic-hud-frame p-4 space-y-3 font-mono-tabular">
               <div className="flex items-center justify-between gap-2">
@@ -512,6 +624,39 @@ export function DashboardPage() {
                 </div>
               )}
             </div>
+
+            {/* Plan 46: compact commander career summary */}
+            <CareerDashboardPanel variant="compact" />
+
+            {(profile?.pinnedCommodities?.length ?? 0) > 0 && (
+              <div className="relic-panel relic-hud-frame p-4 space-y-2.5 font-mono-tabular">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs uppercase tracking-[0.14em] text-ink">
+                    Pinned Commodity Wishlist ({profile!.pinnedCommodities.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveView("commodities")}
+                    className="text-caption uppercase text-accent-hi hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>Commodities</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {profile!.pinnedCommodities.map((sym) => (
+                    <button
+                      key={sym}
+                      type="button"
+                      onClick={() => setActiveView("commodities")}
+                      className="px-2 py-1 text-caption border border-accent/40 bg-accent/10 text-accent-hi hover:border-accent cursor-pointer"
+                    >
+                      {formatCommodityDisplayName(sym)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="relic-panel relic-hud-frame p-4 space-y-2.5 font-mono-tabular">
               <div className="text-xs uppercase tracking-[0.14em] text-ink">
@@ -560,6 +705,21 @@ export function DashboardPage() {
             </div>
           </div>
         </section>
+
+        {/* Plan 79: Compact Live Galactic Position & Plotted Route Card */}
+        <GalaxyMapCard
+          title="Galactic Navigation & Live Route"
+          subtitle="Top-down · Live ship position, plotted route & recent trail"
+          preset={{
+            lockTopDown: true,
+            cameraPreset: "route",
+            colorMode: "default",
+            showRoute: true,
+            showJumpTrail: true,
+            initialTab: "route",
+          }}
+          height={240}
+        />
       </div>
     </div>
   );

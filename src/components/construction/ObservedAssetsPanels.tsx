@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   CheckCircle2,
   ChevronDown,
@@ -6,18 +7,17 @@ import {
   Plus,
   Radar,
   RefreshCw,
+  Unlink,
 } from "lucide-react";
+import { shortBodyLabel } from "../../lib/orbital/bodyLabel";
+import { resolveObservedAssetPlanLink } from "../../lib/construction/depotPlanLink";
 import type {
+  ConstructionPlanItem,
   ObservedBodyAsset,
   TrailblazersFacility,
 } from "../../lib/trailblazers/planner";
-import type { DataLayer, SystemBody } from "../../lib/types";
+import type { ActiveDepot, DataLayer, SystemBody } from "../../lib/types";
 import { PlannedNameSubtag } from "./PlannedNameSubtag";
-
-function shortBodyLabel(name: string, systemName = "HIP 88323"): string {
-  const escaped = systemName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return name.replace(new RegExp(`^${escaped}\\s*`, "i"), "").trim() || name;
-}
 
 interface ObservedAssetsBarProps {
   builtCount: number;
@@ -205,12 +205,16 @@ interface BodyObservedAssetsPanelProps {
   assets: readonly ObservedBodyAsset[];
   humanSignalCount: number;
   plannedCleanNames: ReadonlySet<string>;
+  bodyPlans: readonly ConstructionPlanItem[];
+  depots: readonly ActiveDepot[];
+  planById: ReadonlyMap<string, ConstructionPlanItem>;
   facByKey: ReadonlyMap<string, TrailblazersFacility>;
   activeLayer: DataLayer;
   saving: boolean;
   collapsed: boolean;
   onToggleCollapse: () => void;
   onImportAsset: (asset: ObservedBodyAsset) => void;
+  onSetDepotPlanLink: (marketId: number, planId: string | null) => void;
   systemName?: string;
 }
 
@@ -219,14 +223,19 @@ export function BodyObservedAssetsPanel({
   assets,
   humanSignalCount,
   plannedCleanNames,
+  bodyPlans,
+  depots,
+  planById,
   facByKey,
   activeLayer,
   saving,
   collapsed,
   onToggleCollapse,
   onImportAsset,
+  onSetDepotPlanLink,
   systemName = "HIP 88323",
 }: BodyObservedAssetsPanelProps) {
+  const [linkDrafts, setLinkDrafts] = useState<Record<number, string>>({});
   const surfObsCount = assets.filter((a) => a.slotKind === "surface").length;
   const unexplainedHuman = Math.max(0, humanSignalCount - surfObsCount);
   if (assets.length === 0 && humanSignalCount === 0) {
@@ -258,9 +267,20 @@ export function BodyObservedAssetsPanel({
       {!collapsed && (
         <div className="space-y-1.5">
           {assets.map((asset) => {
-            const alreadyPlanned = plannedCleanNames.has(
-              asset.cleanName.toLowerCase()
+            const linkState = resolveObservedAssetPlanLink(
+              asset,
+              bodyPlans,
+              depots,
+              planById,
+              plannedCleanNames
             );
+            const isDepotAsset = asset.kind === "depot" && asset.marketId != null;
+            const selectedLinkPlanId = isDepotAsset
+              ? linkDrafts[asset.marketId!] ??
+                linkState.suggestedPlanId ??
+                linkState.linkablePlans[0]?.id ??
+                ""
+              : "";
             const suggestedFac = facByKey.get(asset.suggestedFacilityKey);
             const sourceLabel =
               asset.source === "local_journal"
@@ -336,29 +356,100 @@ export function BodyObservedAssetsPanel({
                   )}
                 </div>
 
-                <div className="shrink-0 flex items-center gap-1.5">
-                  {alreadyPlanned ? (
-                    <span className="px-2 py-1 text-micro border border-status-complete/40 bg-status-complete/10 text-status-complete inline-flex items-center gap-1">
-                      <CheckCircle2 className="w-3 h-3" />
-                      <span>IN PLAN</span>
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={saving}
-                      title={
-                        suggestedFac
-                          ? `Import into ${activeLayer.toUpperCase()} plan as ${suggestedFac.name}`
-                          : "Import into plan"
-                      }
-                      onClick={() => onImportAsset(asset)}
-                      className="px-2 py-1 text-micro border border-accent/50 bg-accent/12 text-accent-hi hover:bg-accent/20 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                    >
-                      <Plus className="w-3 h-3" />
-                      <span>
-                        Add as {asset.state === "active" ? "Active" : "Built"}
+                <div className="shrink-0 flex flex-wrap items-center gap-1.5">
+                  {linkState.badge.kind === "in_plan" ? (
+                    <>
+                      <span
+                        title={
+                          linkState.badge.plan
+                            ? `Linked to plan: ${linkState.badge.plan.customName || linkState.badge.plan.facilityKey}`
+                            : "Matched in plan"
+                        }
+                        className="px-2 py-1 text-micro border border-status-complete/40 bg-status-complete/10 text-status-complete inline-flex items-center gap-1"
+                      >
+                        <CheckCircle2 className="w-3 h-3" />
+                        <span>
+                          IN PLAN
+                          {linkState.badge.plan?.customName
+                            ? ` · ${linkState.badge.plan.customName}`
+                            : ""}
+                        </span>
                       </span>
-                    </button>
+                      {isDepotAsset && linkState.badge.plan && (
+                        <button
+                          type="button"
+                          disabled={saving}
+                          title="Unlink this depot from its construction plan"
+                          onClick={() => onSetDepotPlanLink(asset.marketId!, null)}
+                          className="px-2 py-1 text-micro border border-hairline bg-surface-elevated text-ink-secondary hover:text-ink inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        >
+                          <Unlink className="w-3 h-3" />
+                          <span>Unlink</span>
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {linkState.badge.kind === "suggested_link" && (
+                        <span className="px-2 py-1 text-micro border border-status-active/45 bg-status-active/10 text-status-active inline-flex items-center gap-1">
+                          <span>SUGGESTED LINK</span>
+                        </span>
+                      )}
+                      {isDepotAsset && linkState.linkablePlans.length > 0 && (
+                        <div className="inline-flex items-center gap-1">
+                          <select
+                            aria-label={`Select plan to link with ${asset.cleanName}`}
+                            value={selectedLinkPlanId}
+                            disabled={saving}
+                            onChange={(e) =>
+                              setLinkDrafts((prev) => ({
+                                ...prev,
+                                [asset.marketId!]: e.target.value,
+                              }))
+                            }
+                            className="max-w-44 truncate px-1.5 py-1 text-micro bg-surface-panel border border-hairline text-ink"
+                          >
+                            {linkState.linkablePlans.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.customName ||
+                                  facByKey.get(p.facilityKey)?.name ||
+                                  p.facilityKey}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={saving || !selectedLinkPlanId}
+                            onClick={() =>
+                              onSetDepotPlanLink(
+                                asset.marketId!,
+                                selectedLinkPlanId
+                              )
+                            }
+                            className="px-2 py-1 text-micro border border-accent/50 bg-accent/12 text-accent-hi hover:bg-accent/20 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <Link2 className="w-3 h-3" />
+                            <span>Link</span>
+                          </button>
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        disabled={saving}
+                        title={
+                          suggestedFac
+                            ? `Import into ${activeLayer.toUpperCase()} plan as ${suggestedFac.name}`
+                            : "Import into plan"
+                        }
+                        onClick={() => onImportAsset(asset)}
+                        className="px-2 py-1 text-micro border border-accent/50 bg-accent/12 text-accent-hi hover:bg-accent/20 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>
+                          Add as {asset.state === "active" ? "Active" : "Built"}
+                        </span>
+                      </button>
+                    </>
                   )}
                 </div>
               </div>

@@ -22,6 +22,7 @@ import { FirstRunGuideCard } from "./components/shell/FirstRunGuideCard";
 import { diffSnapshotsForEvents } from "./lib/notifications/events";
 import { installSoundEngineListener } from "./lib/notifications/soundEngine";
 import { isTypingTarget, loadTabKeybinds, matchTabKeybind } from "./lib/keybinds";
+import { IS_AI_CORE_BUILD, IS_DEV_BRIDGE_BUILD } from "./lib/buildFlags";
 import { resolveAiEnabled } from "./lib/ai/zeroAiMode";
 import { AiGate } from "./components/ai/AiGate";
 import { installShipVoice } from "./lib/audio/shipVoiceRuntime";
@@ -34,7 +35,9 @@ import { FlightStatusStrip } from "./components/shell/FlightStatusStrip";
 import { NavRail } from "./components/shell/NavRail";
 import { ToastViewport } from "./components/shell/ToastViewport";
 import { NativeChromeOverride } from "./components/shell/NativeChromeOverride";
-import { ControlBridgeListener } from "./components/bridge/ControlBridgeListener";
+import { CockpitCursorLayer } from "./components/shell/CockpitCursorLayer";
+import { CommsDrawer } from "./components/social/CommsDrawer";
+import { GlobalSourcingDrawer } from "./components/construction/SourcingDrawer";
 import { Cartographic3DView } from "./components/map3d/Cartographic3DView";
 import { DashboardPage } from "./components/dashboard/DashboardPage";
 import { useAppStore } from "./store/appStore";
@@ -60,9 +63,24 @@ const ConstructionPage = lazy(() =>
     default: m.ConstructionPage,
   }))
 );
+const PlanningPage = lazy(() =>
+  import("./components/construction/PlanningPage").then((m) => ({
+    default: m.PlanningPage,
+  }))
+);
+const HaulingPage = lazy(() =>
+  import("./components/construction/HaulingPage").then((m) => ({
+    default: m.HaulingPage,
+  }))
+);
 const MiningPage = lazy(() =>
   import("./components/mining/MiningPage").then((m) => ({
     default: m.MiningPage,
+  }))
+);
+const EngineeringBenchTab = lazy(() =>
+  import("./components/mining/EngineeringBenchTab").then((m) => ({
+    default: m.EngineeringBenchTab,
   }))
 );
 const CommoditiesPage = lazy(() =>
@@ -78,6 +96,21 @@ const CarrierStagingPage = lazy(() =>
 const FactionsPage = lazy(() =>
   import("./components/status/FactionsPage").then((m) => ({
     default: m.FactionsPage,
+  }))
+);
+const MissionsPage = lazy(() =>
+  import("./components/status/MissionsPage").then((m) => ({
+    default: m.MissionsPage,
+  }))
+);
+const PassengersPage = lazy(() =>
+  import("./components/status/PassengersPage").then((m) => ({
+    default: m.PassengersPage,
+  }))
+);
+const TradePage = lazy(() =>
+  import("./components/trade/TradePage").then((m) => ({
+    default: m.TradePage,
   }))
 );
 const YtecTerritoryPanel = lazy(() =>
@@ -135,22 +168,43 @@ const SettingsPage = lazy(() =>
     default: m.SettingsPage,
   }))
 );
-const RelicChatPage = lazy(() =>
-  import("./components/relic/RelicChatPage").then((m) => ({
-    default: m.RelicChatPage,
-  }))
-);
-// Plan 35 M35.2 / M35.3b — AI-only shell weave, loaded only when mounted behind <AiGate>.
-const NadirCopilotDrawer = lazy(() =>
-  import("./components/ai/NadirCopilotDrawer").then((m) => ({
-    default: m.NadirCopilotDrawer,
-  }))
-);
-const NadirLayer2Voice = lazy(() =>
-  import("./components/ai/NadirLayer2Voice").then((m) => ({
-    default: m.NadirLayer2Voice,
-  }))
-);
+// Plan 86 M86.1: Compile-time isolated AI chunks (dead-code eliminated in main release builds).
+const RelicChatPage = IS_AI_CORE_BUILD
+  ? lazy(() =>
+      import("./components/relic/RelicChatPage").then((m) => ({
+        default: m.RelicChatPage,
+      }))
+    )
+  : null;
+const NadirCopilotDrawer = IS_AI_CORE_BUILD
+  ? lazy(() =>
+      import("./components/ai/NadirCopilotDrawer").then((m) => ({
+        default: m.NadirCopilotDrawer,
+      }))
+    )
+  : null;
+const NadirLayer2Voice = IS_AI_CORE_BUILD
+  ? lazy(() =>
+      import("./components/ai/NadirLayer2Voice").then((m) => ({
+        default: m.NadirLayer2Voice,
+      }))
+    )
+  : null;
+// Plan 86 M86.1 + M86.2: Dev/Lab-only Control Bridge & Multi-Agent Virtual Cursors.
+const ControlBridgeListener = IS_DEV_BRIDGE_BUILD
+  ? lazy(() =>
+      import("./components/bridge/ControlBridgeListener").then((m) => ({
+        default: m.ControlBridgeListener,
+      }))
+    )
+  : null;
+const AgentCursorOverlay = IS_DEV_BRIDGE_BUILD
+  ? lazy(() =>
+      import("./components/bridge/AgentCursorOverlay").then((m) => ({
+        default: m.AgentCursorOverlay,
+      }))
+    )
+  : null;
 const DevFloatingWidget = import.meta.env.DEV
   ? lazy(() =>
       import("./components/dev/DevFloatingWidget").then((m) => ({
@@ -190,6 +244,12 @@ export function App() {
   const syncLivePresence = useAppStore((s) => s.syncLivePresence);
   const pushToastEvent = useToastStore((s) => s.pushEvent);
   const prevSnapshotRef = useRef<typeof snapshot>(null);
+
+  // Plan 68: Keep document.title synced to the active system
+  useEffect(() => {
+    const sysName = snapshot?.systemName?.trim();
+    document.title = sysName ? `AI-Relic // ${sysName}` : "AI-Relic";
+  }, [snapshot?.systemName]);
 
   // Plan 30: Apply true proportional zoom via Tauri v2 webview.set_zoom (never double-scale via root font-size)
   useEffect(() => {
@@ -293,17 +353,19 @@ export function App() {
         cleanupTelemetry = unsub;
       }
     });
-    void subscribeAiCoreStatusEvents((status) => {
-      if (!cancelled) {
-        setAiCoreStatus(status);
-      }
-    }).then((unsub) => {
-      if (cancelled) {
-        unsub();
-      } else {
-        cleanupAiCore = unsub;
-      }
-    });
+    if (IS_AI_CORE_BUILD) {
+      void subscribeAiCoreStatusEvents((status) => {
+        if (!cancelled) {
+          setAiCoreStatus(status);
+        }
+      }).then((unsub) => {
+        if (cancelled) {
+          unsub();
+        } else {
+          cleanupAiCore = unsub;
+        }
+      });
+    }
     void subscribeSystemImportProgress((ev) => {
       if (!cancelled) {
         updateSystemImportProgress(ev);
@@ -414,7 +476,17 @@ export function App() {
       <TitleBar />
       <ToastViewport />
       <NativeChromeOverride />
-      <ControlBridgeListener />
+      <CockpitCursorLayer />
+      {IS_DEV_BRIDGE_BUILD && ControlBridgeListener && (
+        <Suspense fallback={null}>
+          <ControlBridgeListener />
+        </Suspense>
+      )}
+      {IS_DEV_BRIDGE_BUILD && AgentCursorOverlay && (
+        <Suspense fallback={null}>
+          <AgentCursorOverlay />
+        </Suspense>
+      )}
       <AppRealtimeAndWelcomeBridge />
       {import.meta.env.DEV && DevFloatingWidget && (
         <Suspense fallback={null}>
@@ -443,10 +515,22 @@ export function App() {
                 {activeView === "galaxy" && <GalacticMapView />}
                 {activeView === "orrery2d" && <Orrery2DView />}
                 {activeView === "planetary" && <PlanetaryMapView />}
+                {activeView === "planning" && <PlanningPage />}
+                {activeView === "hauling" && <HaulingPage />}
                 {activeView === "construction" && <ConstructionPage />}
                 {activeView === "mining" && <MiningPage />}
+                {activeView === "engineering" && (
+                  <div className="flex-1 min-h-0 overflow-y-auto bg-surface-canvas relic-page-pad">
+                    <div className="w-full space-y-4">
+                      <EngineeringBenchTab />
+                    </div>
+                  </div>
+                )}
                 {activeView === "commodities" && <CommoditiesPage />}
                 {activeView === "carriers" && <CarrierStagingPage />}
+                {activeView === "missions" && <MissionsPage />}
+                {activeView === "passengers" && <PassengersPage />}
+                {activeView === "trade" && <TradePage />}
                 {activeView === "factions" && <FactionsPage />}
                 {activeView === "territory" && (
                   <div className="flex-1 min-h-0 overflow-y-auto bg-surface-canvas relic-page-pad">
@@ -460,7 +544,7 @@ export function App() {
                 {activeView === "beacons" && <TouristBeaconsPage />}
                 {activeView === "codex" && <CodexPage />}
                 {activeView === "archive" && <LoreArchivePage />}
-                {activeView === "relic" && (
+                {activeView === "relic" && IS_AI_CORE_BUILD && RelicChatPage && (
                   <AiGate>
                     <RelicChatPage />
                   </AiGate>
@@ -481,13 +565,20 @@ export function App() {
             </Suspense>
           )}
 
-          {/* Plan 35 M35.2 / M35.3b — co-pilot drawer + Layer 2 voice, only behind <AiGate> */}
-          <AiGate>
-            <Suspense fallback={null}>
-              <NadirCopilotDrawer />
-              <NadirLayer2Voice />
-            </Suspense>
-          </AiGate>
+          {/* Plan 80 (M80.3): Global contextual Squadron Comms drawer (outside <AiGate>, Zero-AI safe) */}
+          <CommsDrawer />
+          {/* Universal Commodity Sourcing drawer reachable from Missions, Construction, Commodities & Trade */}
+          <GlobalSourcingDrawer />
+
+          {/* Plan 35 M35.2 / M35.3b + Plan 86 M86.1 — AI-only drawer + Layer 2 voice */}
+          {IS_AI_CORE_BUILD && NadirCopilotDrawer && NadirLayer2Voice && (
+            <AiGate>
+              <Suspense fallback={null}>
+                <NadirCopilotDrawer />
+                <NadirLayer2Voice />
+              </Suspense>
+            </AiGate>
+          )}
 
           {/* Footer status bar — Plan 31 glanceable flight & hauling status strip */}
           <FlightStatusStrip />
@@ -531,11 +622,12 @@ function AppRealtimeAndWelcomeBridge() {
             bumpCommsRealtime();
             const cur = useAppStore.getState();
             const isViewingRoom =
-              cur.activeView === "comms" && cur.activeCommsRoomId === ev.roomId;
+              (cur.activeView === "comms" && cur.activeCommsRoomId === ev.roomId) ||
+              cur.commsDrawer?.roomId === ev.roomId;
             if (!isViewingRoom) {
               incrementCommsUnread(ev.roomId);
             }
-            if (cur.activeView !== "comms") {
+            if (cur.activeView !== "comms" && cur.commsDrawer?.roomId !== ev.roomId) {
               const isDm = ev.roomId.startsWith("dm:");
               useToastStore.getState().pushSimpleToast({
                 title: isDm

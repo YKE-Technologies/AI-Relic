@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight, Sliders } from "lucide-react";
 import type { ColonyStatSplit } from "../../lib/status/factionsEconomy";
+import { useAppStore } from "../../store/appStore";
 
 interface Props {
   statSplit: ColonyStatSplit;
@@ -61,6 +62,9 @@ export function ColonySlidersPanel({
   collapsed,
   onToggleCollapse,
 }: Props) {
+  const activeSystemName = useAppStore(
+    (s) => s.snapshot?.systemName ?? "HIP 88323"
+  );
   return (
     <section className="relic-panel relic-hud-frame">
       <button
@@ -90,8 +94,8 @@ export function ColonySlidersPanel({
         <div className="p-3.5 space-y-2.5">
           {statSplit.builtCount === 0 && statSplit.plannedCount === 0 && (
             <div className="bg-surface-canvas border border-hairline px-3 py-2 text-caption font-mono-tabular text-ink-secondary">
-              No facilities assigned in your active layer plan yet. Mark existing
-              HIP 88323 ports/installations as <span className="text-status-complete">Built</span>{" "}
+              No facilities assigned in your active layer plan yet. Mark existing{" "}
+              {activeSystemName} ports/installations as <span className="text-status-complete">Built</span>{" "}
               or stage <span className="text-accent-hi">Planned</span> slots in{" "}
               <span className="text-ink">Construction -&gt; Planning</span> to drive
               these 6 sliders live.

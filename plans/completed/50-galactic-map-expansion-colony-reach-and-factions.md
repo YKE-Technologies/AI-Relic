@@ -1,14 +1,14 @@
 ---
 id: 50
 title: "Galactic Map Expansion Ideas: Colony Reach & Faction Distinctions"
-status: brainstorm
+status: completed
 target_version: v1.7+
 priority: P3
 ai_connectivity: None
 depends_on: [39]
 shipped_modules: []
 tags: [plan, maps, galaxy-map, colonization, factions, brainstorm, grok]
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 # Plan 50 — Galactic Map Expansion Ideas: Colony Reach & Faction Distinctions

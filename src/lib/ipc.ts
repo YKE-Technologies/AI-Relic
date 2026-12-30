@@ -2,11 +2,59 @@ import { LLAMA_SERVER_B13304_SHA256, NADIR_V2_MODEL_SHA256, type RelicHistoryMes
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { logSilentError } from "./diagnostics/errorReporter";
 
-const SLOW_IPC_WARN_MS = 500;
+export interface BuildCapabilities {
+  aiCoreCompiled: boolean;
+  devBridgeCompiled: boolean;
+  debugBuild: boolean;
+  buildProfile: "main" | "dev" | "lab";
+}
+
+export async function getBuildCapabilities(): Promise<BuildCapabilities> {
+  if (!isTauriRuntime()) {
+    return {
+      aiCoreCompiled: false,
+      devBridgeCompiled: Boolean(import.meta.env.DEV),
+      debugBuild: Boolean(import.meta.env.DEV),
+      buildProfile: import.meta.env.DEV ? "dev" : "main",
+    };
+  }
+  return invokeTracked<BuildCapabilities>("get_build_capabilities");
+}
+
+const LOCAL_IPC_WARN_MS = 500;
+const NETWORK_IPC_WARN_MS = 4000;
 
 /**
- * Plan 52 F-13: centralized IPC wrapper measuring command latency and recording
- * slow calls (>500 ms) or failures to the local rotating diagnostics log.
+ * Plan 88 M88.5: Network-bound sync & community lookup commands naturally take
+ * 500–2500 ms depending on ISP latency; use a 4 s threshold so normal 15 s
+ * presence heartbeats do not spam `app.log`.
+ */
+export const NETWORK_IPC_COMMANDS: ReadonlySet<string> = new Set([
+  "sync_live_presence",
+  "sync_global_state",
+  "sync_ytec_territory",
+  "sync_live_galnet",
+  "sync_hip_88323_public_assets",
+  "sync_npc_encounters",
+  "query_commodity_sources",
+  "query_multi_commodity_sources",
+  "query_colony_reach_candidates",
+  "probe_dynamic_system",
+  "hydrate_region_systems",
+  "import_all_controlled_systems",
+  "refresh_active_system_astrometry",
+  "refresh_frontier_carrier",
+  "list_ytec_members_admin",
+  "set_ytec_member_approval",
+]);
+
+export function slowIpcThresholdMs(cmd: string): number {
+  return NETWORK_IPC_COMMANDS.has(cmd) ? NETWORK_IPC_WARN_MS : LOCAL_IPC_WARN_MS;
+}
+
+/**
+ * Plan 52 F-13 + Plan 88 M88.5: centralized IPC wrapper measuring command latency
+ * and recording slow calls (500 ms local / 4,000 ms network) or failures.
  */
 export async function invokeTracked<T>(
   cmd: string,
@@ -18,7 +66,7 @@ export async function invokeTracked<T>(
     const elapsedMs = Math.round(
       (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0,
     );
-    if (elapsedMs >= SLOW_IPC_WARN_MS && cmd !== "log_frontend_diagnostic") {
+    if (elapsedMs >= slowIpcThresholdMs(cmd) && cmd !== "log_frontend_diagnostic") {
       void tauriInvoke("log_frontend_diagnostic", {
         level: "WARN",
         scope: `ipc.${cmd}`,
@@ -73,6 +121,16 @@ import type {
   CarrierJumpScheduleEntry,
   OnFootCrewLedger,
   CostOfMistakesSnapshot,
+  TradeMarketBook,
+  CommodityTreasurySnapshot,
+  SquadronInitiative,
+  UpsertSquadronInitiativeInput,
+  FlightLogEntry,
+  CreateFlightLogInput,
+  UpdateFlightLogPatch,
+  SquadronEventRecord,
+  UpsertSquadronEventInput,
+  SquadronRoleplayBundle,
   EngineerProgressRow,
   EngineeringHistory,
   EngineeredModules,
@@ -262,10 +320,14 @@ export async function getTrailblazersCatalog(): Promise<TrailblazersCatalog> {
 }
 
 export async function upsertPlanItem(
-  item: ConstructionPlanItem
+  item: ConstructionPlanItem,
+  linkMarketId?: number | null
 ): Promise<ConstructionPlanItem> {
   if (isTauriRuntime()) {
-    return invoke<ConstructionPlanItem>("upsert_plan_item", { item });
+    return invoke<ConstructionPlanItem>("upsert_plan_item", {
+      item,
+      linkMarketId: linkMarketId ?? null,
+    });
   }
   return item;
 }
@@ -298,6 +360,18 @@ export async function setDepotBuildType(
     await invoke<void>("set_depot_build_type", {
       marketId,
       buildType,
+    });
+  }
+}
+
+export async function setDepotPlanLink(
+  marketId: number,
+  planId: string | null
+): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("set_depot_plan_link", {
+      marketId,
+      planId,
     });
   }
 }
@@ -392,7 +466,8 @@ export async function queryMultiCommoditySources(
   padSize: string,
   maxLy: number,
   maxAgeHours: number | null,
-  excludeCarriers: boolean
+  excludeCarriers: boolean,
+  referenceSystem?: string | null
 ): Promise<MultiCommoditySourceResult[]> {
   if (isTauriRuntime()) {
     return invoke<MultiCommoditySourceResult[]>(
@@ -403,6 +478,7 @@ export async function queryMultiCommoditySources(
         maxLy,
         maxAgeHours,
         excludeCarriers,
+        referenceSystem: referenceSystem?.trim() || null,
       }
     );
   }
@@ -2348,11 +2424,210 @@ const EMPTY_MISSION_LEDGER: MissionLedger = {
   completedMissions: 0,
   completionsInWindow: 0,
   backfillDone: false,
+  summary: {
+    activeCount: 0,
+    completedCount: 0,
+    failedCount: 0,
+    abandonedCount: 0,
+    totalRewardCredits: 0,
+    totalDonatedCredits: 0,
+  },
+  squadronVisibleMaster: false,
 };
 
 export async function getMissionLedger(filter?: MissionLedgerFilter | null): Promise<MissionLedger> {
   if (!isTauriRuntime()) return EMPTY_MISSION_LEDGER;
   return invoke<MissionLedger>("get_mission_ledger", { filter: filter ?? null });
+}
+
+/** Plan 76 M76.7: Sets local-only squadron visibility on one mission (hidden by default). */
+export async function setMissionSquadronVisibility(
+  missionId: string,
+  visible: boolean
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke<void>("set_mission_squadron_visibility", { missionId, visible });
+}
+
+/** Plan 76 M76.7: Sets local-only master squadron visibility for missions (hidden by default). */
+export async function setMissionsMasterVisibility(visible: boolean): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke<void>("set_missions_master_visibility", { visible });
+}
+
+// ---------------------------------------------------------------------------
+// Plan 78: Unified Corporation Contribution, Rewards & Promotions (local-first)
+// ---------------------------------------------------------------------------
+
+const EMPTY_CORPORATION_OVERVIEW: import("./types").CorporationOverview = {
+  window: "7d",
+  since: null,
+  localCmdrName: null,
+  inGameSquadronName: null,
+  inGameSquadronRankName: null,
+  inGameSquadronRankLevel: null,
+  localSummary: {
+    colonyTons: 0,
+    colonyDeliveries: 0,
+    colonyBuiltSlots: 0,
+    miningRefinedTons: 0,
+    miningRawCollected: 0,
+    miningCoresCracked: 0,
+    missionsActive: 0,
+    missionsCompleted: 0,
+    missionsFailed: 0,
+    missionsAbandoned: 0,
+    missionsRewardCredits: 0,
+    missionsDonatedCredits: 0,
+    lastContributionAt: null,
+  },
+  sharedPreview: {
+    anyShared: false,
+    colonyTons: null,
+    colonyDeliveries: null,
+    miningRefinedTons: null,
+    miningCoresCracked: null,
+    missionsCompleted: null,
+    missionsRewardCredits: null,
+    missionsDonatedCredits: null,
+  },
+  sharing: {
+    colonization: false,
+    mining: false,
+    missions: false,
+    payouts: false,
+    missionsMasterVisible: false,
+  },
+  promotions: [],
+  recognitions: [],
+  objectives: [],
+};
+
+export async function getCorporationOverview(
+  window?: import("./types").MissionLedgerWindow | null
+): Promise<import("./types").CorporationOverview> {
+  if (!isTauriRuntime()) return EMPTY_CORPORATION_OVERVIEW;
+  return invoke<import("./types").CorporationOverview>("get_corporation_overview", {
+    window: window ?? null,
+  });
+}
+
+export async function setCorporationSharingSettings(
+  patch: import("./types").CorporationSharingPatch
+): Promise<import("./types").CorporationSharingSettings> {
+  if (!isTauriRuntime()) {
+    return {
+      ...EMPTY_CORPORATION_OVERVIEW.sharing,
+      ...patch,
+    };
+  }
+  return invoke<import("./types").CorporationSharingSettings>(
+    "set_corporation_sharing_settings",
+    { patch }
+  );
+}
+
+export async function recordCorpPromotion(input: {
+  targetCmdr: string;
+  fromRank?: string | null;
+  toRank: string;
+  note?: string | null;
+  recordedBy?: string | null;
+}): Promise<import("./types").CorpPromotionRecord> {
+  return invoke<import("./types").CorpPromotionRecord>("record_corp_promotion", {
+    input,
+  });
+}
+
+export async function recordCorpRecognition(input: {
+  targetCmdr: string;
+  title: string;
+  periodLabel?: string | null;
+  note?: string | null;
+  recordedBy?: string | null;
+}): Promise<import("./types").CorpRecognitionRecord> {
+  return invoke<import("./types").CorpRecognitionRecord>("record_corp_recognition", {
+    input,
+  });
+}
+
+export async function createCorpObjective(input: {
+  title: string;
+  activity: "colonization" | "mining" | "missions";
+  targetAmount: number;
+  unit?: string | null;
+  deadline?: string | null;
+  createdBy?: string | null;
+}): Promise<import("./types").CorpObjectiveRecord> {
+  return invoke<import("./types").CorpObjectiveRecord>("create_corp_objective", {
+    input,
+  });
+}
+
+export async function toggleCorpObjectiveOptIn(
+  id: string,
+  optedIn: boolean
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke<void>("toggle_corp_objective_opt_in", { id, optedIn });
+}
+
+export async function deleteCorpObjective(id: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke<void>("delete_corp_objective", { id });
+}
+
+// ---------------------------------------------------------------------------
+// Plan 50: Galactic Map Real-Data Colony Reach (15-30 LY Expansion Bubble)
+// ---------------------------------------------------------------------------
+
+export async function queryColonyReachCandidates(
+  anchorName: string,
+  anchorPosLy: [number, number, number],
+  radiusLy = 15.0,
+  uncolonizedOnly = false
+): Promise<import("./galaxy/types").ColonyReachResult> {
+  if (!isTauriRuntime()) {
+    return {
+      anchorName,
+      anchorPosLy,
+      radiusLy,
+      onlinePaused: true,
+      source: "local_only",
+      candidates: [],
+    };
+  }
+  return invoke<import("./galaxy/types").ColonyReachResult>(
+    "query_colony_reach_candidates",
+    {
+      anchorName,
+      anchorPosLy,
+      radiusLy,
+      uncolonizedOnly,
+    }
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Plan 79: Universal Galactic Map Journal Cartography (local SQLite only)
+// ---------------------------------------------------------------------------
+
+const EMPTY_GALAXY_JOURNAL_CONTEXT: import("./galaxy/types").GalaxyJournalContext = {
+  liveShip: null,
+  visitedSystems: [],
+  recentJumps: [],
+  parkedAssets: [],
+  carrierJumpArcs: [],
+  activeMissionTargets: [],
+};
+
+export async function getGalaxyJournalContext(): Promise<
+  import("./galaxy/types").GalaxyJournalContext
+> {
+  if (!isTauriRuntime()) return EMPTY_GALAXY_JOURNAL_CONTEXT;
+  return invoke<import("./galaxy/types").GalaxyJournalContext>(
+    "get_galaxy_journal_context"
+  );
 }
 
 /** Rebuilds the mission ledger from every journal on disk. Returns the mission count. */
@@ -2674,5 +2949,109 @@ export async function setConfigValue(
     return value;
   }
   return invoke<unknown>("set_config_value", { id, value });
+}
+
+/** Plan 82 (M82.1): Local two-sided station market book & delta ticks. */
+export async function getTradeMarketBook(): Promise<TradeMarketBook> {
+  if (!isTauriRuntime()) {
+    return { stationCount: 0, quotes: [], ticks: [] };
+  }
+  return invoke<TradeMarketBook>("get_trade_market_book");
+}
+
+/** Plan 82 (M82.1): Double-entry Weighted-Average Cost Basis & Carrier Treasury ledger. */
+export async function getCommodityTreasury(): Promise<CommodityTreasurySnapshot> {
+  if (!isTauriRuntime()) {
+    return {
+      commodities: [],
+      totalBoughtCredits: 0,
+      totalSoldCredits: 0,
+      totalRealizedPnlCredits: 0,
+      carrierWeeklyUpkeepCredits: 0,
+      totalCarrierCargoTons: 0,
+      tradeEventCount: 0,
+    };
+  }
+  return invoke<CommodityTreasurySnapshot>("get_commodity_treasury");
+}
+
+/** Plan 87 (M87.1): Local-first YTEC Squadron Initiatives, Flight Logs & Events bundle. */
+export async function getSquadronRoleplayBundle(): Promise<SquadronRoleplayBundle> {
+  if (!isTauriRuntime()) {
+    return {
+      initiatives: [],
+      flightLogs: [],
+      events: [],
+      activeInitiativeCount: 0,
+      pinnedLogCount: 0,
+    };
+  }
+  return invoke<SquadronRoleplayBundle>("get_squadron_roleplay_bundle");
+}
+
+export async function upsertSquadronInitiative(
+  input: UpsertSquadronInitiativeInput
+): Promise<SquadronInitiative> {
+  return invoke<SquadronInitiative>("upsert_squadron_initiative", { input });
+}
+
+export async function deleteSquadronInitiative(id: string): Promise<void> {
+  return invoke<void>("delete_squadron_initiative", { id });
+}
+
+export async function createFlightLogEntry(
+  input: CreateFlightLogInput
+): Promise<FlightLogEntry> {
+  return invoke<FlightLogEntry>("create_flight_log_entry", { input });
+}
+
+export async function updateFlightLogEntry(
+  patch: UpdateFlightLogPatch
+): Promise<void> {
+  return invoke<void>("update_flight_log_entry", { patch });
+}
+
+export async function deleteFlightLogEntry(id: string): Promise<void> {
+  return invoke<void>("delete_flight_log_entry", { id });
+}
+
+export async function upsertSquadronEvent(
+  input: UpsertSquadronEventInput
+): Promise<SquadronEventRecord> {
+  return invoke<SquadronEventRecord>("upsert_squadron_event", { input });
+}
+
+export async function setSquadronEventRsvp(
+  id: string,
+  rsvpStatus: string
+): Promise<void> {
+  return invoke<void>("set_squadron_event_rsvp", { id, rsvpStatus });
+}
+
+export async function deleteSquadronEvent(id: string): Promise<void> {
+  return invoke<void>("delete_squadron_event", { id });
+}
+
+/** Plan 88 M88.2: In-app Architect member approvals & role management (RLS-gated). */
+export interface YtecMemberAdminRow {
+  userId: string;
+  discordHandle: string | null;
+  cmdrName: string | null;
+  role: "architect" | "hauler" | "pending" | string;
+  approved: boolean;
+  createdAt: string | null;
+}
+
+export async function listYtecMembersAdmin(): Promise<YtecMemberAdminRow[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<YtecMemberAdminRow[]>("list_ytec_members_admin");
+}
+
+export async function setYtecMemberApproval(
+  userId: string,
+  approved: boolean,
+  role: "architect" | "hauler" | "pending"
+): Promise<void> {
+  return invoke<void>("set_ytec_member_approval", { userId, approved, role });
 }
 

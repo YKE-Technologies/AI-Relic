@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   applyAccountUiPrefsToDocument,
   applyUiPaletteToDocument,
+  auditThemeChromaticSeparation,
+  CHROMATIC_SEPARATION_FLOOR,
   DEFAULT_GLOW_INTENSITY,
   DEFAULT_HUD_FRAME,
   DEFAULT_MOTION_MODE,
@@ -254,7 +256,7 @@ function experimentalLayers(id: UiExperimentalThemeId): Vars[] {
 }
 
 describe("Plan 65 experimental cockpit themes & visual depth", () => {
-  it("registers all five experimental themes with swatch metadata", () => {
+  it("registers all signature and experimental themes with swatch metadata", () => {
     expect(UI_EXPERIMENTAL_THEMES.map((t) => t.id)).toEqual([
       "obsidian-glass",
       "ion-wake",
@@ -263,12 +265,16 @@ describe("Plan 65 experimental cockpit themes & visual depth", () => {
       "verdant-survey",
       "neon-overdrive",
       "synth-horizon",
+      "california-salvage",
+      "astral-observatory",
+      "zaonce-exchange",
     ]);
     for (const t of UI_EXPERIMENTAL_THEMES) {
       expect(t.name.length).toBeGreaterThan(0);
       expect(t.hint.length).toBeGreaterThan(0);
       expect(t.accentHex).toMatch(/^#[0-9A-Fa-f]{6}$/);
       expect(t.secondaryHex).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(["signature", "experimental"]).toContain(t.tier);
     }
   });
 
@@ -444,6 +450,7 @@ describe("Plan 65 experimental cockpit themes & visual depth", () => {
         hudFrame: DEFAULT_HUD_FRAME,
         motion: DEFAULT_MOTION_MODE,
         customAccentHex: null,
+        cursorStyle: "os",
       });
       store.set(
         "ai-relic:ui-prefs:v1:cmdr",
@@ -477,6 +484,7 @@ describe("Plan 65 experimental cockpit themes & visual depth", () => {
         hudFrame: DEFAULT_HUD_FRAME,
         motion: DEFAULT_MOTION_MODE,
         customAccentHex: null,
+        cursorStyle: "os",
       });
 
       // Leave experimental theme -> saved amber palette restored verbatim
@@ -547,5 +555,52 @@ describe("Plan 74 M74.2: validateAccentContrast & HUD visual prefs", () => {
     expect(props.get("--relic-scanline-opacity")).toBe("0.0400");
     expect(props.get("--relic-accent")).toMatch(/^#[0-9a-f]{6}$/i);
     expect(props.get("--relic-accent")).not.toBe("#111122");
+  });
+});
+
+describe("Plan 85 M85.1 & M85.3: Chromatic Separation Contract & new signature themes", () => {
+  it("flags colliding accents and passes well-separated accents", () => {
+    const clean = auditThemeChromaticSeparation("#38d9f5");
+    expect(clean.ok).toBe(true);
+    expect(clean.minDistance).toBeGreaterThanOrEqual(CHROMATIC_SEPARATION_FLOOR);
+
+    const redCollision = auditThemeChromaticSeparation("#ff4d5e");
+    expect(redCollision.ok).toBe(false);
+    expect(redCollision.collisions.map((c) => c.channel)).toContain("critical");
+
+    const greenCollision = auditThemeChromaticSeparation("#4fb39a");
+    expect(greenCollision.ok).toBe(false);
+    expect(greenCollision.collisions.map((c) => c.channel)).toContain("complete");
+  });
+
+  it("enforces Chromatic Separation Contract across all signature/experimental themes and default/contrast/emerald palettes", () => {
+    for (const theme of UI_EXPERIMENTAL_THEMES) {
+      const layers = experimentalLayers(theme.id);
+      const res = auditThemeChromaticSeparation(resolveVar("--relic-accent", layers), {
+        complete: resolveVar("--status-complete", layers),
+        active: resolveVar("--status-active", layers),
+        warning: resolveVar("--status-warning", layers),
+        critical: resolveVar("--status-critical", layers),
+      });
+      expect(
+        res.ok,
+        `${theme.id} chromatic collision: ${res.collisions.map((c) => `${c.channel}=${c.distance}`).join(", ")}`
+      ).toBe(true);
+    }
+
+    for (const paletteId of ["fusion", "contrast", "emerald"] as const) {
+      const layers = presetLayers(paletteId);
+      const spec = UI_ACCENT_PALETTES.find((p) => p.id === paletteId)!;
+      const res = auditThemeChromaticSeparation(spec.hex, {
+        complete: resolveVar("--status-complete", layers),
+        active: resolveVar("--status-active", layers),
+        warning: resolveVar("--status-warning", layers),
+        critical: resolveVar("--status-critical", layers),
+      });
+      expect(
+        res.ok,
+        `${paletteId} chromatic collision: ${res.collisions.map((c) => `${c.channel}=${c.distance}`).join(", ")}`
+      ).toBe(true);
+    }
   });
 });

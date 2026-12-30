@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  ArrowUpRight,
   Boxes,
   Compass,
   Crosshair,
@@ -19,14 +20,13 @@ import {
 import { useBridgeSubTab } from "../../lib/bridge/useBridgeSubTab";
 import { usePersistedSubTab } from "../../lib/shell/subTabMemory";
 import { useAppStore } from "../../store/appStore";
-import { EngineeringBenchTab } from "./EngineeringBenchTab";
+import { MagnitudeBarRow } from "../ui";
 
-type MiningSubTab = "active" | "sites" | "materials" | "engineering";
+type MiningSubTab = "active" | "sites" | "materials";
 const MINING_TABS: readonly MiningSubTab[] = [
   "active",
   "sites",
   "materials",
-  "engineering",
 ];
 
 const MATERIAL_CATEGORIES = [
@@ -206,7 +206,6 @@ export function MiningPage() {
                 { id: "active", label: "Active Run", Icon: Pickaxe },
                 { id: "sites", label: `${activeSystemName} Sites`, Icon: Compass },
                 { id: "materials", label: "Materials & Locker", Icon: Boxes },
-                { id: "engineering", label: "Engineering", Icon: Wrench },
               ] as const
             ).map(({ id, label, Icon }) => {
               const active = subTab === id;
@@ -230,6 +229,16 @@ export function MiningPage() {
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => setActiveView("engineering")}
+              title="Open the dedicated Engineering Bench tab"
+              className="ml-auto px-3 py-1.5 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors border-b-2 border-transparent text-ink-secondary hover:text-ink hover:bg-surface-elevated/60"
+            >
+              <Wrench className="w-3.5 h-3.5 text-ink-secondary" />
+              <span>Engineering</span>
+              <ArrowUpRight className="w-3 h-3 text-ink-tertiary" />
+            </button>
           </nav>
         </div>
       </header>
@@ -267,13 +276,13 @@ export function MiningPage() {
 
                 <div className="relic-kpi border-t-2 border-t-status-complete px-4 py-3.5 space-y-1">
                   <div className="text-caption font-display text-ink-secondary">
-                    Raw Elements Collected
+                    Materials Collected
                   </div>
                   <div className="text-2xl font-mono-tabular font-semibold text-status-complete">
                     {(mining?.totalRawCollected ?? 0).toLocaleString()}
                   </div>
                   <div className="text-caption text-ink-tertiary">
-                    {mining?.sessionRaw.length ?? 0} surface raw materials
+                    {mining?.sessionRaw.length ?? 0} materials collected
                   </div>
                 </div>
 
@@ -318,29 +327,55 @@ export function MiningPage() {
                     </div>
                   ) : (
                     <div className="divide-y divide-hairline/70 border border-hairline bg-surface-canvas">
-                      {mining.sessionRefined.map((item) => {
-                        const depotNeed = depotNeededMap.get(item.symbol.toLowerCase()) ?? 0;
-                        return (
-                          <div
-                            key={item.symbol}
-                            className="px-3 py-2 flex items-center justify-between gap-2 font-mono-tabular text-xs"
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span className="text-ink truncate">
-                                {item.displayName}
-                              </span>
-                              {depotNeed > 0 && (
-                                <span className="px-1.5 py-0.5 text-micro uppercase border border-status-complete/50 bg-status-complete/15 text-status-complete shrink-0">
-                                  Depot Need {depotNeed.toLocaleString()} t
-                                </span>
-                              )}
-                            </div>
-                            <span className="text-status-active font-semibold shrink-0">
-                              {item.qty.toLocaleString()} t
-                            </span>
-                          </div>
+                      {(() => {
+                        const maxQty = Math.max(
+                          1,
+                          ...mining.sessionRefined.map((x) => x.qty)
                         );
-                      })}
+                        const totalQty = Math.max(
+                          1,
+                          mining.totalRefinedTons ||
+                            mining.sessionRefined.reduce((a, x) => a + x.qty, 0)
+                        );
+                        return mining.sessionRefined.map((item) => {
+                          const depotNeed =
+                            depotNeededMap.get(item.symbol.toLowerCase()) ?? 0;
+                          const barPct = Math.max(
+                            4,
+                            Math.round((item.qty / maxQty) * 100)
+                          );
+                          const sharePct = Math.round((item.qty / totalQty) * 100);
+                          return (
+                            <MagnitudeBarRow
+                              key={item.symbol}
+                              pct={barPct}
+                              tone="active"
+                              left={
+                                <>
+                                  <span className="text-ink font-medium truncate">
+                                    {item.displayName}
+                                  </span>
+                                  {depotNeed > 0 && (
+                                    <span className="px-1.5 py-0.5 text-micro uppercase border border-status-complete/50 bg-status-complete/15 text-status-complete shrink-0">
+                                      Depot Need {depotNeed.toLocaleString()} t
+                                    </span>
+                                  )}
+                                </>
+                              }
+                              right={
+                                <>
+                                  <span className="text-micro text-ink-secondary">
+                                    {sharePct}%
+                                  </span>
+                                  <span className="text-status-active font-semibold w-12 text-right">
+                                    {item.qty.toLocaleString()} t
+                                  </span>
+                                </>
+                              }
+                            />
+                          );
+                        });
+                      })()}
                     </div>
                   )}
                 </section>
@@ -351,7 +386,7 @@ export function MiningPage() {
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-ink">
                         <Sparkles className="w-4 h-4 text-status-complete" />
-                        <span>Surface Raw Materials Collected</span>
+                        <span>Materials Collected (Session)</span>
                       </div>
                       <span className="text-micro font-mono-tabular text-ink-secondary">
                         {mining?.totalRawCollected ?? 0} total
@@ -360,23 +395,41 @@ export function MiningPage() {
 
                     {!mining || mining.sessionRaw.length === 0 ? (
                       <div className="p-3.5 bg-surface-canvas border border-hairline text-xs text-ink-secondary">
-                        Raw elements collected via Rhino or SRV (`MaterialCollected`) appear here automatically.
+                        Materials collected via Rhino, SRV, or ship scans appear here automatically.
                       </div>
                     ) : (
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                        {mining.sessionRaw.map((m) => (
-                          <div
-                            key={m.symbol}
-                            className="px-2.5 py-1.5 bg-surface-canvas border border-hairline flex items-center justify-between gap-2 font-mono-tabular text-caption"
-                          >
-                            <span className="text-ink capitalize truncate">
-                              {m.displayName}
-                            </span>
-                            <span className="text-status-complete font-semibold shrink-0">
-                              +{m.qty}
-                            </span>
-                          </div>
-                        ))}
+                        {(() => {
+                          const maxRaw = Math.max(
+                            1,
+                            ...mining.sessionRaw.map((x) => x.qty)
+                          );
+                          return mining.sessionRaw.map((m) => {
+                            const pct = Math.max(
+                              6,
+                              Math.round((m.qty / maxRaw) * 100)
+                            );
+                            return (
+                              <div
+                                key={m.symbol}
+                                title={`${m.displayName}: +${m.qty} collected this session`}
+                                className="relative overflow-hidden px-2.5 py-1.5 bg-surface-canvas border border-hairline flex items-center justify-between gap-2 font-mono-tabular text-caption"
+                              >
+                                <div
+                                  aria-hidden="true"
+                                  className="pointer-events-none absolute inset-y-0 left-0 bg-status-complete/10"
+                                  style={{ width: `${pct}%` }}
+                                />
+                                <span className="relative text-ink capitalize truncate">
+                                  {m.displayName}
+                                </span>
+                                <span className="relative text-status-complete font-semibold shrink-0">
+                                  +{m.qty}
+                                </span>
+                              </div>
+                            );
+                          });
+                        })()}
                       </div>
                     )}
                   </section>
@@ -646,9 +699,6 @@ export function MiningPage() {
               )}
             </section>
           )}
-
-          {/* Plan 47: Engineering Bench */}
-          {subTab === "engineering" && <EngineeringBenchTab />}
         </div>
       </div>
     </div>

@@ -27,6 +27,7 @@ export function WelcomeSignInModal({ onClose }: { onClose: () => void }) {
   const hasBundledConfig = Boolean(envUrl.trim() && envAnon.trim());
   const [sbUrl, setSbUrl] = useState(authStatus?.ytec.supabaseUrl ?? envUrl);
   const [sbAnon, setSbAnon] = useState(envAnon);
+  const [showCustomServer, setShowCustomServer] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -102,7 +103,20 @@ export function WelcomeSignInModal({ onClose }: { onClose: () => void }) {
             </p>
           </div>
 
-          {!alreadyConfigured && !hasBundledConfig && (
+          {(alreadyConfigured || hasBundledConfig) && !showCustomServer ? (
+            <div className="px-3 py-2 border border-status-complete/40 bg-status-complete/10 flex items-center justify-between gap-2 text-micro">
+              <span className="text-status-complete uppercase tracking-wider">
+                YKE Technologies Cloud Ready · Zero Setup Required
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowCustomServer(true)}
+                className="text-ink-secondary hover:text-ink underline cursor-pointer shrink-0"
+              >
+                Custom server
+              </button>
+            </div>
+          ) : (
             <div className="space-y-2 text-caption">
               <input
                 type="text"

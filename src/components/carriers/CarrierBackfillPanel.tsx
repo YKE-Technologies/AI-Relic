@@ -15,6 +15,7 @@ import {
 } from "../../lib/orbital/carrierReserves";
 import type { ActiveDepot, FleetCarrier } from "../../lib/types";
 import { useCollapsibleSet } from "../../lib/useCollapsible";
+import { useAppStore } from "../../store/appStore";
 
 const ROLES_STORAGE_KEY = "airelic.carriers.categoryRoles.v1";
 const PAR_STORAGE_KEY = "airelic.carriers.parTargets.v1";
@@ -56,6 +57,9 @@ export function CarrierBackfillPanel({
   carriers,
   depots,
 }: CarrierBackfillPanelProps) {
+  const activeSystemName = useAppStore(
+    (s) => s.snapshot?.systemName ?? "HIP 88323"
+  );
   const sec = useCollapsibleSet("carriers.backfill_panel");
   const carrierRowsCollapse = useCollapsibleSet("carriers.backfill_rows");
   const collapsed = sec.isCollapsed("panel");
@@ -172,7 +176,7 @@ export function CarrierBackfillPanel({
           <div className="relic-inset px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
             <div className="text-xs text-ink-secondary">
               Assign each carrier to Trailblazers commodity categories to keep a
-              standing backfill warehouse in HIP 88323 even between builds.
+              standing backfill warehouse in {activeSystemName} even between builds.
             </div>
             <div className="flex flex-wrap items-center gap-1.5 font-mono-tabular text-micro">
               <button

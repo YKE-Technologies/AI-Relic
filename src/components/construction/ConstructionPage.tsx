@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
-import { BookOpen, Compass, Hammer, History, Truck } from "lucide-react";
+import { useMemo } from "react";
+import { ArrowUpRight, BookOpen, Compass, Hammer, History, Truck } from "lucide-react";
 import { evaluateConstructionPlan } from "../../lib/trailblazers/planner";
+import { applyPageSubTab } from "../../lib/bridge/controlBridge";
 import { useBridgeSubTab } from "../../lib/bridge/useBridgeSubTab";
 import { summarizeConstructionCounts } from "../../lib/construction/constructionSummary";
 import { usePersistedSubTab } from "../../lib/shell/subTabMemory";
@@ -8,18 +9,15 @@ import { useAppStore } from "../../store/appStore";
 import { ActiveShipCargoBar } from "./ActiveShipCargoBar";
 import { DockedMarketProvider } from "./DockedMarketContext";
 import { DockedStationBanner } from "./DockedStationBanner";
-import { FieldManualTab } from "./FieldManualTab";
 import { ConstructionTimelineTab } from "./ConstructionTimelineTab";
 import { HaulingTab } from "./HaulingTab";
 import { PlanningTab } from "./PlanningTab";
-import { SourcingDrawer } from "./SourcingDrawer";
 
-type ConstructionSubTab = "hauling" | "planning" | "timeline" | "manual";
+type ConstructionSubTab = "hauling" | "planning" | "timeline";
 const CONSTRUCTION_TABS: readonly ConstructionSubTab[] = [
   "hauling",
   "planning",
   "timeline",
-  "manual",
 ];
 
 export function ConstructionPage() {
@@ -29,6 +27,7 @@ export function ConstructionPage() {
   const refreshJournalStatus = useAppStore((s) => s.refreshJournalStatus);
   const setActiveView = useAppStore((s) => s.setActiveView);
   const requestCameraFocus = useAppStore((s) => s.requestCameraFocus);
+  const openSourcingDrawer = useAppStore((s) => s.openSourcingDrawer);
 
   const bodies = snapshot?.bodies ?? [];
   const stations = snapshot?.stations ?? [];
@@ -48,10 +47,6 @@ export function ConstructionPage() {
     CONSTRUCTION_TABS
   );
   useBridgeSubTab("construction", CONSTRUCTION_TABS, subTab, setSubTab);
-  const [sourcingTarget, setSourcingTarget] = useState<{
-    name: string;
-    deficit: number;
-  } | null>(null);
 
   const shipCargoMap = useMemo(() => {
     const m = new Map<string, number>();
@@ -117,6 +112,14 @@ export function ConstructionPage() {
     setActiveView("map3d");
   };
 
+  const handleOpenSourcing = (target: { name: string; deficit: number }) => {
+    openSourcingDrawer({
+      name: target.name,
+      deficit: target.deficit,
+      availableDeficits,
+    });
+  };
+
   const constructionCounts = useMemo(
     () => summarizeConstructionCounts(depots, plans),
     [depots, plans]
@@ -132,7 +135,6 @@ export function ConstructionPage() {
     { id: "hauling", label: "Hauling", count: activeDepotsCount, icon: Truck },
     { id: "planning", label: "Planning", count: plans.length, icon: Compass },
     { id: "timeline", label: "Timeline", icon: History },
-    { id: "manual", label: "Field Manual", icon: BookOpen },
   ];
 
   return (
@@ -152,8 +154,7 @@ export function ConstructionPage() {
                   </span>
                 </h1>
                 <p className="text-xs text-ink-secondary mt-0.5 truncate">
-                  Live Trailblazers depot manifests, architect blueprint ledger,
-                  and colony field manual.
+                  Live Trailblazers depot manifests and architect blueprint ledger.
                 </p>
               </div>
 
@@ -260,13 +261,26 @@ export function ConstructionPage() {
                     </button>
                   );
                 })}
+                <button
+                  type="button"
+                  title="Open Field Manual in Lore Archive"
+                  onClick={() => {
+                    applyPageSubTab("archive", "field_manual");
+                    setActiveView("archive");
+                  }}
+                  className="px-3 py-1.5 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors border-b-2 border-transparent text-ink-secondary hover:text-ink hover:bg-surface-elevated/60"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-ink-secondary" />
+                  <span>Field Manual</span>
+                  <ArrowUpRight className="w-3 h-3 text-ink-tertiary" />
+                </button>
               </nav>
 
               <div className="flex items-center gap-2.5">
                 <button
                   type="button"
                   onClick={() =>
-                    setSourcingTarget({
+                    handleOpenSourcing({
                       name: "__MULTI__",
                       deficit: profile?.shipCargoCapacity ?? 720,
                     })
@@ -284,7 +298,7 @@ export function ConstructionPage() {
           </div>
         </header>
 
-        {/* Docked station + active ship hold (only on Hauling; irrelevant to Planning/Manual) */}
+        {/* Docked station + active ship hold (only on Hauling; irrelevant to Planning/Timeline) */}
         {subTab === "hauling" && (
           <>
             <DockedStationBanner needed={neededCommodities} />
@@ -295,7 +309,7 @@ export function ConstructionPage() {
                   profile={profile}
                   depots={depots}
                   ledger={ledger}
-                  onOpenSourcing={setSourcingTarget}
+                  onOpenSourcing={handleOpenSourcing}
                 />
               </div>
             </div>
@@ -317,7 +331,7 @@ export function ConstructionPage() {
               profile={profile}
               onRefresh={refreshJournalStatus}
               onFocusBody={handleFocusBody}
-              onOpenSourcing={setSourcingTarget}
+              onOpenSourcing={handleOpenSourcing}
             />
           )}
 
@@ -338,28 +352,14 @@ export function ConstructionPage() {
               cmdrName={profile?.cmdrName ?? snapshot?.pilot.cmdrName ?? null}
               onRefresh={refreshJournalStatus}
               onFocusBody={handleFocusBody}
-              onOpenSourcing={setSourcingTarget}
+              onOpenSourcing={handleOpenSourcing}
             />
           )}
 
           {subTab === "timeline" && <ConstructionTimelineTab />}
-
-          {subTab === "manual" && (
-            <FieldManualTab catalog={catalog} ledger={ledger} />
-          )}
           </div>
         </div>
       </div>
-
-      {/* Read-only Spansh multi-commodity one-stop sourcing side drawer */}
-      {sourcingTarget && (
-        <SourcingDrawer
-          commodityName={sourcingTarget.name}
-          defaultMinSupply={sourcingTarget.deficit}
-          availableDeficits={availableDeficits}
-          onClose={() => setSourcingTarget(null)}
-        />
-      )}
     </div>
     </DockedMarketProvider>
   );

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Package, Rocket, Wrench } from "lucide-react";
 import { ED_COMMODITY_CATALOG } from "../../lib/commodities/catalog";
 import { evaluateConstructionPlan } from "../../lib/trailblazers/planner";
@@ -9,7 +9,6 @@ import { ActiveShipCargoBar } from "../construction/ActiveShipCargoBar";
 import { CommodityCodexTab } from "../construction/CommodityCodexTab";
 import { DockedMarketProvider } from "../construction/DockedMarketContext";
 import { DockedStationBanner } from "../construction/DockedStationBanner";
-import { SourcingDrawer } from "../construction/SourcingDrawer";
 import { StationCatalogPanel } from "./StationCatalogPanel";
 
 type CommoditiesSubTab = "commodities" | "modules" | "ships";
@@ -29,6 +28,7 @@ export function CommoditiesPage() {
   const snapshot = useAppStore((s) => s.snapshot);
   const catalog = useAppStore((s) => s.catalog);
   const refreshJournalStatus = useAppStore((s) => s.refreshJournalStatus);
+  const openSourcingDrawer = useAppStore((s) => s.openSourcingDrawer);
 
   const bodies = snapshot?.bodies ?? [];
   const plans = snapshot?.plans ?? [];
@@ -42,10 +42,6 @@ export function CommoditiesPage() {
     COMMODITIES_TAB_IDS
   );
   useBridgeSubTab("commodities", COMMODITIES_TAB_IDS, subTab, setSubTab);
-  const [sourcingTarget, setSourcingTarget] = useState<{
-    name: string;
-    deficit: number;
-  } | null>(null);
 
   const shipCargoMap = useMemo(() => {
     const m = new Map<string, number>();
@@ -89,7 +85,7 @@ export function CommoditiesPage() {
                   </span>
                 </h1>
                 <p className="text-xs text-ink-secondary mt-0.5 truncate">
-                  Full commodity codex cross-referenced with HIP 88323 depot demand,
+                  Full commodity codex cross-referenced with {snapshot?.systemName ?? "HIP 88323"} depot demand,
                   carrier stock, ship cargo, and docked station markets.
                 </p>
               </div>
@@ -131,7 +127,7 @@ export function CommoditiesPage() {
                 profile={profile}
                 depots={depots}
                 ledger={ledger}
-                onOpenSourcing={setSourcingTarget}
+                onOpenSourcing={(t) => openSourcingDrawer(t)}
               />
             </div>
           </div>
@@ -144,7 +140,7 @@ export function CommoditiesPage() {
                 shipCargoMap={shipCargoMap}
                 profile={profile}
                 onRefresh={refreshJournalStatus}
-                onOpenSourcing={setSourcingTarget}
+                onOpenSourcing={(t) => openSourcingDrawer(t)}
               />
             </div>
           </div>
@@ -159,14 +155,6 @@ export function CommoditiesPage() {
             </div>
           )}
         </div>
-
-        {sourcingTarget && (
-          <SourcingDrawer
-            commodityName={sourcingTarget.name}
-            defaultMinSupply={sourcingTarget.deficit}
-            onClose={() => setSourcingTarget(null)}
-          />
-        )}
       </div>
     </DockedMarketProvider>
   );

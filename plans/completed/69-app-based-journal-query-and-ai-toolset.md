@@ -1,7 +1,7 @@
 ---
 id: "69"
 title: "App-Based Journal Query & AI Toolset Integration"
-status: proposed
+status: completed
 target_version: "v1.6.5"
 priority: p2
 ai_connectivity: low
@@ -13,7 +13,7 @@ depends_on:
   - "[[58-npc-dossier-incident-cross-reference]]"
 shipped_modules: []
 tags: [plan, grok, proposed, brainstorm, journal, mcp, control-bridge, ai-toolset]
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 ## Antigravity Prompt (Copy & Paste)

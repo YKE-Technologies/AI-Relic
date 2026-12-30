@@ -17,6 +17,7 @@ import {
   RefreshCw,
   Wrench,
 } from "lucide-react";
+import { shortBodyLabel } from "../../lib/orbital/bodyLabel";
 import {
   buildObservedAssetsIndex,
   computeSystemEconomyMatrix,
@@ -259,7 +260,8 @@ export function EconomyPage() {
           </nav>
         </div>
 
-        {/* 4-Card Economy Command Strip (Strictly Economic — Zero BGS Duplication) */}
+        {/* 4-Card Economy Command Strip (Shown on Economic Sub-Tabs, hidden on Personal Credits & Bank) */}
+        {economyTab !== "finance" && (
         <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
           <div className="relic-kpi border-t-2 border-t-status-active px-4 py-3.5 space-y-1.5">
             <div className="text-caption font-display font-medium text-ink-secondary">
@@ -338,11 +340,12 @@ export function EconomyPage() {
               </div>
             ) : (
               <div className="text-caption text-ink-tertiary pt-0.5">
-                Dock at HIP 88323 stations to verify active services
+                Dock at {activeSystemName} stations to verify active services
               </div>
             )}
           </div>
         </section>
+        )}
 
         {/* Trailblazers 6-Stat Bipolar Gauges & System Asset Ledger */}
         {economyTab === "sliders" && (
@@ -384,7 +387,7 @@ export function EconomyPage() {
             <div className="p-3.5 overflow-x-auto">
               {statSplit.ledger.length === 0 ? (
                 <div className="bg-surface-canvas border border-hairline p-3 text-xs font-mono-tabular text-ink-secondary">
-                  No built, observed, or planned HIP 88323 assets recorded yet.
+                  No built, observed, or planned {activeSystemName} assets recorded yet.
                 </div>
               ) : (
                 <table className="w-full text-left border-collapse font-mono-tabular text-caption">
@@ -422,7 +425,7 @@ export function EconomyPage() {
                                 onClick={() => handleFocusBody(body.bodyId)}
                                 className="text-accent-hi hover:underline cursor-pointer"
                               >
-                                {body.name.replace(/^HIP 88323\s*/i, "")}
+                                {shortBodyLabel(body.name, activeSystemName)}
                               </button>
                             ) : (
                               "Unlinked"
@@ -537,15 +540,15 @@ export function EconomyPage() {
                 <div className="bg-surface-canvas border border-hairline p-3.5 text-xs font-mono-tabular text-ink-secondary flex flex-wrap items-center justify-between gap-2">
                   <span>
                     No body slots staged in your active layer plan yet. Assign ports
-                    and installations in Construction -&gt; Planning to model Strong/Weak
-                    economy flows and cannibalization warnings across HIP 88323.
+                    and installations in Planning to model Strong/Weak
+                    economy flows and cannibalization warnings across {activeSystemName}.
                   </span>
                   <button
                     type="button"
-                    onClick={() => setActiveView("construction")}
+                    onClick={() => setActiveView("planning")}
                     className="px-2.5 py-1 border border-accent/50 bg-accent/12 text-accent-hi hover:bg-accent/20 text-micro uppercase cursor-pointer"
                   >
-                    Open Construction
+                    Open Planning
                   </button>
                 </div>
               ) : (
@@ -571,7 +574,7 @@ export function EconomyPage() {
                               className="inline-flex items-center gap-1.5 text-ink hover:text-accent-hi font-semibold cursor-pointer"
                             >
                               <Crosshair className="w-3 h-3 text-accent" />
-                              <span>{row.bodyName.replace(/^HIP 88323\s*/i, "")}</span>
+                              <span>{shortBodyLabel(row.bodyName, activeSystemName)}</span>
                             </button>
                           </td>
                           <td className="py-1.5 px-2 text-right text-ink-secondary whitespace-nowrap">
@@ -629,12 +632,12 @@ export function EconomyPage() {
         </section>
         )}
 
-        {/* Live Docked Station Economies & Services */}
+        {/* Live Docked Station Economies & Services (always expanded on its dedicated sub-tab) */}
         {economyTab === "markets" && (
         <StationEconomiesPanel
           stations={stations}
-          collapsed={sec.isCollapsed("stations")}
-          onToggleCollapse={() => sec.toggle("stations")}
+          collapsed={false}
+          collapsible={false}
         />
         )}
 

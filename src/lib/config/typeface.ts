@@ -6,6 +6,9 @@
  */
 
 export const TYPEFACE_STORAGE_KEY = "airelic.appearance.typeface.v1";
+export const PROSE_MONO_STORAGE_KEY = "airelic.appearance.prose-mono.v1";
+export const DEFAULT_PROSE_FONT =
+  '"Segoe UI Variable", "Segoe UI", "Inter", system-ui, -apple-system, sans-serif';
 
 export type UiTypefaceId =
   | "default"
@@ -100,20 +103,68 @@ export function loadTypefacePref(): UiTypefaceId {
   }
 }
 
+export function loadProseMonoPref(): boolean {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) {
+      return false;
+    }
+    return window.localStorage.getItem(PROSE_MONO_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function resolveProseFont(
+  id: UiTypefaceId,
+  proseMonoOverride: boolean
+): string {
+  const preset = getTypefacePreset(id);
+  const isMonoPreset = id === "terminal-mono" || id === "classic-crisp";
+  if (isMonoPreset) {
+    return proseMonoOverride ? preset.mono : DEFAULT_PROSE_FONT;
+  }
+  return preset.sans;
+}
+
 export function applyTypefaceToDocument(
   id: UiTypefaceId,
-  doc?: Document
+  doc?: Document,
+  proseMonoOverride?: boolean
 ): UiTypefacePreset {
   const preset = getTypefacePreset(id);
+  const useMonoProse = proseMonoOverride ?? loadProseMonoPref();
+  const proseFont = resolveProseFont(preset.id, useMonoProse);
   const targetDoc =
     doc ?? (typeof document !== "undefined" ? document : undefined);
   if (targetDoc?.documentElement) {
     const root = targetDoc.documentElement;
     root.style.setProperty("--relic-font-sans", preset.sans);
     root.style.setProperty("--relic-font-mono", preset.mono);
+    root.style.setProperty("--relic-font-prose", proseFont);
     root.setAttribute("data-ui-typeface", preset.id);
+    root.setAttribute("data-prose-mono", useMonoProse ? "true" : "false");
   }
   return preset;
+}
+
+export function saveProseMonoPref(enabled: boolean): boolean {
+  const flag = Boolean(enabled);
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      window.localStorage.setItem(PROSE_MONO_STORAGE_KEY, flag ? "1" : "0");
+    }
+  } catch {
+    // Storage unavailable; still apply live to document.
+  }
+  applyTypefaceToDocument(loadTypefacePref(), undefined, flag);
+  for (const fn of listeners) {
+    try {
+      fn();
+    } catch {
+      // ignore subscriber errors
+    }
+  }
+  return flag;
 }
 
 export function saveTypefacePref(id: UiTypefaceId): UiTypefaceId {

@@ -67,6 +67,7 @@ import {
 } from "./sceneHelpers";
 import { TimeController } from "./TimeController";
 import { SystemSwitchOverlay } from "./SystemSwitchOverlay";
+import { SpatialIconRail } from "../ui";
 
 const TRUE_SCALE_METERS_PER_UNIT = 1e6; // 1 scene unit = 1,000 km (so C 4 a = 0.638 units, Star A = 1,589 units, 30k LS = 9,000,000 units)
 
@@ -1316,7 +1317,8 @@ export function Cartographic3DView({
         selfAnchor,
         bodiesRef.current,
         realNowS,
-        liveWorldM
+        liveWorldM,
+        useAppStore.getState().snapshot?.systemName ?? "HIP 88323"
       );
       if (!track) return null;
 
@@ -2084,7 +2086,8 @@ export function Cartographic3DView({
             anchor,
             bodiesRef.current,
             realNowS,
-            liveWorldM
+            liveWorldM,
+            state.snapshot?.systemName ?? "HIP 88323"
           );
           if (!track) continue;
           seenPilotIds.add(anchor.userId);
@@ -2583,7 +2586,7 @@ export function Cartographic3DView({
               <div
                 className="border px-3 py-1.5 text-caption font-mono-tabular uppercase tracking-wider"
                 style={{
-                  background: "var(--relic-panel relic-hud-frame)",
+                  background: "var(--relic-panel)",
                   borderColor: "var(--relic-border)",
                   color: "var(--relic-text-dim)",
                 }}
@@ -2593,10 +2596,10 @@ export function Cartographic3DView({
             </div>
           )}
 
-          {/* Unified Collision-Free Top Overlay Bar */}
-          <div className="pointer-events-none absolute top-3 inset-x-3 flex flex-wrap items-center justify-between gap-2 z-30">
+          {/* Unified Collision-Free Top Overlay Bar (Single Row) */}
+          <div className="pointer-events-none absolute top-3 inset-x-3 flex items-center justify-between gap-2 z-30">
             {/* Left: Camera Focus & Quick Body Jump */}
-            <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 min-w-0">
+            <div className="pointer-events-auto flex items-center gap-1.5 min-w-0">
               <div className="flex items-center border border-hairline bg-surface-panel/90 backdrop-blur-xs">
                 {focusPresets.map((p) => {
                   const isActive =
@@ -2637,7 +2640,7 @@ export function Cartographic3DView({
                   onSelectBodyRef.current?.(id);
                   requestCameraFocus("selected_body", id);
                 }}
-                className="max-w-[148px] truncate bg-surface-panel/90 border border-hairline text-micro font-mono-tabular text-ink px-2 py-1.5 focus:outline-none focus:border-accent"
+                className="max-w-[136px] truncate bg-surface-panel/90 border border-hairline text-micro font-mono-tabular text-ink px-2 py-1.5 focus:outline-none focus:border-accent"
               >
                 {bodies.map((b) => (
                   <option key={b.bodyId} value={b.bodyId}>
@@ -2647,7 +2650,7 @@ export function Cartographic3DView({
               </select>
             </div>
 
-            {/* Right: Compact Icon Toolbar (Scale, Camera Mode, & Visual Layers) */}
+            {/* Right: Compact Scale, Projection & Orientation Cube Strip */}
             <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
             {/* Scale Mode: Compressed 4D vs 1:1 Floating Origin */}
             <div className="flex items-center border border-hairline bg-surface-panel/90 backdrop-blur-xs">
@@ -2734,110 +2737,86 @@ export function Cartographic3DView({
                 </button>
               ))}
             </div>
-
-            {/* Visual Layer Icon Strip */}
-            <div className="flex items-center border border-hairline bg-surface-panel/90 backdrop-blur-xs">
-              <button
-                type="button"
-                aria-label="Toggle depth stems"
-                onClick={() => setShowDropStems(!showDropStems)}
-                title="Inclination Depth Stems"
-                className={`p-1.5 cursor-pointer ${
-                  showDropStems
-                    ? "bg-status-critical/15 text-status-warning"
-                    : "text-ink-tertiary hover:text-ink"
-                }`}
-              >
-                <GitCommitVertical className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                aria-label="Toggle thermal velocity overlay"
-                onClick={() => setShowThermalVelocity(!showThermalVelocity)}
-                title="Orbital Velocity Thermal Spectrum"
-                className={`p-1.5 border-l border-hairline cursor-pointer ${
-                  showThermalVelocity
-                    ? "bg-accent/15 text-accent-hi"
-                    : "text-ink-tertiary hover:text-ink"
-                }`}
-              >
-                <Flame className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                aria-label="Toggle gravitational influence and Lagrange points"
-                onClick={() => setShowGravityWells((v) => !v)}
-                title="Warped Spacetime Gravity Wells & f64 Lagrange Points (L1–L5)"
-                className={`p-1.5 border-l border-hairline cursor-pointer ${
-                  showGravityWells
-                    ? "bg-accent/20 text-accent-hi"
-                    : "text-ink-tertiary hover:text-ink"
-                }`}
-              >
-                <Magnet className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                aria-label="Toggle body labels"
-                onClick={() => setShowLabels(!showLabels)}
-                title="Body HUD Labels"
-                className={`p-1.5 border-l border-hairline cursor-pointer ${
-                  showLabels
-                    ? "bg-surface-elevated text-ink"
-                    : "text-ink-tertiary hover:text-ink"
-                }`}
-              >
-                <Tag className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                aria-label="Toggle live ships"
-                onClick={() => setShowPilots(!showPilots)}
-                title="Live Commander Ship Tracking"
-                className={`p-1.5 border-l border-hairline cursor-pointer ${
-                  showPilots
-                    ? "bg-accent-hi/15 text-accent-hi"
-                    : "text-ink-tertiary hover:text-ink"
-                }`}
-              >
-                <Navigation className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                aria-label="Toggle coordinate grid"
-                onClick={() => setShowGrid(!showGrid)}
-                title="Coordinate Grid"
-                className={`p-1.5 border-l border-hairline cursor-pointer ${
-                  showGrid
-                    ? "bg-surface-elevated text-ink"
-                    : "text-ink-tertiary hover:text-ink"
-                }`}
-              >
-                <Grid3x3 className="w-3.5 h-3.5" />
-              </button>
-              {showGrid && (
-                <div
-                  className="flex items-center gap-1 px-2 border-l border-hairline"
-                  title="Grid opacity"
-                >
-                  <input
-                    type="range"
-                    aria-label="Grid opacity"
-                    min={0.05}
-                    max={1}
-                    step={0.05}
-                    value={gridOpacity}
-                    onChange={(e) => setGridOpacity(Number(e.target.value))}
-                    className="w-12 h-1 accent-accent cursor-pointer"
-                  />
-                  <span className="text-micro font-mono-tabular text-ink-secondary w-6 text-right">
-                    {Math.round(gridOpacity * 100)}%
-                  </span>
-                </div>
-              )}
-            </div>
             </div>
           </div>
+
+          {/* Left-Docked Vertical Visual Layer Icon Rail (shared Plan 85 SpatialIconRail) */}
+          <SpatialIconRail
+            className="absolute top-14 left-3 z-30"
+            ariaLabel="3D system map visual layers"
+            items={[
+              {
+                id: "stems",
+                label: "Toggle depth stems",
+                title: "Inclination Depth Stems",
+                icon: <GitCommitVertical className="w-3.5 h-3.5" />,
+                active: showDropStems,
+                tone: "critical",
+                onClick: () => setShowDropStems(!showDropStems),
+              },
+              {
+                id: "thermal",
+                label: "Toggle thermal velocity overlay",
+                title: "Orbital Velocity Thermal Spectrum",
+                icon: <Flame className="w-3.5 h-3.5" />,
+                active: showThermalVelocity,
+                tone: "accent",
+                onClick: () => setShowThermalVelocity(!showThermalVelocity),
+              },
+              {
+                id: "gravity",
+                label: "Toggle gravitational influence and Lagrange points",
+                title: "Warped Spacetime Gravity Wells & f64 Lagrange Points (L1–L5)",
+                icon: <Magnet className="w-3.5 h-3.5" />,
+                active: showGravityWells,
+                tone: "accent",
+                onClick: () => setShowGravityWells((v) => !v),
+              },
+              {
+                id: "labels",
+                label: "Toggle body labels",
+                title: "Body HUD Labels",
+                icon: <Tag className="w-3.5 h-3.5" />,
+                active: showLabels,
+                tone: "neutral",
+                onClick: () => setShowLabels(!showLabels),
+              },
+              {
+                id: "ships",
+                label: "Toggle live ships",
+                title: "Live Commander Ship Tracking",
+                icon: <Navigation className="w-3.5 h-3.5" />,
+                active: showPilots,
+                tone: "accent",
+                onClick: () => setShowPilots(!showPilots),
+              },
+              {
+                id: "grid",
+                label: "Toggle coordinate grid",
+                title: `Coordinate Grid (${Math.round(gridOpacity * 100)}% opacity)`,
+                icon: <Grid3x3 className="w-3.5 h-3.5" />,
+                active: showGrid,
+                tone: "neutral",
+                onClick: () => setShowGrid(!showGrid),
+              },
+            ]}
+            footer={
+              showGrid ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setGridOpacity(
+                      gridOpacity >= 0.9 ? 0.25 : Number((gridOpacity + 0.2).toFixed(2))
+                    )
+                  }
+                  title="Cycle coordinate grid opacity (25% / 45% / 65% / 85% / 100%)"
+                  className="w-8 py-1 border-t border-hairline text-micro font-mono-tabular text-ink-secondary hover:text-accent-hi cursor-pointer"
+                >
+                  {Math.round(gridOpacity * 100)}
+                </button>
+              ) : undefined
+            }
+          />
 
           {/* Bottom-Left BGS State Pill + Controls Hint (grouped so they never overlap) */}
           {!embedded && (
@@ -2892,10 +2871,10 @@ export function Cartographic3DView({
                 </span>
               </div>
             )}
-            <div className="pointer-events-none hidden xl:block px-2.5 py-1.5 bg-surface-panel/85 border border-hairline text-micro font-mono-tabular text-ink-secondary truncate">
+            <div className="pointer-events-none hidden xl:block px-2.5 py-1.5 bg-surface-panel/85 border border-hairline text-micro font-mono-tabular text-ink-secondary whitespace-nowrap">
               {projectionMode === "compressed"
-                ? `COMPRESSED 4D · ${cameraMode.toUpperCase()} · WASD / Q-E FLY · DRAG ORBIT · SCROLL ZOOM · DBL-CLICK FOCUS`
-                : `1:1 FLOATING ORIGIN · ${cameraMode.toUpperCase()} · WASD / Q-E FLY · CLICK BODY TO RE-ANCHOR`}
+                ? `WASD FLY · DRAG ORBIT · SCROLL ZOOM · DBL-CLICK FOCUS`
+                : `1:1 ORIGIN · WASD FLY · CLICK BODY TO RE-ANCHOR`}
             </div>
           </div>
           )}

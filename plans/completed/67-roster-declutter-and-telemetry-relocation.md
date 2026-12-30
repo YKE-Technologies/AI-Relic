@@ -1,7 +1,7 @@
 ---
 id: "67"
 title: "Roster Declutter: Relocate Career Telemetry & Colony Haulage Ledger"
-status: backlog
+status: completed
 target_version: "v1.6.4"
 priority: p2
 ai_connectivity: none
@@ -10,7 +10,7 @@ depends_on:
   - "[[46-commander-career-dashboard]]"
 shipped_modules: []
 tags: [plan, grok, roster, profile, hauling, ui, declutter]
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 ## Antigravity Prompt (Copy & Paste)

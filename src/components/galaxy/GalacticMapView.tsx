@@ -1,47 +1,99 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import * as THREE from "three";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { listen } from "@tauri-apps/api/event";
 import {
   AlertTriangle,
   ArrowRight,
   Compass,
   Crosshair,
-  GitBranch,
-  Navigation,
+  Flag,
   Layers,
+  List,
+  LocateFixed,
   Maximize2,
+  MessageSquareLock,
   Minus,
+  Navigation,
+  PanelRightClose,
+  PanelRightOpen,
   Plus,
+  Radar,
   Ruler,
   Search,
   Sparkles,
+  Target,
+  Users,
   X,
 } from "lucide-react";
+import { buildSquadronPresenceIndex } from "../../lib/social/presenceIndex";
+import { IS_DEV_BRIDGE_BUILD } from "../../lib/buildFlags";
+import {
+  registerViewFilterHandler,
+  registerViewTelemetry,
+} from "../../lib/bridge/viewTelemetry";
+import { CommanderChip } from "../social/CommanderChip";
+import {
+  COLONY_REACH_COLONISED_COLOR,
+  COLONY_REACH_IN_PROGRESS_COLOR,
+  COLONY_REACH_LAYER_ID,
+  COLONY_REACH_UNCOLONISED_COLOR,
+} from "../../lib/galaxy/colonyReachLayer";
+import {
+  buildFactionLegend,
+  resolveFactionColor,
+} from "../../lib/galaxy/factionsLayer";
+import {
+  loadGalaxyCenterOnClickPref,
+  saveGalaxyCenterOnClickPref,
+} from "../../lib/galaxy/galaxyPrefs";
+import type { GalaxySceneController } from "../../lib/galaxy/galaxyScene";
+import {
+  buildRecentJumpTrailSegments,
+  mergeJournalOverlaysIntoNodes,
+  resolveEconomyColorInt,
+  resolvePowerplayColorInt,
+  resolveSecurityColorInt,
+} from "../../lib/galaxy/journalLayers";
 import {
   compute15LyBridgeLinks,
-  computeGalacticBounds,
   distanceLy3d,
-  eliteLyToScene,
   HIP_88323_ADDRESS,
   HIP_88323_POS_LY,
   SOL_ORIGIN_NODE,
 } from "../../lib/galaxy/model";
 import { galacticLayerRegistry } from "../../lib/galaxy/registry";
+import { PLOTTED_ROUTE_LAYER_ID } from "../../lib/galaxy/routeLayer";
 import {
-  PLOTTED_ROUTE_COLOR,
-  PLOTTED_ROUTE_LAYER_ID,
-  plottedRouteHopPositions,
-} from "../../lib/galaxy/routeLayer";
+  buildFormalRouteModel,
+  type FormalRouteHop,
+} from "../../lib/galaxy/routeSystem";
 import type {
-  GalacticLink,
+  ColonyReachResult,
   GalacticNode,
-  GalaxyCameraState,
+  GalaxyColorMode,
+  GalaxyJournalContext,
 } from "../../lib/galaxy/types";
+import {
+  getGalaxyJournalContext,
+  isTauriRuntime,
+  queryColonyReachCandidates,
+} from "../../lib/ipc";
 import type { ColonyRegion } from "../../lib/types";
 import { useAppStore } from "../../store/appStore";
-import { disposeObjectTree } from "../map3d/sceneHelpers";
 import { SystemSwitchOverlay } from "../map3d/SystemSwitchOverlay";
+import { GalaxyMapCanvas } from "./GalaxyMapCanvas";
+import { GalaxyRoutePanel } from "./GalaxyRoutePanel";
 import { MapScaleBreadcrumb } from "./MapScaleBreadcrumb";
+
+type InspectorTab = "selected" | "directory" | "route";
+
+const COLOR_MODES: Array<{ id: GalaxyColorMode; label: string }> = [
+  { id: "default", label: "Status" },
+  { id: "regions", label: "Regions" },
+  { id: "factions", label: "Factions" },
+  { id: "economy", label: "Economy" },
+  { id: "security", label: "Security" },
+  { id: "powerplay", label: "Powerplay" },
+];
 
 function isOriginNode(node: GalacticNode): boolean {
   return node.kind === "origin_anchor";
@@ -55,17 +107,6 @@ function formatCompactPopulation(pop: number | null | undefined): string {
   return String(pop);
 }
 
-function readCssHex(varName: string, fallback: number): number {
-  if (typeof window === "undefined") return fallback;
-  const raw = getComputedStyle(document.documentElement)
-    .getPropertyValue(varName)
-    .trim();
-  if (/^#[0-9a-fA-F]{6}$/.test(raw)) {
-    return parseInt(raw.slice(1), 16);
-  }
-  return fallback;
-}
-
 function parseColorHex(hex: string | null | undefined, fallback: number): number {
   if (hex && /^#[0-9a-fA-F]{6}$/.test(hex)) {
     return parseInt(hex.slice(1), 16);
@@ -73,37 +114,21 @@ function parseColorHex(hex: string | null | undefined, fallback: number): number
   return fallback;
 }
 
-interface ProjectedLabelItem {
-  node: GalacticNode;
-  scenePos: THREE.Vector3;
-  el: HTMLButtonElement;
-}
-
-interface GalaxySceneRuntime {
-  camera: THREE.PerspectiveCamera;
-  controls: OrbitControls;
-  fitAll: () => void;
-  focusNode: (nodeId: string) => void;
-  zoomBy: (factor: number) => void;
-  setTopDown: (locked: boolean) => void;
-  captureCamera: () => GalaxyCameraState;
-  requestRender: () => void;
-  updateVisualState: () => void;
-}
-
 export function GalacticMapView() {
   const snapshot = useAppStore((s) => s.snapshot);
   const mapNav = useAppStore((s) => s.mapNav);
+  const pendingGalaxyPreset = useAppStore((s) => s.pendingGalaxyPreset);
+  const consumeGalaxyPreset = useAppStore((s) => s.consumeGalaxyPreset);
   const enterSystemFromGalaxy = useAppStore((s) => s.enterSystemFromGalaxy);
   const setLastGalaxyCamera = useAppStore((s) => s.setLastGalaxyCamera);
   const setActiveView = useAppStore((s) => s.setActiveView);
+  const liveTelemetry = useAppStore((s) => s.liveTelemetry);
+  const openCommsDrawer = useAppStore((s) => s.openCommsDrawer);
 
-  const [rendererEpoch, setRendererEpoch] = useState(0);
   const managedSystems = snapshot?.managedSystems ?? [];
   const colonyRegions = snapshot?.colonyRegions ?? [];
   const activeSystemAddress = snapshot?.systemAddress ?? HIP_88323_ADDRESS;
   const localOnlyMode = snapshot?.localOnlyMode ?? false;
-  // Plan 42: current plotted route (null when nothing is plotted in game).
   const navRoute = snapshot?.navRoute?.active ? snapshot.navRoute : null;
 
   const regionById = useMemo(
@@ -111,72 +136,194 @@ export function GalacticMapView() {
     [colonyRegions]
   );
 
-  // Evaluate Phase 1 GalacticLayerRegistry: strictly Sol + squadron managed_systems (zero fake stars)
-  const [showRoute, setShowRoute] = useState<boolean>(true);
+  // Plan 79: Local journal cartography context (live ship, visited systems, trail, assets, missions)
+  const [journalCtx, setJournalCtx] = useState<GalaxyJournalContext | null>(null);
+  const loadJournalCtx = useCallback(async () => {
+    try {
+      const ctx = await getGalaxyJournalContext();
+      setJournalCtx(ctx);
+    } catch {
+      // Non-blocking fallback
+    }
+  }, []);
 
+  useEffect(() => {
+    void loadJournalCtx();
+    if (!isTauriRuntime()) return;
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    listen("journal://updated", () => {
+      void loadJournalCtx();
+    })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+      if (unlisten) unlisten();
+    };
+  }, [loadJournalCtx]);
+
+  // View & layer state
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 1024 : true
+  );
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("selected");
+  const [layersPopoverOpen, setLayersPopoverOpen] = useState<boolean>(false);
+  const [centerOnClick, setCenterOnClick] = useState<boolean>(() =>
+    loadGalaxyCenterOnClickPref()
+  );
+  const [topDownLocked, setTopDownLocked] = useState<boolean>(
+    () => mapNav.lastGalaxyCamera?.topDownLocked ?? false
+  );
+  const [colorMode, setColorMode] = useState<GalaxyColorMode>("default");
+  const [soloFactionKey, setSoloFactionKey] = useState<string | null>(null);
+  const [factionLegendCollapsed, setFactionLegendCollapsed] = useState<boolean>(false);
+
+  const [showRoute, setShowRoute] = useState<boolean>(true);
+  const [showBridges, setShowBridges] = useState<boolean>(false);
+  const [showVisited, setShowVisited] = useState<boolean>(false);
+  const [showJumpTrail, setShowJumpTrail] = useState<boolean>(false);
+  const [showMissions, setShowMissions] = useState<boolean>(true);
+  const [showParkedAssets, setShowParkedAssets] = useState<boolean>(false);
+  const [showColonyReach, setShowColonyReach] = useState<boolean>(false);
+  const [showSquadron, setShowSquadron] = useState<boolean>(true);
+  const [reachRadiusLy, setReachRadiusLy] = useState<number>(15);
+  const [reachUncolonizedOnly, setReachUncolonizedOnly] = useState<boolean>(true);
+  const [colonyReach, setColonyReach] = useState<ColonyReachResult | null>(null);
+  const [reachLoading, setReachLoading] = useState<boolean>(false);
+  const [reachError, setReachError] = useState<string | null>(null);
+  const reachCacheRef = useRef<Map<string, ColonyReachResult>>(new Map());
+
+  const [rulerMode, setRulerMode] = useState<boolean>(false);
+  const [rulerPoints, setRulerPoints] = useState<[string | null, string | null]>([
+    null,
+    null,
+  ]);
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [showUnknownList, setShowUnknownList] = useState<boolean>(false);
+
+  const controllerRef = useRef<GalaxySceneController | null>(null);
+
+  const toggleCenterOnClick = () => {
+    setCenterOnClick((prev) => {
+      const next = !prev;
+      saveGalaxyCenterOnClickPref(next);
+      return next;
+    });
+  };
+
+  // Evaluate GalacticLayerRegistry + real journal cartography overlays (zero hallucinated stars)
   const layerEval = useMemo(
     () =>
       galacticLayerRegistry.evaluate(
-        { managedSystems, navRoute },
-        { [PLOTTED_ROUTE_LAYER_ID]: showRoute }
+        {
+          managedSystems,
+          navRoute,
+          colonyReach: showColonyReach ? colonyReach : null,
+          colonyReachUncolonizedOnly: reachUncolonizedOnly,
+        },
+        {
+          [PLOTTED_ROUTE_LAYER_ID]: showRoute,
+          [COLONY_REACH_LAYER_ID]: showColonyReach,
+        }
       ),
-    [managedSystems, navRoute, showRoute]
+    [
+      managedSystems,
+      navRoute,
+      showRoute,
+      showColonyReach,
+      colonyReach,
+      reachUncolonizedOnly,
+    ]
   );
 
-  const nodes = layerEval.nodes;
+  const presenceIndex = useMemo(
+    () =>
+      buildSquadronPresenceIndex({
+        roster: snapshot?.roster,
+        remoteAnchors: liveTelemetry?.remoteAnchors,
+        selfAnchor: liveTelemetry?.selfAnchor,
+        activeProfile: snapshot?.activeProfile,
+        managedSystems: snapshot?.managedSystems,
+        activeWing: liveTelemetry?.activeWing,
+      }),
+    [
+      snapshot?.roster,
+      snapshot?.activeProfile,
+      snapshot?.managedSystems,
+      liveTelemetry?.remoteAnchors,
+      liveTelemetry?.selfAnchor,
+      liveTelemetry?.activeWing,
+    ]
+  );
+
+  const nodes = useMemo(() => {
+    const merged = mergeJournalOverlaysIntoNodes(layerEval.nodes, journalCtx, {
+      showVisited,
+      showShip: true,
+      showMissions,
+      showParkedAssets,
+    });
+    if (!showSquadron) return merged;
+    return merged.map((node) => {
+      if (node.systemAddress == null) return node;
+      const pilots = presenceIndex
+        .pilotsInSystem(node.systemAddress)
+        .filter((p) => !p.isSelf)
+        .map((p) => p.cmdrName);
+      if (pilots.length === 0) return node;
+      return { ...node, squadronPilotNames: pilots };
+    });
+  }, [
+    layerEval.nodes,
+    journalCtx,
+    showVisited,
+    showMissions,
+    showParkedAssets,
+    showSquadron,
+    presenceIndex,
+  ]);
+
+  const routeModel = useMemo(
+    () =>
+      buildFormalRouteModel(
+        navRoute,
+        journalCtx?.liveShip,
+        journalCtx?.carrierJumpArcs ?? []
+      ),
+    [navRoute, journalCtx?.liveShip, journalCtx?.carrierJumpArcs]
+  );
+
+  const jumpTrailSegments = useMemo(
+    () =>
+      showJumpTrail
+        ? buildRecentJumpTrailSegments(journalCtx?.recentJumps ?? [])
+        : [],
+    [showJumpTrail, journalCtx?.recentJumps]
+  );
+
+  const bridgeLinks = useMemo(
+    () => (showBridges ? compute15LyBridgeLinks(nodes, 15.0) : []),
+    [nodes, showBridges]
+  );
+
   const excludedUnknownCoords = layerEval.excludedUnknownCoords;
   const squadronCount = useMemo(
-    () => nodes.filter((n) => !isOriginNode(n)).length,
+    () => nodes.filter((n) => n.kind === "squadron_system").length,
     [nodes]
   );
   const hydratedCount = useMemo(
-    () => nodes.filter((n) => !isOriginNode(n) && n.hydrated).length,
+    () => nodes.filter((n) => n.kind === "squadron_system" && n.hydrated).length,
     [nodes]
   );
-
-  // Plan 39 F7: journal-driven snapshot refreshes hand down a new managedSystems
-  // array even when nothing plotted changed. Rebuild the WebGL scene only when
-  // the rendered content changes, not on every array identity change.
-  const sceneSignature = useMemo(
-    () =>
-      JSON.stringify([
-        nodes.map((n) => [
-          n.id,
-          n.kind,
-          n.name,
-          n.systemAddress ?? null,
-          n.posLy[0],
-          n.posLy[1],
-          n.posLy[2],
-          n.hydrated,
-          n.isHome,
-          n.regionId ?? null,
-        ]),
-      ]),
+  const reachNodeCount = useMemo(
+    () => nodes.filter((n) => n.kind === "colony_reach").length,
     [nodes]
   );
-
-  const bounds = useMemo(() => computeGalacticBounds(nodes), [nodes]);
-  const bridgeLinks = useMemo(() => compute15LyBridgeLinks(nodes, 15.0), [nodes]);
-
-  // Plan 42: route links come from the plotted-route layer (empty when hidden or no route).
-  const routeLinks = useMemo<GalacticLink[]>(
-    () => layerEval.links.filter((l) => l.kind === "route"),
-    [layerEval]
-  );
-  const routeHopPositions = useMemo(
-    () => (showRoute ? plottedRouteHopPositions(navRoute) : []),
-    [showRoute, navRoute]
-  );
-  const routeSignature = useMemo(
-    () =>
-      JSON.stringify([
-        routeLinks.map((l) => [l.fromPosLy, l.toPosLy]),
-        routeHopPositions,
-      ]),
-    [routeLinks, routeHopPositions]
-  );
-
+  const factionLegend = useMemo(() => buildFactionLegend(nodes), [nodes]);
   const nodeById = useMemo(
     () => new Map<string, GalacticNode>(nodes.map((n) => [n.id, n])),
     [nodes]
@@ -189,20 +336,43 @@ export function GalacticMapView() {
     return home?.id ?? SOL_ORIGIN_NODE.id;
   });
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
-  const [topDownLocked, setTopDownLocked] = useState<boolean>(
-    () => mapNav.lastGalaxyCamera?.topDownLocked ?? false
-  );
-  const [showRegionColors, setShowRegionColors] = useState<boolean>(false);
-  const [showBridges, setShowBridges] = useState<boolean>(false);
-  const [rulerMode, setRulerMode] = useState<boolean>(false);
-  const [rulerPoints, setRulerPoints] = useState<[string | null, string | null]>([
-    null,
-    null,
-  ]);
-  const [searchQuery, setSearchQuery] = useState<string>("");
-  const [showUnknownList, setShowUnknownList] = useState<boolean>(false);
+  const selectedIdRef = useRef<string>(selectedNodeId);
+  selectedIdRef.current = selectedNodeId;
 
-  // Keep selectedNodeId valid if managedSystems updates
+  // Apply declarative preset handoff from an embeddable <GalaxyMapCard />
+  useEffect(() => {
+    if (!pendingGalaxyPreset) return;
+    const preset = consumeGalaxyPreset();
+    if (!preset) return;
+    if (preset.lockTopDown != null) setTopDownLocked(preset.lockTopDown);
+    if (preset.colorMode) setColorMode(preset.colorMode);
+    if (preset.soloFactionKey !== undefined) setSoloFactionKey(preset.soloFactionKey);
+    if (preset.showRoute != null) setShowRoute(preset.showRoute);
+    if (preset.showBridges != null) setShowBridges(preset.showBridges);
+    if (preset.showVisited != null) setShowVisited(preset.showVisited);
+    if (preset.showJumpTrail != null) setShowJumpTrail(preset.showJumpTrail);
+    if (preset.showMissions != null) setShowMissions(preset.showMissions);
+    if (preset.showParkedAssets != null) setShowParkedAssets(preset.showParkedAssets);
+    if (preset.showColonyReach != null) setShowColonyReach(preset.showColonyReach);
+    if (preset.showSquadron != null) setShowSquadron(preset.showSquadron);
+    if (preset.initialTab) setInspectorTab(preset.initialTab);
+    const cam = preset.cameraPreset;
+    if (cam) {
+      window.setTimeout(() => {
+        if (cam === "colony") controllerRef.current?.fitColony();
+        else if (cam === "all") controllerRef.current?.fitAll();
+        else if (cam === "route" && routeModel.active) {
+          controllerRef.current?.fitRoute(routeModel.hops.map((h) => h.posLy));
+        } else if (cam === "ship" && journalCtx?.liveShip) {
+          controllerRef.current?.focusCoords(journalCtx.liveShip.posLy, 48);
+        } else if (typeof cam === "object") {
+          const match = nodes.find((n) => n.systemAddress === cam.focusSystemAddress);
+          if (match) controllerRef.current?.focusNode(match.id);
+        }
+      }, 60);
+    }
+  }, [pendingGalaxyPreset, consumeGalaxyPreset, routeModel, journalCtx?.liveShip, nodes]);
+
   useEffect(() => {
     if (!nodeById.has(selectedNodeId)) {
       const active = nodes.find((n) => n.systemAddress === activeSystemAddress);
@@ -213,43 +383,78 @@ export function GalacticMapView() {
 
   const selectedNode = nodeById.get(selectedNodeId) ?? nodes[0] ?? SOL_ORIGIN_NODE;
 
+  const reachAnchor = useMemo(() => {
+    if (selectedNode.kind !== "colony_reach") return selectedNode;
+    return nodes.find((n) => n.isHome) ?? nodes[0] ?? SOL_ORIGIN_NODE;
+  }, [selectedNode, nodes]);
+
+  useEffect(() => {
+    if (!showColonyReach) return;
+    const key = `${reachAnchor.id}:${reachRadiusLy}:${localOnlyMode ? "lo" : "net"}`;
+    const cached = reachCacheRef.current.get(key);
+    if (cached) {
+      setColonyReach(cached);
+      setReachError(null);
+      return;
+    }
+    let cancelled = false;
+    setReachLoading(true);
+    setReachError(null);
+    void queryColonyReachCandidates(
+      reachAnchor.name,
+      reachAnchor.posLy,
+      reachRadiusLy,
+      false
+    )
+      .then((res) => {
+        if (cancelled) return;
+        reachCacheRef.current.set(key, res);
+        setColonyReach(res);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setReachError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (!cancelled) setReachLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    showColonyReach,
+    reachAnchor.id,
+    reachAnchor.name,
+    reachAnchor.posLy,
+    reachRadiusLy,
+    localOnlyMode,
+  ]);
+
+  const showRegionColors = colorMode === "regions";
+  const showFactionColors = colorMode === "factions";
+
   const filteredNodes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return nodes;
     return nodes.filter((n) => {
+      if (
+        showFactionColors &&
+        soloFactionKey &&
+        n.kind === "squadron_system" &&
+        resolveFactionColor(n.overseenFaction).key !== soloFactionKey
+      ) {
+        return false;
+      }
+      if (!q) return true;
       const regName = (n.regionId ? regionById.get(n.regionId)?.name : "") ?? "";
       return (
         n.name.toLowerCase().includes(q) ||
         (n.overseenFaction ?? "").toLowerCase().includes(q) ||
         (n.primaryEconomy ?? "").toLowerCase().includes(q) ||
+        (n.controllingPower ?? "").toLowerCase().includes(q) ||
         regName.toLowerCase().includes(q)
       );
     });
-  }, [nodes, searchQuery, regionById]);
-
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const labelsLayerRef = useRef<HTMLDivElement | null>(null);
-  const runtimeRef = useRef<GalaxySceneRuntime | null>(null);
-
-  // Live refs read by Three.js event/render handlers without tearing down the WebGL context
-  const selectedIdRef = useRef<string>(selectedNodeId);
-  selectedIdRef.current = selectedNodeId;
-  const hoveredIdRef = useRef<string | null>(hoveredNodeId);
-  hoveredIdRef.current = hoveredNodeId;
-  const activeAddressRef = useRef<number>(activeSystemAddress);
-  activeAddressRef.current = activeSystemAddress;
-  const showRegionColorsRef = useRef<boolean>(showRegionColors);
-  showRegionColorsRef.current = showRegionColors;
-  const showBridgesRef = useRef<boolean>(showBridges);
-  showBridgesRef.current = showBridges;
-  const rulerModeRef = useRef<boolean>(rulerMode);
-  rulerModeRef.current = rulerMode;
-  const rulerPointsRef = useRef<[string | null, string | null]>(rulerPoints);
-  rulerPointsRef.current = rulerPoints;
-  const topDownRef = useRef<boolean>(topDownLocked);
-  topDownRef.current = topDownLocked;
-  const regionByIdRef = useRef(regionById);
-  regionByIdRef.current = regionById;
+  }, [nodes, searchQuery, regionById, showFactionColors, soloFactionKey]);
 
   const handleRulerPick = useCallback((nodeId: string) => {
     setRulerPoints(([a, b]) => {
@@ -258,805 +463,198 @@ export function GalacticMapView() {
       return [a, nodeId];
     });
   }, []);
-  const handleRulerPickRef = useRef(handleRulerPick);
-  handleRulerPickRef.current = handleRulerPick;
 
   const handleEnterSystem = useCallback(
     async (node: GalacticNode) => {
       if (isOriginNode(node) || node.systemAddress == null) return;
-      const camState = runtimeRef.current?.captureCamera() ?? null;
+      const camState = controllerRef.current?.captureCamera() ?? null;
       await enterSystemFromGalaxy(node.systemAddress, camState);
     },
     [enterSystemFromGalaxy]
   );
-  const handleEnterSystemRef = useRef(handleEnterSystem);
-  handleEnterSystemRef.current = handleEnterSystem;
 
-  // Build & manage Three.js star space (render-on-demand: zero continuous idle RAF loop)
+  const resolveNodeColorHex = useCallback(
+    (
+      node: GalacticNode,
+      ctx: {
+        isActive: boolean;
+        isRulerPt: boolean;
+        accentHex: number;
+        accentHiHex: number;
+      }
+    ): number | null => {
+      if (isOriginNode(node) || ctx.isRulerPt || node.hasLiveShip || node.kind === "my_ship") {
+        return null;
+      }
+      if (node.kind === "colony_reach") {
+        if (node.isColonised) {
+          return parseColorHex(COLONY_REACH_COLONISED_COLOR, 0x64748b);
+        }
+        if (node.isBeingColonised) {
+          return parseColorHex(COLONY_REACH_IN_PROGRESS_COLOR, 0xf5b841);
+        }
+        return parseColorHex(COLONY_REACH_UNCOLONISED_COLOR, 0x34d399);
+      }
+      if (colorMode === "factions" && node.kind === "squadron_system") {
+        return resolveFactionColor(node.overseenFaction).hexInt;
+      }
+      if (colorMode === "regions" && node.regionId) {
+        return parseColorHex(regionById.get(node.regionId)?.colorHex, ctx.accentHex);
+      }
+      if (colorMode === "economy") {
+        return resolveEconomyColorInt(node.primaryEconomy);
+      }
+      if (colorMode === "security") {
+        return resolveSecurityColorInt(node.security);
+      }
+      if (colorMode === "powerplay") {
+        return resolvePowerplayColorInt(node.controllingPower);
+      }
+      return null;
+    },
+    [colorMode, regionById]
+  );
+
+  const isNodeVisible = useCallback(
+    (node: GalacticNode): boolean => {
+      if (!showFactionColors || !soloFactionKey) return true;
+      if (node.kind !== "squadron_system") return true;
+      return resolveFactionColor(node.overseenFaction).key === soloFactionKey;
+    },
+    [showFactionColors, soloFactionKey]
+  );
+
+  const visualState = useMemo(
+    () => ({
+      selectedNodeId,
+      hoveredNodeId,
+      activeSystemAddress,
+      rulerPoints,
+      rulerMode,
+      centerOnClick,
+      resolveNodeColorHex,
+      isNodeVisible,
+    }),
+    [
+      selectedNodeId,
+      hoveredNodeId,
+      activeSystemAddress,
+      rulerPoints,
+      rulerMode,
+      centerOnClick,
+      resolveNodeColorHex,
+      isNodeVisible,
+    ]
+  );
+
+  // Plan 86 M86.2: Register live Bridge v2 telemetry & structured filter controls (dev/lab only)
   useEffect(() => {
-    const container = containerRef.current;
-    const labelsLayer = labelsLayerRef.current;
-    if (!container || !labelsLayer) return;
-
-    const voidHex = readCssHex("--relic-void", 0x090a0d);
-    const accentHex = readCssHex("--relic-accent", 0x3b9eff);
-    const accentHiHex = readCssHex("--relic-accent-hi", 0x6cc6ff);
-    const borderHex = readCssHex("--relic-border", 0x242936);
-
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(voidHex);
-
-    const initW = Math.max(1, container.clientWidth);
-    const initH = Math.max(1, container.clientHeight);
-    const span = Math.max(80, bounds.radiusLy * 2.2);
-
-    const camera = new THREE.PerspectiveCamera(45, initW / initH, 0.5, span * 16);
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(initW, initH);
-    const onContextLost = (ev: Event) => {
-      // Allow the browser to restore the context instead of leaving a dead canvas.
-      ev.preventDefault();
-    };
-    const onContextRestored = () => {
-      setRendererEpoch((n) => n + 1);
-    };
-    renderer.domElement.addEventListener("webglcontextlost", onContextLost);
-    renderer.domElement.addEventListener("webglcontextrestored", onContextRestored);
-    container.innerHTML = "";
-    container.appendChild(renderer.domElement);
-
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.09;
-    controls.minDistance = 8;
-    controls.maxDistance = span * 5;
-    controls.maxPolarAngle = Math.PI * 0.92;
-
-    const scenePosById = new Map<string, THREE.Vector3>();
-    for (const node of nodes) {
-      const [sx, sy, sz] = eliteLyToScene(node.posLy, bounds.centroidLy);
-      scenePosById.set(node.id, new THREE.Vector3(sx, sy, sz));
-    }
-
-    // 1. Horizontal Galactic Reference Plane (Y = 0 centroid plane)
-    const gridExtent = Math.max(160, Math.ceil((bounds.radiusLy * 1.45) / 50) * 50 * 2);
-    const gridDivs = Math.min(40, Math.max(10, Math.round(gridExtent / 25)));
-    const gridHelper = new THREE.GridHelper(gridExtent, gridDivs, borderHex, 0x161a24);
-    const gridMats = Array.isArray(gridHelper.material)
-      ? gridHelper.material
-      : [gridHelper.material];
-    for (const m of gridMats) {
-      m.transparent = true;
-      m.opacity = 0.42;
-    }
-    scene.add(gridHelper);
-
-    // 5. Star Nodes + Pickable Hit Spheres (declared early so grid footprints can join)
-    const pickables: THREE.Object3D[] = [];
-
-    // 2. Vertical height drop-stems & footprint markers on the reference plane
-    const stemPositions: number[] = [];
-    const stemColors: number[] = [];
-    const stemColorObj = new THREE.Color();
-    const footprintGeo = new THREE.RingGeometry(0.55, 0.85, 16);
-    footprintGeo.rotateX(-Math.PI / 2);
-    const footprintMat = new THREE.MeshBasicMaterial({
-      color: borderHex,
-      transparent: true,
-      opacity: 0.55,
-      side: THREE.DoubleSide,
-    });
-
-    for (const node of nodes) {
-      const p = scenePosById.get(node.id)!;
-      if (Math.abs(p.y) > 0.2) {
-        stemPositions.push(p.x, 0, p.z, p.x, p.y, p.z);
-        stemColorObj.setHex(isOriginNode(node) ? 0x9aa3b8 : node.isHome ? accentHiHex : 0x3b455e);
-        stemColors.push(
-          stemColorObj.r,
-          stemColorObj.g,
-          stemColorObj.b,
-          stemColorObj.r,
-          stemColorObj.g,
-          stemColorObj.b
-        );
-      }
-      const fp = new THREE.Mesh(footprintGeo, footprintMat);
-      fp.position.set(p.x, 0.02, p.z);
-      fp.userData = { nodeId: node.id };
-      scene.add(fp);
-      // Plan 39 F6: grid footprints are clickable (section 4h).
-      pickables.push(fp);
-    }
-
-    if (stemPositions.length > 0) {
-      const stemGeo = new THREE.BufferGeometry();
-      stemGeo.setAttribute(
-        "position",
-        new THREE.Float32BufferAttribute(stemPositions, 3)
-      );
-      stemGeo.setAttribute("color", new THREE.Float32BufferAttribute(stemColors, 3));
-      const stemMat = new THREE.LineBasicMaterial({
-        vertexColors: true,
-        transparent: true,
-        opacity: 0.4,
-      });
-      scene.add(new THREE.LineSegments(stemGeo, stemMat));
-    }
-
-    // 3. Sol Origin Anchor Glyph (distinct hollow reticle + faint X/Y/Z axis ticks)
-    const solPos = scenePosById.get(SOL_ORIGIN_NODE.id);
-    if (solPos) {
-      const solGroup = new THREE.Group();
-      solGroup.position.copy(solPos);
-
-      const solRingGeo = new THREE.RingGeometry(2.6, 3.2, 32);
-      const solRingMat = new THREE.MeshBasicMaterial({
-        color: 0xedf2fa,
-        transparent: true,
-        opacity: 0.9,
-        side: THREE.DoubleSide,
-      });
-      const solRing = new THREE.Mesh(solRingGeo, solRingMat);
-      solRing.rotation.x = -Math.PI / 2;
-      solGroup.add(solRing);
-
-      const solVertRing = new THREE.Mesh(solRingGeo, solRingMat);
-      solGroup.add(solVertRing);
-
-      // Subtle origin coordinate ticks
-      const tickLen = 7.5;
-      const tickGeo = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(-tickLen, 0, 0),
-        new THREE.Vector3(tickLen, 0, 0),
-        new THREE.Vector3(0, -tickLen, 0),
-        new THREE.Vector3(0, tickLen, 0),
-        new THREE.Vector3(0, 0, -tickLen),
-        new THREE.Vector3(0, 0, tickLen),
-      ]);
-      const tickMat = new THREE.LineBasicMaterial({
-        color: 0x9aa3b8,
-        transparent: true,
-        opacity: 0.55,
-      });
-      solGroup.add(new THREE.LineSegments(tickGeo, tickMat));
-      scene.add(solGroup);
-
-      // Faint Sol -> HIP 88323 primary home reference axis (D11)
-      const homeNode = nodes.find((n) => n.isHome);
-      const homePos = homeNode ? scenePosById.get(homeNode.id) : null;
-      if (homePos) {
-        const refGeo = new THREE.BufferGeometry().setFromPoints([
-          solPos.clone(),
-          homePos.clone(),
-        ]);
-        const refMat = new THREE.LineDashedMaterial({
-          color: accentHex,
-          dashSize: 5,
-          gapSize: 4,
-          transparent: true,
-          opacity: 0.35,
-        });
-        const refLine = new THREE.Line(refGeo, refMat);
-        refLine.computeLineDistances();
-        scene.add(refLine);
-      }
-    }
-
-    // 4. Optional 15 LY Bridge Links (hidden by default per D11)
-    let bridgesLine: THREE.LineSegments | null = null;
-    if (bridgeLinks.length > 0) {
-      const bPos: number[] = [];
-      for (const link of bridgeLinks) {
-        const [ax, ay, az] = eliteLyToScene(link.fromPosLy, bounds.centroidLy);
-        const [bx, by, bz] = eliteLyToScene(link.toPosLy, bounds.centroidLy);
-        bPos.push(ax, ay, az, bx, by, bz);
-      }
-      if (bPos.length > 0) {
-        const bGeo = new THREE.BufferGeometry();
-        bGeo.setAttribute("position", new THREE.Float32BufferAttribute(bPos, 3));
-        const bMat = new THREE.LineBasicMaterial({
-          color: accentHex,
-          transparent: true,
-          opacity: 0.28,
-        });
-        bridgesLine = new THREE.LineSegments(bGeo, bMat);
-        bridgesLine.visible = showBridgesRef.current;
-        scene.add(bridgesLine);
-      }
-    }
-
-    // 4b. Plan 42: plotted route jump line + hop markers (toggleable plotted-route layer).
-    if (routeLinks.length > 0) {
-      const rPos: number[] = [];
-      for (const link of routeLinks) {
-        const [ax, ay, az] = eliteLyToScene(link.fromPosLy, bounds.centroidLy);
-        const [bx, by, bz] = eliteLyToScene(link.toPosLy, bounds.centroidLy);
-        rPos.push(ax, ay, az, bx, by, bz);
-      }
-      const rGeo = new THREE.BufferGeometry();
-      rGeo.setAttribute("position", new THREE.Float32BufferAttribute(rPos, 3));
-      const rMat = new THREE.LineBasicMaterial({
-        color: parseColorHex(routeLinks[0].colorHex, parseColorHex(PLOTTED_ROUTE_COLOR, 0xf0b44d)),
-        transparent: true,
-        opacity: routeLinks[0].opacity ?? 0.85,
-      });
-      scene.add(new THREE.LineSegments(rGeo, rMat));
-    }
-    if (routeHopPositions.length > 0) {
-      const hPos: number[] = [];
-      for (const pos of routeHopPositions) {
-        const [hx, hy, hz] = eliteLyToScene(pos, bounds.centroidLy);
-        hPos.push(hx, hy, hz);
-      }
-      const hGeo = new THREE.BufferGeometry();
-      hGeo.setAttribute("position", new THREE.Float32BufferAttribute(hPos, 3));
-      const hMat = new THREE.PointsMaterial({
-        color: parseColorHex(PLOTTED_ROUTE_COLOR, 0xf0b44d),
-        size: 5,
-        sizeAttenuation: false,
-        transparent: true,
-        opacity: 0.9,
-      });
-      scene.add(new THREE.Points(hGeo, hMat));
-    }
-
-    // 5. Star Nodes + Pickable Hit Spheres (pickables declared above, before footprints)
-    const starMeshById = new Map<
-      string,
-      {
-        core: THREE.Mesh;
-        coreMat: THREE.MeshBasicMaterial;
-        ring: THREE.Mesh | null;
-      }
-    >();
-    const starGeo = new THREE.SphereGeometry(1, 16, 12);
-    const hitGeo = new THREE.SphereGeometry(4.4, 10, 8);
-    const hitMat = new THREE.MeshBasicMaterial({ visible: false });
-    const hydratedRingGeo = new THREE.RingGeometry(1.9, 2.35, 24);
-    hydratedRingGeo.rotateX(-Math.PI / 2);
-
-    for (const node of nodes) {
-      const pos = scenePosById.get(node.id)!;
-      const radius = isOriginNode(node)
-        ? 1.55
-        : node.isHome
-          ? 2.15
-          : node.hydrated
-            ? 1.45
-            : 1.05;
-      const coreMat = new THREE.MeshBasicMaterial({ color: 0xedf2fa });
-      const core = new THREE.Mesh(starGeo, coreMat);
-      core.scale.setScalar(radius);
-      core.position.copy(pos);
-      core.userData = { nodeId: node.id };
-      scene.add(core);
-
-      let ring: THREE.Mesh | null = null;
-      if (node.isHome || node.hydrated) {
-        const ringMat = new THREE.MeshBasicMaterial({
-          color: node.isHome ? accentHiHex : 0x4fb39a,
-          transparent: true,
-          opacity: node.isHome ? 0.85 : 0.55,
-          side: THREE.DoubleSide,
-        });
-        ring = new THREE.Mesh(hydratedRingGeo, ringMat);
-        ring.scale.setScalar(node.isHome ? 1.75 : 1.05);
-        ring.position.copy(pos);
-        scene.add(ring);
-      }
-
-      const hit = new THREE.Mesh(hitGeo, hitMat);
-      hit.position.copy(pos);
-      hit.userData = { nodeId: node.id };
-      scene.add(hit);
-      pickables.push(hit);
-
-      starMeshById.set(node.id, { core, coreMat, ring });
-    }
-
-    // 6. Selection & Hover Reticles
-    const selReticleGeo = new THREE.RingGeometry(3.5, 4.1, 32);
-    selReticleGeo.rotateX(-Math.PI / 2);
-    const selReticleMat = new THREE.MeshBasicMaterial({
-      color: accentHiHex,
-      transparent: true,
-      opacity: 0.95,
-      side: THREE.DoubleSide,
-    });
-    const selReticle = new THREE.Mesh(selReticleGeo, selReticleMat);
-    scene.add(selReticle);
-
-    const hoverReticleGeo = new THREE.RingGeometry(2.8, 3.2, 24);
-    hoverReticleGeo.rotateX(-Math.PI / 2);
-    const hoverReticleMat = new THREE.MeshBasicMaterial({
-      color: 0xedf2fa,
-      transparent: true,
-      opacity: 0.7,
-      side: THREE.DoubleSide,
-    });
-    const hoverReticle = new THREE.Mesh(hoverReticleGeo, hoverReticleMat);
-    hoverReticle.visible = false;
-    scene.add(hoverReticle);
-
-    // 7. 3D Distance Ruler Line
-    const rulerGeo = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(),
-      new THREE.Vector3(),
-    ]);
-    const rulerMat = new THREE.LineBasicMaterial({
-      color: 0xf5c97b,
-      transparent: true,
-      opacity: 0.95,
-    });
-    const rulerLine = new THREE.Line(rulerGeo, rulerMat);
-    rulerLine.visible = false;
-    scene.add(rulerLine);
-
-    // 8. HTML Projected Labels (rendered with Plan 36 tokens, >= 11px)
-    labelsLayer.innerHTML = "";
-    const labelItems: ProjectedLabelItem[] = [];
-    for (const node of nodes) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className =
-        "pointer-events-auto absolute top-0 left-0 -translate-x-1/2 -translate-y-full px-1.5 py-0.5 text-caption font-mono-tabular leading-tight border whitespace-nowrap cursor-pointer transition-opacity";
-      btn.style.display = "none";
-      btn.textContent = isOriginNode(node) ? "SOL · ORIGIN (0, 0, 0)" : node.name;
-      btn.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        if (rulerModeRef.current) {
-          handleRulerPickRef.current(node.id);
-        }
-        setSelectedNodeId(node.id);
-      });
-      btn.addEventListener("dblclick", (ev) => {
-        ev.stopPropagation();
-        if (!isOriginNode(node)) {
-          void handleEnterSystemRef.current(node);
-        }
-      });
-      labelsLayer.appendChild(btn);
-      labelItems.push({
-        node,
-        scenePos: scenePosById.get(node.id)!,
-        el: btn,
-      });
-    }
-
-    const updateVisualState = () => {
-      const selId = selectedIdRef.current;
-      const hovId = hoveredIdRef.current;
-      const actAddr = activeAddressRef.current;
-      const useRegions = showRegionColorsRef.current;
-      const [rA, rB] = rulerPointsRef.current;
-
-      if (bridgesLine) {
-        bridgesLine.visible = showBridgesRef.current;
-      }
-
-      for (const node of nodes) {
-        const entry = starMeshById.get(node.id);
-        if (!entry) continue;
-        const isActive =
-          node.systemAddress != null && node.systemAddress === actAddr;
-        const isRulerPt = node.id === rA || node.id === rB;
-
-        let colorHex = 0x9aa8c4;
-        if (isOriginNode(node)) {
-          colorHex = 0xedf2fa;
-        } else if (isRulerPt) {
-          colorHex = 0xf5c97b;
-        } else if (useRegions && node.regionId) {
-          colorHex = parseColorHex(
-            regionByIdRef.current.get(node.regionId)?.colorHex,
-            accentHex
-          );
-        } else if (node.isHome) {
-          colorHex = accentHiHex;
-        } else if (isActive) {
-          colorHex = 0x4fb39a;
-        } else if (node.hydrated) {
-          colorHex = 0xdbe7ff;
-        }
-        entry.coreMat.color.setHex(colorHex);
-      }
-
-      const selPos = scenePosById.get(selId);
-      if (selPos) {
-        selReticle.visible = true;
-        selReticle.position.copy(selPos);
-      } else {
-        selReticle.visible = false;
-      }
-
-      const hovPos = hovId && hovId !== selId ? scenePosById.get(hovId) : null;
-      if (hovPos) {
-        hoverReticle.visible = true;
-        hoverReticle.position.copy(hovPos);
-      } else {
-        hoverReticle.visible = false;
-      }
-
-      if (rA && rB) {
-        const pA = scenePosById.get(rA);
-        const pB = scenePosById.get(rB);
-        if (pA && pB) {
-          const posAttr = rulerLine.geometry.getAttribute(
-            "position"
-          ) as THREE.BufferAttribute;
-          posAttr.setXYZ(0, pA.x, pA.y, pA.z);
-          posAttr.setXYZ(1, pB.x, pB.y, pB.z);
-          posAttr.needsUpdate = true;
-          rulerLine.visible = true;
-        } else {
-          rulerLine.visible = false;
-        }
-      } else {
-        rulerLine.visible = false;
-      }
-    };
-
-    const projVec = new THREE.Vector3();
-    const projectLabels = () => {
-      const w = container.clientWidth;
-      const h = container.clientHeight;
-      if (w <= 0 || h <= 0) return;
-
-      const camDist = camera.position.distanceTo(controls.target);
-      const selId = selectedIdRef.current;
-      const hovId = hoveredIdRef.current;
-      const actAddr = activeAddressRef.current;
-      const [rA, rB] = rulerPointsRef.current;
-
-      type Candidate = {
-        item: ProjectedLabelItem;
-        sx: number;
-        sy: number;
-        estW: number;
-        priority: number;
-        always: boolean;
+    if (!IS_DEV_BRIDGE_BUILD) return;
+    const unregTel = registerViewTelemetry("galaxy", () => {
+      const selNode =
+        selectedNodeId != null
+          ? nodes.find((n) => n.id === selectedNodeId) ?? null
+          : null;
+      const hovNode =
+        hoveredNodeId != null
+          ? nodes.find((n) => n.id === hoveredNodeId) ?? null
+          : null;
+      return {
+        nodeCount: nodes.length,
+        managedSystemCount: managedSystems.length,
+        selectedSystem: selNode?.name ?? null,
+        hoveredSystem: hovNode?.name ?? null,
+        colorMode,
+        centerOnClick,
+        topDownLocked,
+        sidebarOpen,
+        inspectorTab,
+        searchQuery,
+        layers: {
+          showRoute,
+          showBridges,
+          showVisited,
+          showJumpTrail,
+          showMissions,
+          showParkedAssets,
+          showColonyReach,
+          showSquadron,
+        },
+        routeHops: routeModel.hops.length,
       };
-      const candidates: Candidate[] = [];
-
-      for (const item of labelItems) {
-        const { node, scenePos, el } = item;
-        const isSel = node.id === selId;
-        const isHov = node.id === hovId;
-        const isAct = node.systemAddress != null && node.systemAddress === actAddr;
-        const isRuler = node.id === rA || node.id === rB;
-        const always =
-          isOriginNode(node) || node.isHome || isSel || isHov || isAct || isRuler;
-
-        // Progressive density reveal on zoom-in
-        const showDynamic = camDist < span * 0.65 || (node.hydrated && camDist < span * 0.95);
-        if (!always && !showDynamic) {
-          el.style.display = "none";
-          continue;
-        }
-
-        projVec.copy(scenePos).project(camera);
-        if (projVec.z < -1 || projVec.z > 1) {
-          el.style.display = "none";
-          continue;
-        }
-        const sx = (projVec.x * 0.5 + 0.5) * w;
-        const sy = (-projVec.y * 0.5 + 0.5) * h;
-        if (sx < -40 || sx > w + 40 || sy < -10 || sy > h + 30) {
-          el.style.display = "none";
-          continue;
-        }
-
-        const labelText = isOriginNode(node)
-          ? "SOL · ORIGIN (0, 0, 0)"
-          : node.isHome
-            ? `${node.name} · HOME`
-            : node.name;
-        if (el.textContent !== labelText) el.textContent = labelText;
-
-        let priority = 10;
-        if (isSel) priority = 100;
-        else if (isHov) priority = 95;
-        else if (isRuler) priority = 90;
-        else if (node.isHome) priority = 85;
-        else if (isOriginNode(node)) priority = 80;
-        else if (isAct) priority = 75;
-        else if (node.hydrated) priority = 40;
-
-        candidates.push({
-          item,
-          sx,
-          sy: sy - 10,
-          estW: Math.max(58, labelText.length * 7 + 14),
-          priority,
-          always,
-        });
-      }
-
-      candidates.sort((a, b) => b.priority - a.priority);
-      const placed: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
-
-      for (const c of candidates) {
-        const halfW = c.estW / 2;
-        const box = {
-          x1: c.sx - halfW - 3,
-          y1: c.sy - 22,
-          x2: c.sx + halfW + 3,
-          y2: c.sy + 2,
-        };
-        const overlaps = placed.some(
-          (p) => !(box.x2 < p.x1 || box.x1 > p.x2 || box.y2 < p.y1 || box.y1 > p.y2)
-        );
-        if (overlaps && !c.always) {
-          c.item.el.style.display = "none";
-          continue;
-        }
-        placed.push(box);
-
-        const el = c.item.el;
-        const isSel = c.item.node.id === selId;
-        const isOrigin = isOriginNode(c.item.node);
-        const isHome = c.item.node.isHome;
-        el.style.display = "block";
-        el.style.transform = `translate3d(${Math.round(c.sx)}px, ${Math.round(c.sy)}px, 0) translate(-50%, -100%)`;
-        el.style.background = isSel
-          ? "var(--relic-elevated)"
-          : "color-mix(in srgb, var(--relic-panel relic-hud-frame) 88%, transparent)";
-        el.style.borderColor = isSel
-          ? "var(--relic-accent)"
-          : isHome
-            ? "var(--relic-accent-hi)"
-            : isOrigin
-              ? "var(--relic-text)"
-              : "var(--relic-border)";
-        el.style.color = isSel || isHome
-          ? "var(--relic-accent-hi)"
-          : isOrigin
-            ? "var(--relic-text)"
-            : "var(--relic-text-dim)";
-      }
-    };
-
-    // Render-on-demand scheduler (runs only during interaction/damping, then stops completely)
-    let rafId: number | null = null;
-    let dampingTicksLeft = 0;
-
-    const renderFrame = () => {
-      rafId = null;
-      const moved = controls.update();
-      updateVisualState();
-      renderer.render(scene, camera);
-      projectLabels();
-      if (moved || dampingTicksLeft > 0) {
-        if (!moved) dampingTicksLeft = Math.max(0, dampingTicksLeft - 1);
-        rafId = requestAnimationFrame(renderFrame);
-      }
-    };
-
-    const requestRender = (extraDampingFrames = 0) => {
-      dampingTicksLeft = Math.max(dampingTicksLeft, extraDampingFrames);
-      if (rafId === null) {
-        rafId = requestAnimationFrame(renderFrame);
-      }
-    };
-
-    const applyTopDownMode = (locked: boolean) => {
-      if (locked) {
-        const dist = Math.max(20, camera.position.distanceTo(controls.target));
-        camera.position.set(controls.target.x, controls.target.y + dist, controls.target.z + 0.01);
-        controls.minPolarAngle = 0;
-        controls.maxPolarAngle = 0.002;
-      } else {
-        controls.minPolarAngle = 0.05;
-        controls.maxPolarAngle = Math.PI * 0.92;
-        if (Math.abs(camera.position.z - controls.target.z) < 0.5 && Math.abs(camera.position.x - controls.target.x) < 0.5) {
-          const dist = Math.max(20, camera.position.distanceTo(controls.target));
-          camera.position.set(
-            controls.target.x + dist * 0.45,
-            controls.target.y + dist * 0.58,
-            controls.target.z + dist * 0.68
-          );
-        }
-      }
-      controls.update();
-      requestRender(4);
-    };
-
-    const fitAll = () => {
-      const dist = Math.max(90, bounds.radiusLy * 2.15);
-      controls.target.set(0, 0, 0);
-      if (topDownRef.current) {
-        camera.position.set(0, dist, 0.01);
-      } else {
-        camera.position.set(dist * 0.44, dist * 0.56, dist * 0.7);
-      }
-      controls.update();
-      requestRender(6);
-    };
-
-    const focusNode = (nodeId: string) => {
-      const p = scenePosById.get(nodeId);
-      if (!p) return;
-      const offset = camera.position.clone().sub(controls.target);
-      const targetDist = Math.min(offset.length(), Math.max(36, bounds.radiusLy * 0.6));
-      if (offset.lengthSq() < 1) offset.set(0.45, 0.56, 0.7);
-      offset.normalize().multiplyScalar(targetDist);
-      controls.target.copy(p);
-      camera.position.copy(p).add(offset);
-      controls.update();
-      requestRender(6);
-    };
-
-    const zoomBy = (factor: number) => {
-      const offset = camera.position.clone().sub(controls.target);
-      const nextLen = Math.min(
-        controls.maxDistance,
-        Math.max(controls.minDistance, offset.length() * factor)
-      );
-      offset.normalize().multiplyScalar(nextLen);
-      camera.position.copy(controls.target).add(offset);
-      controls.update();
-      requestRender(4);
-    };
-
-    const captureCamera = (): GalaxyCameraState => ({
-      position: [camera.position.x, camera.position.y, camera.position.z],
-      target: [controls.target.x, controls.target.y, controls.target.z],
-      topDownLocked: topDownRef.current,
     });
-
-    // Initial camera placement (restore lastGalaxyCamera if returning from System Map)
-    const savedCam = useAppStore.getState().mapNav.lastGalaxyCamera;
-    if (savedCam) {
-      camera.position.set(...savedCam.position);
-      controls.target.set(...savedCam.target);
-      if (savedCam.topDownLocked) {
-        controls.minPolarAngle = 0;
-        controls.maxPolarAngle = 0.002;
+    const unregFilter = registerViewFilterHandler("galaxy", (patch) => {
+      if (typeof patch.colorMode === "string") {
+        const validModes: GalaxyColorMode[] = [
+          "default",
+          "factions",
+          "regions",
+          "economy",
+          "security",
+          "powerplay",
+        ];
+        if (validModes.includes(patch.colorMode as GalaxyColorMode)) {
+          setColorMode(patch.colorMode as GalaxyColorMode);
+        }
       }
-      controls.update();
-    } else {
-      fitAll();
-    }
-
-    const onControlsChange = () => requestRender(2);
-    const onControlsEnd = () => {
-      setLastGalaxyCamera(captureCamera());
-    };
-    controls.addEventListener("change", onControlsChange);
-    controls.addEventListener("end", onControlsEnd);
-
-    // Raycasting with > 5px drag suppression
-    const raycaster = new THREE.Raycaster();
-    const pointer = new THREE.Vector2();
-    let downPos = { x: 0, y: 0 };
-
-    const pickNodeAt = (ev: MouseEvent): GalacticNode | null => {
-      const rect = renderer.domElement.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return null;
-      pointer.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
-      raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(pickables, false);
-      if (hits.length === 0) return null;
-      const nodeId = hits[0].object.userData.nodeId as string | undefined;
-      return nodeId ? (nodeById.get(nodeId) ?? null) : null;
-    };
-
-    const onPointerDown = (ev: PointerEvent) => {
-      downPos = { x: ev.clientX, y: ev.clientY };
-    };
-    const onPointerMove = (ev: PointerEvent) => {
-      if (ev.buttons !== 0) return;
-      const hit = pickNodeAt(ev);
-      const nextId = hit?.id ?? null;
-      if (nextId !== hoveredIdRef.current) {
-        hoveredIdRef.current = nextId;
-        setHoveredNodeId(nextId);
-        renderer.domElement.style.cursor = nextId ? "pointer" : "grab";
-        requestRender();
+      if (typeof patch.centerOnClick === "boolean") {
+        setCenterOnClick(patch.centerOnClick);
+        saveGalaxyCenterOnClickPref(patch.centerOnClick);
       }
-    };
-    const onClick = (ev: MouseEvent) => {
-      const moved = Math.hypot(ev.clientX - downPos.x, ev.clientY - downPos.y);
-      if (moved > 5) return;
-      const hit = pickNodeAt(ev);
-      if (!hit) return;
-      if (rulerModeRef.current) {
-        handleRulerPickRef.current(hit.id);
+      if (typeof patch.topDownLocked === "boolean") {
+        setTopDownLocked(patch.topDownLocked);
       }
-      setSelectedNodeId(hit.id);
-    };
-    const onDblClick = (ev: MouseEvent) => {
-      const hit = pickNodeAt(ev);
-      if (!hit) return;
-      setSelectedNodeId(hit.id);
-      if (!isOriginNode(hit)) {
-        void handleEnterSystemRef.current(hit);
+      if (typeof patch.sidebarOpen === "boolean") {
+        setSidebarOpen(patch.sidebarOpen);
       }
-    };
-
-    renderer.domElement.addEventListener("pointerdown", onPointerDown);
-    renderer.domElement.addEventListener("pointermove", onPointerMove);
-    renderer.domElement.addEventListener("click", onClick);
-    renderer.domElement.addEventListener("dblclick", onDblClick);
-
-    const resizeObserver = new ResizeObserver(() => {
-      const w = container.clientWidth;
-      const h = container.clientHeight;
-      if (w <= 0 || h <= 0) return;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-      requestRender();
+      if (typeof patch.searchQuery === "string") {
+        setSearchQuery(patch.searchQuery);
+      }
+      if (typeof patch.showRoute === "boolean") setShowRoute(patch.showRoute);
+      if (typeof patch.showBridges === "boolean") setShowBridges(patch.showBridges);
+      if (typeof patch.showVisited === "boolean") setShowVisited(patch.showVisited);
+      if (typeof patch.showJumpTrail === "boolean") setShowJumpTrail(patch.showJumpTrail);
+      if (typeof patch.showMissions === "boolean") setShowMissions(patch.showMissions);
+      if (typeof patch.showParkedAssets === "boolean") setShowParkedAssets(patch.showParkedAssets);
+      if (typeof patch.showColonyReach === "boolean") setShowColonyReach(patch.showColonyReach);
+      if (typeof patch.showSquadron === "boolean") setShowSquadron(patch.showSquadron);
+      if (typeof patch.focusSystem === "string" && patch.focusSystem.trim()) {
+        const needle = patch.focusSystem.trim().toLowerCase();
+        const match = nodes.find((n) => n.name.toLowerCase() === needle);
+        if (match) {
+          setSelectedNodeId(match.id);
+          controllerRef.current?.focusNode(match.id, true);
+        }
+      }
+      return { ok: true, appliedKeys: Object.keys(patch) };
     });
-    resizeObserver.observe(container);
-
-    runtimeRef.current = {
-      camera,
-      controls,
-      fitAll,
-      focusNode,
-      zoomBy,
-      setTopDown: applyTopDownMode,
-      captureCamera,
-      requestRender: () => requestRender(),
-      updateVisualState: () => {
-        updateVisualState();
-        requestRender();
-      },
-    };
-
-    requestRender(2);
-
-    // Plan 53 F3: bridge capture asks idle (render-on-demand) WebGL views to redraw.
-    const onBridgeRedraw = () => requestRender(2);
-    window.addEventListener("ai-relic:redraw-webgl", onBridgeRedraw);
-
     return () => {
-      window.removeEventListener("ai-relic:redraw-webgl", onBridgeRedraw);
-      setLastGalaxyCamera(captureCamera());
-      runtimeRef.current = null;
-      if (rafId !== null) cancelAnimationFrame(rafId);
-      resizeObserver.disconnect();
-      controls.removeEventListener("change", onControlsChange);
-      controls.removeEventListener("end", onControlsEnd);
-      renderer.domElement.removeEventListener("pointerdown", onPointerDown);
-      renderer.domElement.removeEventListener("pointermove", onPointerMove);
-      renderer.domElement.removeEventListener("click", onClick);
-      renderer.domElement.removeEventListener("dblclick", onDblClick);
-      renderer.domElement.removeEventListener("webglcontextlost", onContextLost);
-      renderer.domElement.removeEventListener("webglcontextrestored", onContextRestored);
-      controls.dispose();
-      disposeObjectTree(scene);
-      renderer.dispose();
-      renderer.forceContextLoss();
-      container.innerHTML = "";
-      labelsLayer.innerHTML = "";
+      unregTel();
+      unregFilter();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sceneSignature, routeSignature, setLastGalaxyCamera, rendererEpoch]);
-
-  // Trigger lightweight re-render whenever reactive visual state changes
-  useEffect(() => {
-    runtimeRef.current?.updateVisualState();
   }, [
+    nodes,
+    managedSystems.length,
     selectedNodeId,
     hoveredNodeId,
-    activeSystemAddress,
-    showRegionColors,
+    colorMode,
+    centerOnClick,
+    topDownLocked,
+    sidebarOpen,
+    inspectorTab,
+    searchQuery,
+    showRoute,
     showBridges,
-    rulerPoints,
+    showVisited,
+    showJumpTrail,
+    showMissions,
+    showParkedAssets,
+    showColonyReach,
+    showSquadron,
+    routeModel.hops.length,
   ]);
 
-  // Apply Top-Down Lock toggle
-  useEffect(() => {
-    runtimeRef.current?.setTopDown(topDownLocked);
-  }, [topDownLocked]);
-
-  // Keyboard navigation for Galactic Map (arrows cycle systems, Enter enters, +/- zoom, 0 fit, R ruler, T top-down)
+  // Keyboard navigation (arrows cycle systems, Enter enters unless a button/link has focus)
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
       if (
@@ -1076,7 +674,7 @@ export function GalacticMapView() {
         const idx = filteredNodes.findIndex((n) => n.id === selectedIdRef.current);
         const next = filteredNodes[(idx + 1) % filteredNodes.length];
         setSelectedNodeId(next.id);
-        runtimeRef.current?.focusNode(next.id);
+        if (centerOnClick) controllerRef.current?.focusNode(next.id);
       } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
         if (filteredNodes.length === 0) return;
         ev.preventDefault();
@@ -1084,8 +682,16 @@ export function GalacticMapView() {
         const prev =
           filteredNodes[(idx - 1 + filteredNodes.length) % filteredNodes.length];
         setSelectedNodeId(prev.id);
-        runtimeRef.current?.focusNode(prev.id);
+        if (centerOnClick) controllerRef.current?.focusNode(prev.id);
       } else if (ev.key === "Enter") {
+        if (
+          ev.target instanceof HTMLElement &&
+          (ev.target.tagName === "BUTTON" ||
+            ev.target.tagName === "A" ||
+            Boolean(ev.target.closest("button, a")))
+        ) {
+          return;
+        }
         const cur = nodeById.get(selectedIdRef.current);
         if (cur && !isOriginNode(cur)) {
           ev.preventDefault();
@@ -1093,13 +699,13 @@ export function GalacticMapView() {
         }
       } else if (ev.key === "+" || ev.key === "=") {
         ev.preventDefault();
-        runtimeRef.current?.zoomBy(0.78);
+        controllerRef.current?.zoomBy(0.78);
       } else if (ev.key === "-" || ev.key === "_") {
         ev.preventDefault();
-        runtimeRef.current?.zoomBy(1.28);
+        controllerRef.current?.zoomBy(1.28);
       } else if (ev.key === "0") {
         ev.preventDefault();
-        runtimeRef.current?.fitAll();
+        controllerRef.current?.fitAll();
       } else if (ev.key.toLowerCase() === "r") {
         ev.preventDefault();
         setRulerMode((v) => !v);
@@ -1110,13 +716,12 @@ export function GalacticMapView() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [filteredNodes, nodeById, handleEnterSystem]);
+  }, [filteredNodes, nodeById, handleEnterSystem, centerOnClick]);
 
-  // 3D Ruler computation (exact f64 Euclidean distance in LY)
   const rulerSummary = useMemo(() => {
     const [aId, bId] = rulerPoints;
-    const a = aId ? nodeById.get(aId) ?? null : null;
-    const b = bId ? nodeById.get(bId) ?? null : null;
+    const a = aId ? (nodeById.get(aId) ?? null) : null;
+    const b = bId ? (nodeById.get(bId) ?? null) : null;
     if (!a) return null;
     if (!b) return { a, b: null, distLy: null, delta: null };
     return {
@@ -1131,10 +736,27 @@ export function GalacticMapView() {
     };
   }, [rulerPoints, nodeById]);
 
+  const handleFocusHop = useCallback(
+    (hop: FormalRouteHop) => {
+      const existing = nodes.find(
+        (n) =>
+          (n.systemAddress != null && n.systemAddress === hop.systemAddress) ||
+          n.name.toLowerCase() === hop.starSystem.toLowerCase()
+      );
+      if (existing) {
+        setSelectedNodeId(existing.id);
+        controllerRef.current?.focusNode(existing.id);
+      } else {
+        controllerRef.current?.focusCoords(hop.posLy, 42);
+      }
+    },
+    [nodes]
+  );
+
   const selectedDistSol = distanceLy3d(selectedNode.posLy, SOL_ORIGIN_NODE.posLy);
   const selectedDistHome = distanceLy3d(selectedNode.posLy, HIP_88323_POS_LY);
   const selectedRegion = selectedNode.regionId
-    ? regionById.get(selectedNode.regionId) ?? null
+    ? (regionById.get(selectedNode.regionId) ?? null)
     : null;
   const selectedIsActive =
     selectedNode.systemAddress != null &&
@@ -1145,298 +767,562 @@ export function GalacticMapView() {
     !selectedNode.hydrated &&
     !selectedIsActive;
 
+  const activeLayerBadges =
+    (showVisited ? 1 : 0) +
+    (showJumpTrail ? 1 : 0) +
+    (showMissions ? 1 : 0) +
+    (showParkedAssets ? 1 : 0) +
+    (showColonyReach ? 1 : 0) +
+    (showBridges ? 1 : 0) +
+    (colorMode !== "default" ? 1 : 0);
+
+  const breadcrumbTelemetrySlot = (
+    <div className="flex items-center gap-2 font-mono-tabular text-caption">
+      <div className="px-2.5 py-0.5 border border-hairline bg-surface-inset text-ink-secondary flex items-center gap-2">
+        <span className="inline-flex items-center gap-1">
+          <Sparkles className="w-3.5 h-3.5 text-accent-hi" />
+          <strong className="text-ink">{squadronCount}</strong>
+          <span>SQUADRON + SOL</span>
+        </span>
+        <span>·</span>
+        <span>
+          <strong className="text-status-complete">{hydratedCount}</strong> CACHED
+        </span>
+        {journalCtx && journalCtx.visitedSystems.length > 0 && (
+          <>
+            <span className="hidden md:inline">·</span>
+            <span className="hidden md:inline">
+              <strong className="text-accent-hi">
+                {journalCtx.visitedSystems.length}
+              </strong>{" "}
+              VISITED
+            </span>
+          </>
+        )}
+      </div>
+      <button
+        type="button"
+        onClick={() => setSidebarOpen((v) => !v)}
+        aria-expanded={sidebarOpen}
+        title={
+          sidebarOpen
+            ? "Collapse Galactic Map inspector"
+            : "Open Galactic Map inspector"
+        }
+        className={`min-h-[28px] px-2 py-1 border inline-flex items-center gap-1 text-micro uppercase tracking-wider cursor-pointer ${
+          sidebarOpen
+            ? "bg-surface-elevated border-accent text-accent-hi"
+            : "bg-surface-inset border-hairline text-ink-secondary hover:text-ink"
+        }`}
+      >
+        {sidebarOpen ? (
+          <PanelRightClose className="w-3.5 h-3.5" />
+        ) : (
+          <PanelRightOpen className="w-3.5 h-3.5" />
+        )}
+        <span className="hidden sm:inline">
+          {sidebarOpen ? "Hide Panel" : "Inspector"}
+        </span>
+      </button>
+    </div>
+  );
+
   return (
-    <div
-      className="flex-1 min-h-0 flex flex-col overflow-hidden"
-      style={{ background: "var(--relic-void)", color: "var(--relic-text)" }}
-    >
-      <MapScaleBreadcrumb />
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-surface-canvas text-ink">
+      <MapScaleBreadcrumb rightSlot={breadcrumbTelemetrySlot} />
 
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
         {/* Main 3D Galactic Star-Space Viewport */}
         <div className="relative flex-1 min-w-0 min-h-0 overflow-hidden">
-          <div ref={containerRef} className="w-full h-full" />
-          <div
-            ref={labelsLayerRef}
-            className="pointer-events-none absolute inset-0 overflow-hidden"
+          <GalaxyMapCanvas
+            nodes={nodes}
+            visualState={visualState}
+            routeModel={routeModel}
+            showRoute={showRoute}
+            showCarrierArcs={true}
+            bridgeLinks={bridgeLinks}
+            showBridges={showBridges}
+            jumpTrailSegments={jumpTrailSegments}
+            showJumpTrail={showJumpTrail}
+            initialCamera={mapNav.lastGalaxyCamera}
+            topDownLocked={topDownLocked}
+            liveShipPosLy={journalCtx?.liveShip?.posLy ?? null}
+            controllerRef={controllerRef}
+            onSelectNode={(id) => {
+              setSelectedNodeId(id);
+              if (inspectorTab === "route") setInspectorTab("selected");
+            }}
+            onHoverNode={(id) => setHoveredNodeId(id)}
+            onRulerPick={handleRulerPick}
+            onEnterSystem={(node) => {
+              void handleEnterSystem(node);
+            }}
+            onCameraChangeEnd={(cam) => setLastGalaxyCamera(cam)}
           />
 
-          {/* Shared Plan 38 / 39 Transition Overlay for lazy Spansh hydration */}
           <SystemSwitchOverlay currentSystemName={snapshot?.systemName} />
 
-          {/* Top-Left Compact Controls Bar */}
-          <div className="pointer-events-none absolute top-3 inset-x-3 z-20 flex flex-wrap items-center justify-between gap-2">
-            <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
-              <div
-                className="flex items-center border"
-                style={{
-                  background: "var(--relic-panel relic-hud-frame)",
-                  borderColor: "var(--relic-border)",
-                }}
+          {/* Icon-First Left Vertical Spatial Tool Rail + Side Popovers */}
+          <div className="pointer-events-none absolute top-3 left-3 z-20 flex items-start gap-2.5">
+            <div
+              aria-label="Galactic Map tools and camera controls"
+              className="pointer-events-auto flex flex-col items-center border border-hairline bg-surface-panel/95 font-mono-tabular shadow-md"
+            >
+              {/* Primary Spatial Tools */}
+              <button
+                type="button"
+                onClick={() => setLayersPopoverOpen((v) => !v)}
+                aria-expanded={layersPopoverOpen}
+                aria-label="Layers and Color Modes"
+                title={`Layers & Color Modes${activeLayerBadges > 0 ? ` (${activeLayerBadges} active)` : ""}`}
+                className={`relative w-9 h-9 inline-flex items-center justify-center cursor-pointer transition-colors ${
+                  layersPopoverOpen || activeLayerBadges > 0
+                    ? "bg-surface-elevated text-accent-hi"
+                    : "text-ink-secondary hover:text-ink hover:bg-surface-elevated/60"
+                }`}
               >
-                <button
-                  type="button"
-                  onClick={() => setTopDownLocked((v) => !v)}
-                  aria-pressed={topDownLocked}
-                  title="Lock camera to Top-Down galactic X-Z plane (T)"
-                  className="min-h-[28px] px-2.5 py-1 inline-flex items-center gap-1.5 text-caption font-mono-tabular uppercase tracking-wider cursor-pointer"
-                  style={{
-                    background: topDownLocked
-                      ? "var(--relic-elevated)"
-                      : "transparent",
-                    color: topDownLocked
-                      ? "var(--relic-accent-hi)"
-                      : "var(--relic-text-dim)",
-                  }}
-                >
-                  <Compass className="w-3.5 h-3.5" />
-                  <span>Top-Down</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => runtimeRef.current?.fitAll()}
-                  title="Fit Sol and all squadron systems (0)"
-                  className="min-h-[28px] px-2.5 py-1 inline-flex items-center gap-1.5 text-caption font-mono-tabular uppercase tracking-wider cursor-pointer border-l"
-                  style={{
-                    borderColor: "var(--relic-border)",
-                    color: "var(--relic-text-dim)",
-                  }}
-                >
-                  <Maximize2 className="w-3.5 h-3.5" />
-                  <span>Fit All</span>
-                </button>
-                <button
-                  type="button"
-                  aria-label="Zoom in"
-                  title="Zoom in (+)"
-                  onClick={() => runtimeRef.current?.zoomBy(0.78)}
-                  className="min-h-[28px] px-2 py-1 border-l cursor-pointer"
-                  style={{
-                    borderColor: "var(--relic-border)",
-                    color: "var(--relic-text-dim)",
-                  }}
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Zoom out"
-                  title="Zoom out (-)"
-                  onClick={() => runtimeRef.current?.zoomBy(1.28)}
-                  className="min-h-[28px] px-2 py-1 border-l cursor-pointer"
-                  style={{
-                    borderColor: "var(--relic-border)",
-                    color: "var(--relic-text-dim)",
-                  }}
-                >
-                  <Minus className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              {/* Optional Phase 1 Overlays (D11: off by default) */}
-              <div
-                className="flex items-center border"
-                style={{
-                  background: "var(--relic-panel relic-hud-frame)",
-                  borderColor: "var(--relic-border)",
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setShowRegionColors((v) => !v)}
-                  aria-pressed={showRegionColors}
-                  title="Color stars by colony region"
-                  className="min-h-[28px] px-2.5 py-1 inline-flex items-center gap-1.5 text-caption font-mono-tabular uppercase tracking-wider cursor-pointer"
-                  style={{
-                    background: showRegionColors
-                      ? "var(--relic-elevated)"
-                      : "transparent",
-                    color: showRegionColors
-                      ? "var(--relic-accent-hi)"
-                      : "var(--relic-text-dim)",
-                  }}
-                >
-                  <Layers className="w-3.5 h-3.5" />
-                  <span>Regions</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowBridges((v) => !v)}
-                  aria-pressed={showBridges}
-                  title="Show 15 LY Trailblazers bridge links between squadron systems"
-                  className="min-h-[28px] px-2.5 py-1 inline-flex items-center gap-1.5 text-caption font-mono-tabular uppercase tracking-wider cursor-pointer border-l"
-                  style={{
-                    borderColor: "var(--relic-border)",
-                    background: showBridges
-                      ? "var(--relic-elevated)"
-                      : "transparent",
-                    color: showBridges
-                      ? "var(--relic-accent-hi)"
-                      : "var(--relic-text-dim)",
-                  }}
-                >
-                  <GitBranch className="w-3.5 h-3.5" />
-                  <span>15 LY</span>
-                </button>
-                {navRoute && (
-                  <button
-                    type="button"
-                    onClick={() => setShowRoute((v) => !v)}
-                    aria-pressed={showRoute}
-                    title="Show or hide the plotted route on the Galactic Map"
-                    className="min-h-[28px] px-2.5 py-1 inline-flex items-center gap-1.5 text-caption font-mono-tabular uppercase tracking-wider cursor-pointer border-l"
-                    style={{
-                      borderColor: "var(--relic-border)",
-                      background: showRoute ? "var(--relic-elevated)" : "transparent",
-                      color: showRoute ? PLOTTED_ROUTE_COLOR : "var(--relic-text-dim)",
-                    }}
-                  >
-                    <Navigation className="w-3.5 h-3.5" />
-                    <span>Route</span>
-                  </button>
+                <Layers className="w-4 h-4" />
+                {activeLayerBadges > 0 && (
+                  <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-accent-hi" />
                 )}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRulerMode((v) => {
+                    const next = !v;
+                    if (!next) setRulerPoints([null, null]);
+                    return next;
+                  });
+                }}
+                aria-pressed={rulerMode}
+                aria-label="Astrometric Baseline Ruler"
+                title="Astrometric Baseline: click any two stars to measure exact f64 distance in LY (R)"
+                className={`w-9 h-9 border-t border-hairline inline-flex items-center justify-center cursor-pointer transition-colors ${
+                  rulerMode
+                    ? "bg-surface-elevated text-status-active"
+                    : "text-ink-secondary hover:text-ink hover:bg-surface-elevated/60"
+                }`}
+              >
+                <Ruler className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={toggleCenterOnClick}
+                aria-pressed={centerOnClick}
+                aria-label="Center on Click"
+                title={`Center on Click: ${centerOnClick ? "ON" : "OFF"} — clicking any star glides the camera to center on it`}
+                className={`w-9 h-9 border-t border-hairline inline-flex items-center justify-center cursor-pointer transition-colors ${
+                  centerOnClick
+                    ? "bg-surface-elevated text-accent-hi"
+                    : "text-ink-secondary hover:text-ink hover:bg-surface-elevated/60"
+                }`}
+              >
+                <Crosshair className="w-4 h-4" />
+              </button>
+
+              {/* Camera Presets */}
+              <div className="w-full h-px bg-line-strong" />
+              <button
+                type="button"
+                onClick={() => setTopDownLocked((v) => !v)}
+                aria-pressed={topDownLocked}
+                aria-label="Top-Down Lock"
+                title={`Top-Down Lock (T): ${topDownLocked ? "ON" : "OFF"} — lock camera to galactic X-Z plane`}
+                className={`w-9 h-9 inline-flex items-center justify-center cursor-pointer transition-colors ${
+                  topDownLocked
+                    ? "bg-surface-elevated text-accent-hi"
+                    : "text-ink-secondary hover:text-ink hover:bg-surface-elevated/60"
+                }`}
+              >
+                <Compass className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => controllerRef.current?.fitColony()}
+                aria-label="Frame Colony Cluster"
+                title="Frame YTEC Colony Cluster"
+                className="w-9 h-9 border-t border-hairline inline-flex items-center justify-center cursor-pointer text-ink-secondary hover:text-ink hover:bg-surface-elevated/60 transition-colors"
+              >
+                <Target className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => controllerRef.current?.fitAll()}
+                aria-label="Fit All Systems"
+                title="Fit Sol & All Plotted Systems (0)"
+                className="w-9 h-9 border-t border-hairline inline-flex items-center justify-center cursor-pointer text-ink-secondary hover:text-ink hover:bg-surface-elevated/60 transition-colors"
+              >
+                <Maximize2 className="w-4 h-4" />
+              </button>
+              {routeModel.active && (
                 <button
                   type="button"
                   onClick={() => {
-                    setRulerMode((v) => {
-                      const next = !v;
-                      if (!next) setRulerPoints([null, null]);
-                      return next;
-                    });
+                    controllerRef.current?.fitRoute(
+                      routeModel.hops.map((h) => h.posLy)
+                    );
+                    setInspectorTab("route");
                   }}
-                  aria-pressed={rulerMode}
-                  title="3D Distance Ruler: click any two stars (or Sol) to measure exact f64 distance in LY (R)"
-                  className="min-h-[28px] px-2.5 py-1 inline-flex items-center gap-1.5 text-caption font-mono-tabular uppercase tracking-wider cursor-pointer border-l"
-                  style={{
-                    borderColor: "var(--relic-border)",
-                    background: rulerMode
-                      ? "var(--relic-elevated)"
-                      : "transparent",
-                    color: rulerMode ? "#F5C97B" : "var(--relic-text-dim)",
-                  }}
+                  aria-label="Frame Active Route"
+                  title="Frame Active Plotted Jump Route"
+                  className="w-9 h-9 border-t border-hairline inline-flex items-center justify-center cursor-pointer text-status-active hover:bg-surface-elevated/60 transition-colors"
                 >
-                  <Ruler className="w-3.5 h-3.5" />
-                  <span>Ruler</span>
+                  <Navigation className="w-4 h-4" />
+                </button>
+              )}
+              {journalCtx?.liveShip && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ls = journalCtx.liveShip!;
+                    const match = nodes.find(
+                      (n) =>
+                        (n.systemAddress != null &&
+                          n.systemAddress === ls.systemAddress) ||
+                        n.name.toLowerCase() === ls.systemName.toLowerCase()
+                    );
+                    if (match) setSelectedNodeId(match.id);
+                    controllerRef.current?.focusCoords(ls.posLy, 46);
+                  }}
+                  aria-label="Focus My Ship"
+                  title={`Center camera on your ship in ${journalCtx.liveShip.systemName}`}
+                  className="w-9 h-9 border-t border-hairline inline-flex items-center justify-center cursor-pointer text-accent-hi hover:bg-surface-elevated/60 transition-colors"
+                >
+                  <LocateFixed className="w-4 h-4" />
+                </button>
+              )}
+
+              {/* Zoom Step */}
+              <div className="w-full h-px bg-line-strong" />
+              <button
+                type="button"
+                aria-label="Zoom in"
+                title="Zoom in (+)"
+                onClick={() => controllerRef.current?.zoomBy(0.78)}
+                className="w-9 h-8 inline-flex items-center justify-center text-ink-secondary hover:text-ink hover:bg-surface-elevated/60 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Zoom out"
+                title="Zoom out (-)"
+                onClick={() => controllerRef.current?.zoomBy(1.28)}
+                className="w-9 h-8 border-t border-hairline inline-flex items-center justify-center text-ink-secondary hover:text-ink hover:bg-surface-elevated/60 cursor-pointer"
+              >
+                <Minus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="flex flex-col items-start gap-2">
+            {/* Collapsible Layers & Display Popover */}
+            {layersPopoverOpen && (
+              <div className="pointer-events-auto w-80 max-w-[92vw] border border-line-strong bg-surface-panel p-3 space-y-3 font-mono-tabular shadow-lg">
+                <div className="flex items-center justify-between border-b border-hairline pb-1.5">
+                  <span className="text-micro uppercase tracking-wider text-ink">
+                    Layers &amp; Color Modes
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Close layers menu"
+                    onClick={() => setLayersPopoverOpen(false)}
+                    className="text-ink-secondary hover:text-ink cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {/* Color By */}
+                <div className="space-y-1.5">
+                  <div className="text-micro uppercase text-ink-tertiary">
+                    Color Stars By
+                  </div>
+                  <div className="grid grid-cols-3 gap-1 text-micro">
+                    {COLOR_MODES.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          setSoloFactionKey(null);
+                          setColorMode(m.id);
+                        }}
+                        className={`px-2 py-1 border uppercase cursor-pointer ${
+                          colorMode === m.id
+                            ? "border-accent bg-accent/15 text-accent-hi"
+                            : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Real Data & Journal Layers */}
+                <div className="space-y-1.5">
+                  <div className="text-micro uppercase text-ink-tertiary">
+                    Cartography &amp; Journal Layers
+                  </div>
+                  <div className="grid grid-cols-1 gap-1 text-micro">
+                    {(
+                      [
+                        {
+                          label: `Squadron Pilots (${presenceIndex.onlinePilots.filter((p) => !p.isSelf).length} live)`,
+                          on: showSquadron,
+                          toggle: () => setShowSquadron((v) => !v),
+                        },
+                        {
+                          label: "Plotted Jump Route & Carrier Arcs",
+                          on: showRoute,
+                          toggle: () => setShowRoute((v) => !v),
+                        },
+                        {
+                          label: `Visited Systems (${journalCtx?.visitedSystems.length ?? 0} in journals)`,
+                          on: showVisited,
+                          toggle: () => setShowVisited((v) => !v),
+                        },
+                        {
+                          label: `Recent Jump Trail (${jumpTrailSegments.length || Math.max(0, (journalCtx?.recentJumps.length ?? 1) - 1)} legs)`,
+                          on: showJumpTrail,
+                          toggle: () => setShowJumpTrail((v) => !v),
+                        },
+                        {
+                          label: `Active Mission Targets (${journalCtx?.activeMissionTargets.length ?? 0})`,
+                          on: showMissions,
+                          toggle: () => setShowMissions((v) => !v),
+                        },
+                        {
+                          label: `Parked Ships & Carriers (${journalCtx?.parkedAssets.length ?? 0})`,
+                          on: showParkedAssets,
+                          toggle: () => setShowParkedAssets((v) => !v),
+                        },
+                        {
+                          label: `Colony Reach Bubble (${reachRadiusLy} LY)`,
+                          on: showColonyReach,
+                          toggle: () => setShowColonyReach((v) => !v),
+                        },
+                        {
+                          label: "15 LY Trailblazers Bridges",
+                          on: showBridges,
+                          toggle: () => setShowBridges((v) => !v),
+                        },
+                      ] as const
+                    ).map((item) => (
+                      <button
+                        key={item.label}
+                        type="button"
+                        aria-pressed={item.on}
+                        onClick={item.toggle}
+                        className={`px-2.5 py-1.5 border flex items-center justify-between cursor-pointer ${
+                          item.on
+                            ? "border-accent/60 bg-accent/12 text-ink"
+                            : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
+                        }`}
+                      >
+                        <span className="truncate">{item.label}</span>
+                        <span
+                          className={`uppercase font-semibold ml-2 ${
+                            item.on ? "text-accent-hi" : "text-ink-tertiary"
+                          }`}
+                        >
+                          {item.on ? "ON" : "OFF"}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Colony Reach Status Pill */}
+            {showColonyReach && (
+              <div className="pointer-events-auto px-3 py-1.5 border border-status-complete bg-surface-panel font-mono-tabular text-caption flex flex-wrap items-center gap-2 shadow-md">
+                <Radar className="w-3.5 h-3.5 text-status-complete shrink-0" />
+                <span>
+                  Reach from <strong>{reachAnchor.name}</strong>:{" "}
+                  {reachLoading
+                    ? "scanning Spansh..."
+                    : `${reachNodeCount} candidates`}
+                </span>
+                <div className="inline-flex border border-hairline bg-surface-canvas text-micro">
+                  {[15, 20, 30].map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setReachRadiusLy(r)}
+                      className={`px-1.5 py-0.5 cursor-pointer ${
+                        reachRadiusLy === r
+                          ? "bg-status-complete/20 text-status-complete"
+                          : "text-ink-secondary hover:text-ink"
+                      }`}
+                    >
+                      {r} LY
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReachUncolonizedOnly((v) => !v)}
+                  aria-pressed={reachUncolonizedOnly}
+                  className={`px-2 py-0.5 border text-micro uppercase cursor-pointer ${
+                    reachUncolonizedOnly
+                      ? "border-status-complete/60 bg-status-complete/15 text-status-complete"
+                      : "border-hairline text-ink-secondary hover:text-ink"
+                  }`}
+                >
+                  {reachUncolonizedOnly ? "Uncolonized Only" : "All Nearby"}
+                </button>
+                {colonyReach?.onlinePaused && (
+                  <span className="text-micro text-status-active">
+                    Local-Only Mode: online Spansh lookup paused
+                  </span>
+                )}
+                {reachError && (
+                  <span className="text-micro text-status-warning">
+                    {reachError}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  aria-label="Close colony reach overlay"
+                  onClick={() => setShowColonyReach(false)}
+                  className="p-0.5 text-ink-secondary hover:text-ink cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
                 </button>
               </div>
-            </div>
+            )}
 
-            {/* Top-Right Compact Telemetry Summary */}
-            <div
-              className="pointer-events-auto px-2.5 py-1 border font-mono-tabular text-caption flex items-center gap-2.5"
-              style={{
-                background: "var(--relic-panel relic-hud-frame)",
-                borderColor: "var(--relic-border)",
-                color: "var(--relic-text-dim)",
-              }}
-            >
-              <span className="inline-flex items-center gap-1">
-                <Sparkles
-                  className="w-3.5 h-3.5"
-                  style={{ color: "var(--relic-accent-hi)" }}
-                />
-                <strong style={{ color: "var(--relic-text)" }}>
-                  {squadronCount}
-                </strong>
-                <span>SQUADRON + SOL</span>
-              </span>
-              <span>·</span>
-              <span>
-                <strong style={{ color: "#4FB39A" }}>{hydratedCount}</strong>{" "}
-                CACHED
-              </span>
-            </div>
-          </div>
-
-          {/* 3D Distance Ruler Readout Pill (Section 4i) */}
-          {(rulerMode || rulerSummary) && (
-            <div
-              className="absolute top-14 left-3 z-20 px-3 py-2 border font-mono-tabular text-caption flex flex-wrap items-center gap-2.5 shadow-md"
-              style={{
-                background: "var(--relic-panel relic-hud-frame)",
-                borderColor: "#F5C97B",
-                color: "var(--relic-text)",
-              }}
-            >
-              <Ruler className="w-3.5 h-3.5 text-status-active shrink-0" />
-              {!rulerSummary ? (
-                <span style={{ color: "var(--relic-text-dim)" }}>
-                  Ruler active: click Point A (any system or Sol)
-                </span>
-              ) : !rulerSummary.b ? (
-                <span>
-                  From{" "}
-                  <strong className="text-status-active">
-                    {rulerSummary.a.name}
-                  </strong>{" "}
-                  → click Point B…
-                </span>
-              ) : (
-                <>
+            {/* 3D Distance Ruler Readout Pill */}
+            {(rulerMode || rulerSummary) && (
+              <div className="pointer-events-auto px-3 py-1.5 border border-status-active bg-surface-panel font-mono-tabular text-caption flex flex-wrap items-center gap-2.5 shadow-md">
+                <Ruler className="w-3.5 h-3.5 text-status-active shrink-0" />
+                {!rulerSummary ? (
+                  <span className="text-ink-secondary">
+                    Ruler active: click Point A (any system or Sol)
+                  </span>
+                ) : !rulerSummary.b ? (
                   <span>
+                    From{" "}
                     <strong className="text-status-active">
                       {rulerSummary.a.name}
                     </strong>{" "}
-                    ↔{" "}
-                    <strong className="text-status-active">
-                      {rulerSummary.b.name}
-                    </strong>
+                    → click Point B…
                   </span>
-                  <span className="px-1.5 py-0.5 bg-status-active/15 border border-status-active/50 text-status-active font-semibold">
-                    {rulerSummary.distLy!.toFixed(2)} LY
-                  </span>
-                  {rulerSummary.delta && (
-                    <span
-                      className="text-micro"
-                      style={{ color: "var(--relic-text-muted)" }}
-                    >
-                      Δ({rulerSummary.delta[0] >= 0 ? "+" : ""}
-                      {rulerSummary.delta[0].toFixed(1)},{" "}
-                      {rulerSummary.delta[1] >= 0 ? "+" : ""}
-                      {rulerSummary.delta[1].toFixed(1)},{" "}
-                      {rulerSummary.delta[2] >= 0 ? "+" : ""}
-                      {rulerSummary.delta[2].toFixed(1)})
+                ) : (
+                  <>
+                    <span>
+                      <strong className="text-status-active">
+                        {rulerSummary.a.name}
+                      </strong>{" "}
+                      ↔{" "}
+                      <strong className="text-status-active">
+                        {rulerSummary.b.name}
+                      </strong>
                     </span>
-                  )}
-                </>
+                    <span className="px-1.5 py-0.5 bg-status-active/15 border border-status-active/50 text-status-active font-semibold">
+                      {rulerSummary.distLy!.toFixed(2)} LY
+                    </span>
+                    {rulerSummary.delta && (
+                      <span className="text-micro text-ink-tertiary">
+                        Δ({rulerSummary.delta[0] >= 0 ? "+" : ""}
+                        {rulerSummary.delta[0].toFixed(1)},{" "}
+                        {rulerSummary.delta[1] >= 0 ? "+" : ""}
+                        {rulerSummary.delta[1].toFixed(1)},{" "}
+                        {rulerSummary.delta[2] >= 0 ? "+" : ""}
+                        {rulerSummary.delta[2].toFixed(1)})
+                      </span>
+                    )}
+                  </>
+                )}
+                <button
+                  type="button"
+                  aria-label="Clear distance ruler"
+                  onClick={() => {
+                    setRulerPoints([null, null]);
+                    setRulerMode(false);
+                  }}
+                  className="p-0.5 text-ink-secondary hover:text-ink cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+            </div>
+          </div>
+
+          {/* Collapsible Filterable Faction Legend HUD */}
+          {showFactionColors && factionLegend.length > 0 && (
+            <div className="absolute bottom-3 right-3 z-20 max-w-xs border border-line-strong bg-surface-panel font-mono-tabular text-micro shadow-md">
+              <div className="px-2.5 py-1.5 border-b border-hairline flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setFactionLegendCollapsed((v) => !v)}
+                  className="inline-flex items-center gap-1.5 uppercase tracking-wider cursor-pointer"
+                >
+                  <Flag className="w-3 h-3 text-accent-hi" />
+                  <span>Factions ({factionLegend.length})</span>
+                </button>
+                {soloFactionKey && (
+                  <button
+                    type="button"
+                    onClick={() => setSoloFactionKey(null)}
+                    className="text-accent-hi hover:underline cursor-pointer uppercase"
+                  >
+                    Show All
+                  </button>
+                )}
+              </div>
+              {!factionLegendCollapsed && (
+                <div className="p-1.5 max-h-48 overflow-y-auto space-y-0.5">
+                  {factionLegend.map((entry) => {
+                    const soloed = soloFactionKey === entry.key;
+                    const dimmed = Boolean(soloFactionKey && !soloed);
+                    return (
+                      <button
+                        key={entry.key}
+                        type="button"
+                        onClick={() =>
+                          setSoloFactionKey((cur) =>
+                            cur === entry.key ? null : entry.key
+                          )
+                        }
+                        className={`w-full px-2 py-1 text-left flex items-center justify-between gap-2 cursor-pointer transition-opacity ${
+                          soloed
+                            ? "bg-accent/15 text-accent-hi"
+                            : "hover:bg-surface-elevated/60 text-ink"
+                        } ${dimmed ? "opacity-45" : ""}`}
+                      >
+                        <span className="inline-flex items-center gap-1.5 min-w-0">
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: entry.hex }}
+                          />
+                          <span className="truncate">{entry.label}</span>
+                        </span>
+                        <span className="text-ink-secondary shrink-0">
+                          {entry.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               )}
-              <button
-                type="button"
-                aria-label="Clear distance ruler"
-                onClick={() => {
-                  setRulerPoints([null, null]);
-                  setRulerMode(false);
-                }}
-                className="p-0.5 cursor-pointer"
-                style={{ color: "var(--relic-text-dim)" }}
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
             </div>
           )}
 
-          {/* Empty State Helper (when 0 squadron systems imported yet; Sol still plots cleanly) */}
+          {/* Empty State Helper */}
           {squadronCount === 0 && (
-            <div
-              className="absolute bottom-12 left-3 z-20 max-w-sm p-3 border font-mono-tabular text-caption space-y-2"
-              style={{
-                background: "var(--relic-panel relic-hud-frame)",
-                borderColor: "var(--relic-border-strong)",
-              }}
-            >
-              <div style={{ color: "var(--relic-text)" }}>
+            <div className="absolute bottom-12 left-3 z-20 max-w-sm p-3 border border-line-strong bg-surface-panel font-mono-tabular text-caption space-y-2">
+              <div className="text-ink">
                 No squadron-controlled systems imported yet. Showing Sol origin
                 anchor only.
               </div>
               <button
                 type="button"
                 onClick={() => setActiveView("territory")}
-                className="min-h-[28px] px-2.5 py-1 border uppercase tracking-wider cursor-pointer"
-                style={{
-                  background: "var(--relic-elevated)",
-                  borderColor: "var(--relic-accent)",
-                  color: "var(--relic-accent-hi)",
-                }}
+                className="min-h-[28px] px-2.5 py-1 border border-accent bg-surface-elevated text-accent-hi uppercase tracking-wider cursor-pointer"
               >
                 Open Territory to Import Systems
               </button>
@@ -1444,438 +1330,504 @@ export function GalacticMapView() {
           )}
 
           {/* Bottom-Left Controls Hint */}
-          <div
-            className="pointer-events-none hidden xl:block absolute bottom-3 left-3 z-10 px-2.5 py-1 border font-mono-tabular text-caption"
-            style={{
-              background: "color-mix(in srgb, var(--relic-panel relic-hud-frame) 88%, transparent)",
-              borderColor: "var(--relic-border)",
-              color: "var(--relic-text-muted)",
-            }}
-          >
+          <div className="pointer-events-none hidden xl:block absolute bottom-3 left-3 z-10 px-2.5 py-1 border border-hairline bg-surface-panel/90 font-mono-tabular text-caption text-ink-tertiary">
             DRAG ORBIT · RIGHT-DRAG PAN · SCROLL ZOOM · CLICK SELECT · DBL-CLICK
-            ENTER SYSTEM · ARROWS CYCLE · R RULER
+            ENTER · ARROWS CYCLE · R RULER
           </div>
         </div>
 
-        {/* Right Side Panel: Selection Card + Searchable Accessible System Index */}
-        <aside
-          className="w-full lg:w-84 border-t lg:border-t-0 lg:border-l flex flex-col min-h-0 max-h-[42vh] lg:max-h-none shrink-0 font-mono-tabular"
-          style={{
-            background: "var(--relic-panel relic-hud-frame)",
-            borderColor: "var(--relic-border)",
-          }}
-        >
-          {/* Selected Node Card */}
-          <div
-            className="p-3.5 border-b space-y-3 shrink-0"
-            style={{
-              background: "var(--relic-inset)",
-              borderColor: "var(--relic-border)",
-            }}
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <div
-                  className="text-micro uppercase tracking-[0.18em]"
-                  style={{
-                    color: isOriginNode(selectedNode)
-                      ? "var(--relic-text-muted)"
-                      : selectedNode.isHome
-                        ? "var(--relic-accent-hi)"
-                        : "var(--relic-text-dim)",
-                  }}
-                >
-                  {isOriginNode(selectedNode)
-                    ? "Galactic Origin Anchor"
-                    : selectedNode.isHome
-                      ? "Squadron Primary Home"
-                      : selectedIsActive
-                        ? "Active Loaded System"
-                        : "Squadron Controlled System"}
-                </div>
-                <h2 className="text-base font-semibold tracking-wide truncate mt-0.5">
-                  {selectedNode.name}
-                </h2>
-              </div>
+        {/* Collapsible 3-Tab Right Inspector (Selected | Directory | Route) */}
+        {sidebarOpen && (
+          <aside className="w-full lg:w-84 border-t lg:border-t-0 lg:border-l border-hairline bg-surface-panel flex flex-col min-h-0 max-h-[45vh] lg:max-h-none shrink-0 font-mono-tabular">
+            {/* Inspector Tab Strip */}
+            <div className="grid grid-cols-3 border-b border-hairline bg-surface-inset text-micro uppercase tracking-wider shrink-0">
               <button
                 type="button"
-                onClick={() => runtimeRef.current?.focusNode(selectedNode.id)}
-                title="Center camera on selected star"
-                className="min-h-[28px] px-2 py-1 border text-caption uppercase inline-flex items-center gap-1 cursor-pointer shrink-0"
-                style={{
-                  background: "var(--relic-elevated)",
-                  borderColor: "var(--relic-border-strong)",
-                  color: "var(--relic-accent-hi)",
-                }}
+                onClick={() => setInspectorTab("selected")}
+                className={`py-2 px-1.5 inline-flex items-center justify-center gap-1 border-b-2 cursor-pointer whitespace-nowrap ${
+                  inspectorTab === "selected"
+                    ? "border-accent bg-surface-panel text-accent-hi"
+                    : "border-transparent text-ink-secondary hover:text-ink"
+                }`}
               >
-                <Crosshair className="w-3.5 h-3.5" />
-                <span>Focus</span>
+                <Crosshair className="w-3 h-3 shrink-0" />
+                <span>Selected</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setInspectorTab("directory")}
+                className={`py-2 px-1.5 inline-flex items-center justify-center gap-1 border-b-2 cursor-pointer whitespace-nowrap ${
+                  inspectorTab === "directory"
+                    ? "border-accent bg-surface-panel text-accent-hi"
+                    : "border-transparent text-ink-secondary hover:text-ink"
+                }`}
+              >
+                <List className="w-3 h-3 shrink-0" />
+                <span>Systems ({filteredNodes.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setInspectorTab("route")}
+                className={`py-2 px-1.5 inline-flex items-center justify-center gap-1 border-b-2 cursor-pointer whitespace-nowrap ${
+                  inspectorTab === "route"
+                    ? "border-status-active bg-surface-panel text-status-active"
+                    : "border-transparent text-ink-secondary hover:text-ink"
+                }`}
+              >
+                <Navigation className="w-3 h-3 shrink-0" />
+                <span>
+                  Route{routeModel.active ? ` (${routeModel.jumpsRemaining})` : ""}
+                </span>
               </button>
             </div>
 
-            {/* Coordinates & Exact f64 Distances */}
-            <div className="grid grid-cols-2 gap-1.5 text-caption">
-              <div
-                className="p-2 border"
-                style={{
-                  background: "var(--relic-panel relic-hud-frame)",
-                  borderColor: "var(--relic-border)",
-                }}
-              >
-                <div
-                  className="text-micro uppercase"
-                  style={{ color: "var(--relic-text-muted)" }}
-                >
-                  Dist from Sol
+            {/* Tab 1: Selected Node Inspector */}
+            {inspectorTab === "selected" && (
+              <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-micro uppercase tracking-[0.16em] text-accent-hi">
+                      {isOriginNode(selectedNode)
+                        ? "Galactic Origin Anchor"
+                        : selectedNode.hasLiveShip || selectedNode.kind === "my_ship"
+                          ? "Current Ship Location"
+                          : selectedNode.kind === "colony_reach"
+                            ? "Colony Reach Candidate"
+                            : selectedNode.kind === "visited_system"
+                              ? "Journal Visited System"
+                              : selectedNode.isHome
+                                ? "Squadron Primary Home"
+                                : selectedIsActive
+                                  ? "Active Loaded System"
+                                  : "Squadron Controlled System"}
+                    </div>
+                    <h2 className="text-base font-semibold tracking-wide truncate mt-0.5 text-ink">
+                      {selectedNode.name}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => controllerRef.current?.focusNode(selectedNode.id)}
+                    title="Center camera on selected star"
+                    className="min-h-[26px] px-2 py-0.5 border border-line-strong bg-surface-elevated text-accent-hi text-caption uppercase inline-flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <Crosshair className="w-3.5 h-3.5" />
+                    <span>Center</span>
+                  </button>
                 </div>
-                <div className="font-semibold">
-                  {selectedDistSol.toFixed(2)} LY
-                </div>
-              </div>
-              <div
-                className="p-2 border"
-                style={{
-                  background: "var(--relic-panel relic-hud-frame)",
-                  borderColor: "var(--relic-border)",
-                }}
-              >
-                <div
-                  className="text-micro uppercase"
-                  style={{ color: "var(--relic-text-muted)" }}
-                >
-                  Dist from HIP 88323
-                </div>
-                <div className="font-semibold">
-                  {selectedDistHome.toFixed(2)} LY
-                </div>
-              </div>
-            </div>
 
-            <div
-              className="text-caption flex flex-wrap items-center gap-x-3 gap-y-1"
-              style={{ color: "var(--relic-text-dim)" }}
-            >
-              <span>
-                XYZ ({selectedNode.posLy[0].toFixed(2)},{" "}
-                {selectedNode.posLy[1].toFixed(2)},{" "}
-                {selectedNode.posLy[2].toFixed(2)})
-              </span>
-            </div>
+                {/* Distances */}
+                <div className="grid grid-cols-2 gap-1.5 text-caption">
+                  <div className="px-2 py-1.5 border border-hairline bg-surface-canvas">
+                    <div className="text-micro uppercase text-ink-tertiary">
+                      Dist from Sol
+                    </div>
+                    <div className="font-semibold text-ink">
+                      {selectedDistSol.toFixed(2)} LY
+                    </div>
+                  </div>
+                  <div className="px-2 py-1.5 border border-hairline bg-surface-canvas">
+                    <div className="text-micro uppercase text-ink-tertiary">
+                      Dist from HIP 88323
+                    </div>
+                    <div className="font-semibold text-ink">
+                      {selectedDistHome.toFixed(2)} LY
+                    </div>
+                  </div>
+                </div>
 
-            {/* Squadron System Metadata (hidden for Sol origin anchor) */}
-            {!isOriginNode(selectedNode) ? (
-              <div className="space-y-2 text-caption">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {selectedNode.hydrated || selectedIsActive ? (
-                    <span className="px-1.5 py-0.5 text-micro uppercase border border-status-complete/50 bg-status-complete/15 text-status-complete">
-                      3D Cached · {selectedNode.bodyCount} bodies
-                    </span>
-                  ) : (
-                    <span
-                      className="px-1.5 py-0.5 text-micro uppercase border"
-                      style={{
-                        borderColor: "var(--relic-border-strong)",
-                        background: "var(--relic-panel relic-hud-frame)",
-                        color: "var(--relic-text-dim)",
-                      }}
+                <div className="text-micro text-ink-secondary">
+                  XYZ ({selectedNode.posLy[0].toFixed(2)},{" "}
+                  {selectedNode.posLy[1].toFixed(2)},{" "}
+                  {selectedNode.posLy[2].toFixed(2)})
+                </div>
+
+                {/* Plan 80: Live Squadron presence in selected system + System Comms */}
+                {!isOriginNode(selectedNode) && (
+                  <div className="p-2 border border-hairline bg-surface-canvas space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 text-micro uppercase text-ink-tertiary">
+                        <Users className="w-3 h-3 text-status-complete" />
+                        <span>
+                          Squadron in System (
+                          {presenceIndex.pilotsInSystem(selectedNode.systemAddress).length})
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openCommsDrawer({
+                            roomId: "channel:colony-ops",
+                            roomKind: "channel",
+                            title: `#colony-ops · ${selectedNode.name}`,
+                            subtitle: `Dispatch for ${selectedNode.name}`,
+                            draft: `[${selectedNode.name}] `,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 border border-accent/55 bg-accent/15 text-micro uppercase text-accent-hi hover:bg-accent/25 cursor-pointer"
+                      >
+                        <MessageSquareLock className="w-3 h-3" />
+                        <span>Comms</span>
+                      </button>
+                    </div>
+                    {presenceIndex.pilotsInSystem(selectedNode.systemAddress).length > 0 ? (
+                      <div className="flex flex-wrap gap-1">
+                        {presenceIndex
+                          .pilotsInSystem(selectedNode.systemAddress)
+                          .map((p) => (
+                            <CommanderChip key={p.userId} pilot={p} compact />
+                          ))}
+                      </div>
+                    ) : (
+                      <div className="text-micro text-ink-tertiary">
+                        No live squadron beacons reported in {selectedNode.name}.
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {!isOriginNode(selectedNode) ? (
+                  <div className="space-y-2 text-caption">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {selectedNode.hasLiveShip && (
+                        <span className="px-1.5 py-0.5 text-micro uppercase border border-accent/60 bg-accent/15 text-accent-hi">
+                          Your Ship Here
+                        </span>
+                      )}
+                      {selectedNode.kind === "colony_reach" ? (
+                        <>
+                          <span
+                            className={`px-1.5 py-0.5 text-micro uppercase border ${
+                              selectedNode.isColonised
+                                ? "border-hairline bg-surface-canvas text-ink-secondary"
+                                : selectedNode.isBeingColonised
+                                  ? "border-status-active/50 bg-status-active/15 text-status-active"
+                                  : "border-status-complete/50 bg-status-complete/15 text-status-complete"
+                            }`}
+                          >
+                            {selectedNode.isColonised
+                              ? "Already Colonised"
+                              : selectedNode.isBeingColonised
+                                ? "Being Colonised"
+                                : "Claimable / Uncolonized"}
+                          </span>
+                          {selectedNode.readinessScore != null && (
+                            <span className="px-1.5 py-0.5 text-micro uppercase border border-accent/50 bg-accent/12 text-accent-hi">
+                              Readiness {selectedNode.readinessScore}/100
+                            </span>
+                          )}
+                        </>
+                      ) : selectedNode.hydrated || selectedIsActive ? (
+                        <span className="px-1.5 py-0.5 text-micro uppercase border border-status-complete/50 bg-status-complete/15 text-status-complete">
+                          3D Cached · {selectedNode.bodyCount} bodies
+                        </span>
+                      ) : (
+                        <span className="px-1.5 py-0.5 text-micro uppercase border border-line-strong bg-surface-canvas text-ink-secondary">
+                          {localOnlyMode
+                            ? "Not cached · Local-Only Mode"
+                            : "On-Demand Spansh Import"}
+                        </span>
+                      )}
+                      {selectedRegion && (
+                        <span
+                          className="px-1.5 py-0.5 text-micro uppercase border"
+                          style={{
+                            borderColor: selectedRegion.colorHex,
+                            color: selectedRegion.colorHex,
+                          }}
+                        >
+                          {selectedRegion.name}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-micro text-ink-secondary border border-hairline bg-surface-canvas p-2">
+                      <div className="col-span-2 truncate" title={selectedNode.overseenFaction ?? undefined}>
+                        Faction:{" "}
+                        <span className="text-ink">
+                          {selectedNode.overseenFaction ?? "--"}
+                        </span>
+                      </div>
+                      <div className="truncate" title={selectedNode.primaryEconomy || "Uncharted"}>
+                        Economy:{" "}
+                        <span className="text-ink">
+                          {selectedNode.primaryEconomy || "Uncharted"}
+                        </span>
+                      </div>
+                      <div>
+                        Pop:{" "}
+                        <span className="text-ink">
+                          {formatCompactPopulation(selectedNode.population)}
+                        </span>
+                      </div>
+                      <div className="col-span-2 truncate" title={selectedNode.security ?? undefined}>
+                        Security:{" "}
+                        <span className="text-ink">
+                          {selectedNode.security ?? "--"}
+                        </span>
+                      </div>
+                      {selectedNode.controllingPower && (
+                        <div className="col-span-2 truncate">
+                          Powerplay:{" "}
+                          <span className="text-accent-hi">
+                            {selectedNode.controllingPower}
+                            {selectedNode.powerplayState
+                              ? ` (${selectedNode.powerplayState})`
+                              : ""}
+                          </span>
+                        </div>
+                      )}
+                      {selectedNode.visitCount != null && selectedNode.visitCount > 0 && (
+                        <div className="col-span-2">
+                          Journal Visits:{" "}
+                          <span className="text-ink">{selectedNode.visitCount}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    {(selectedNode.missionCount ?? 0) > 0 && (
+                      <div className="border border-status-active/45 bg-status-active/10 p-2 text-micro space-y-1">
+                        <div className="text-status-active uppercase font-semibold">
+                          {selectedNode.missionCount} Active Mission Target
+                          {selectedNode.missionCount === 1 ? "" : "s"}
+                        </div>
+                        {(selectedNode.missionTitles ?? []).map((t) => (
+                          <div key={t} className="text-ink truncate">
+                            · {t}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {(selectedNode.assetLabels ?? []).length > 0 && (
+                      <div className="border border-accent/45 bg-accent/10 p-2 text-micro space-y-1">
+                        <div className="text-accent-hi uppercase font-semibold">
+                          Parked Assets Here
+                        </div>
+                        {(selectedNode.assetLabels ?? []).map((a) => (
+                          <div key={a} className="text-ink truncate">
+                            · {a}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-caption font-sans leading-relaxed text-ink-secondary">
+                    Galactic coordinate origin (0, 0, 0). Reference anchor only; use
+                    the 3D Distance Ruler to measure ranges from Sol.
+                  </p>
+                )}
+
+                {/* Action Buttons */}
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {!isOriginNode(selectedNode) && (
+                    <button
+                      type="button"
+                      disabled={selectedBlockedOffline || selectedNode.systemAddress == null}
+                      onClick={() => void handleEnterSystem(selectedNode)}
+                      className="flex-1 min-h-[30px] px-2.5 py-1 border border-accent bg-surface-elevated text-accent-hi text-caption font-semibold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                     >
-                      {localOnlyMode
-                        ? "Not cached · Local-Only Mode"
-                        : "On-Demand Spansh Import"}
-                    </span>
+                      <span>
+                        {selectedBlockedOffline
+                          ? "Not Cached (Local-Only)"
+                          : selectedNode.kind === "colony_reach"
+                            ? "Inspect / Adopt System"
+                            : "Enter System"}
+                      </span>
+                      {!selectedBlockedOffline && (
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      )}
+                    </button>
                   )}
-                  {selectedRegion && (
-                    <span
-                      className="px-1.5 py-0.5 text-micro uppercase border"
-                      style={{
-                        borderColor: selectedRegion.colorHex,
-                        color: selectedRegion.colorHex,
-                      }}
-                    >
-                      {selectedRegion.name}
-                    </span>
-                  )}
-                </div>
-
-                <div
-                  className="grid grid-cols-2 gap-x-2 gap-y-1 text-caption"
-                  style={{ color: "var(--relic-text-dim)" }}
-                >
-                  <div className="truncate">
-                    Faction:{" "}
-                    <span style={{ color: "var(--relic-text)" }}>
-                      {selectedNode.overseenFaction ?? "—"}
-                    </span>
-                  </div>
-                  <div className="truncate">
-                    Economy:{" "}
-                    <span style={{ color: "var(--relic-text)" }}>
-                      {selectedNode.primaryEconomy || "Uncharted"}
-                    </span>
-                  </div>
-                  <div>
-                    Pop:{" "}
-                    <span style={{ color: "var(--relic-text)" }}>
-                      {formatCompactPopulation(selectedNode.population)}
-                    </span>
-                  </div>
-                  <div>
-                    Status:{" "}
-                    <span style={{ color: "var(--relic-text)" }}>
-                      {selectedNode.controlStatus ?? "controlled"}
-                    </span>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRulerMode(true);
+                      setRulerPoints([selectedNode.id, null]);
+                    }}
+                    className="min-h-[30px] px-2.5 py-1 border border-line-strong bg-surface-canvas text-status-active text-caption uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Ruler className="w-3.5 h-3.5" />
+                    <span>Measure</span>
+                  </button>
                 </div>
               </div>
-            ) : (
-              <p
-                className="text-caption font-sans leading-relaxed"
-                style={{ color: "var(--relic-text-dim)" }}
-              >
-                Galactic coordinate origin (0, 0, 0). Reference anchor only; use
-                the 3D Distance Ruler to measure ranges from Sol to any YTEC
-                system.
-              </p>
             )}
 
-            {/* Action Buttons */}
-            <div className="flex flex-wrap items-center gap-2 pt-0.5">
-              {!isOriginNode(selectedNode) && (
-                <button
-                  type="button"
-                  disabled={selectedBlockedOffline}
-                  onClick={() => void handleEnterSystem(selectedNode)}
-                  title={
-                    selectedBlockedOffline
-                      ? "System bodies are not cached locally while Local-Only Mode is active"
-                      : `Enter ${selectedNode.name} in ${mapNav.preferredSystemMap === "orrery2d" ? "2D Orrery" : "3D Map"}`
-                  }
-                  className="flex-1 min-h-[32px] px-3 py-1.5 border text-caption font-semibold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-                  style={{
-                    background: "var(--relic-elevated)",
-                    borderColor: "var(--relic-accent)",
-                    color: "var(--relic-accent-hi)",
-                  }}
-                >
-                  <span>
-                    {selectedBlockedOffline
-                      ? "Not Cached (Local-Only)"
-                      : "Enter System"}
-                  </span>
-                  {!selectedBlockedOffline && (
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  )}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setRulerMode(true);
-                  setRulerPoints([selectedNode.id, null]);
-                }}
-                title="Start 3D Distance Ruler measurement from this point"
-                className="min-h-[32px] px-2.5 py-1.5 border text-caption uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
-                style={{
-                  background: "var(--relic-panel relic-hud-frame)",
-                  borderColor: "var(--relic-border-strong)",
-                  color: "#F5C97B",
-                }}
-              >
-                <Ruler className="w-3.5 h-3.5" />
-                <span>Measure</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Search & Accessible System Directory */}
-          <div className="p-2.5 border-b shrink-0" style={{ borderColor: "var(--relic-border)" }}>
-            <div
-              className="flex items-center gap-1.5 px-2 py-1 border"
-              style={{
-                background: "var(--relic-inset)",
-                borderColor: "var(--relic-border)",
-              }}
-            >
-              <Search
-                className="w-3.5 h-3.5 shrink-0"
-                style={{ color: "var(--relic-text-muted)" }}
-              />
-              <input
-                type="text"
-                aria-label="Filter squadron systems"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter system, faction, region…"
-                className="w-full bg-transparent text-caption focus:outline-none"
-                style={{ color: "var(--relic-text)" }}
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  aria-label="Clear filter"
-                  onClick={() => setSearchQuery("")}
-                  className="cursor-pointer"
-                  style={{ color: "var(--relic-text-muted)" }}
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div
-            role="listbox"
-            aria-label="Plotted galactic systems"
-            className="flex-1 min-h-0 overflow-y-auto divide-y"
-            style={{ borderColor: "var(--relic-border)" }}
-          >
-            {filteredNodes.map((node) => {
-              const isSel = node.id === selectedNode.id;
-              const isAct =
-                node.systemAddress != null &&
-                node.systemAddress === activeSystemAddress;
-              const reg = node.regionId ? regionById.get(node.regionId) : null;
-              return (
-                <button
-                  key={node.id}
-                  type="button"
-                  role="option"
-                  aria-selected={isSel}
-                  onClick={() => {
-                    setSelectedNodeId(node.id);
-                    if (rulerMode) handleRulerPick(node.id);
-                    runtimeRef.current?.focusNode(node.id);
-                  }}
-                  onDoubleClick={() => {
-                    if (!isOriginNode(node)) void handleEnterSystem(node);
-                  }}
-                  className="w-full px-3 py-2 text-left flex items-center justify-between gap-2 cursor-pointer transition-colors"
-                  style={{
-                    background: isSel ? "var(--relic-elevated)" : "transparent",
-                    borderColor: "var(--relic-border)",
-                  }}
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className="w-2 h-2 rounded-full shrink-0"
-                        style={{
-                          background: isOriginNode(node)
-                            ? "#EDF2FA"
-                            : showRegionColors && reg
-                              ? reg.colorHex
-                              : node.isHome
-                                ? "var(--relic-accent-hi)"
-                                : node.hydrated
-                                  ? "#4FB39A"
-                                  : "var(--relic-text-muted)",
-                        }}
-                      />
-                      <span
-                        className="text-caption font-medium truncate"
-                        style={{
-                          color: isSel
-                            ? "var(--relic-accent-hi)"
-                            : "var(--relic-text)",
-                        }}
+            {/* Tab 2: Full-Height Searchable System Directory */}
+            {inspectorTab === "directory" && (
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                <div className="p-2 border-b border-hairline shrink-0">
+                  <div className="flex items-center gap-1.5 px-2 py-1 border border-hairline bg-surface-inset">
+                    <Search className="w-3.5 h-3.5 text-ink-tertiary shrink-0" />
+                    <input
+                      type="text"
+                      aria-label="Filter plotted systems"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Filter system, faction, economy, power…"
+                      className="w-full bg-transparent text-caption text-ink focus:outline-none"
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        aria-label="Clear filter"
+                        onClick={() => setSearchQuery("")}
+                        className="text-ink-tertiary hover:text-ink cursor-pointer"
                       >
-                        {node.name}
-                      </span>
-                      {isOriginNode(node) && (
-                        <span
-                          className="text-micro uppercase px-1 border"
-                          style={{
-                            borderColor: "var(--relic-border-strong)",
-                            color: "var(--relic-text-muted)",
-                          }}
-                        >
-                          ORIGIN
-                        </span>
-                      )}
-                      {node.isHome && (
-                        <span
-                          className="text-micro uppercase px-1 border"
-                          style={{
-                            borderColor: "var(--relic-accent)",
-                            color: "var(--relic-accent-hi)",
-                          }}
-                        >
-                          HOME
-                        </span>
-                      )}
-                      {isAct && !node.isHome && (
-                        <span className="text-micro uppercase px-1 border border-status-complete/50 text-status-complete">
-                          ACTIVE
-                        </span>
-                      )}
-                    </div>
-                    <div
-                      className="text-micro truncate mt-0.5"
-                      style={{ color: "var(--relic-text-muted)" }}
-                    >
-                      {isOriginNode(node)
-                        ? "(0.00, 0.00, 0.00) · Reference"
-                        : `${distanceLy3d(node.posLy, HIP_88323_POS_LY).toFixed(1)} LY from Home${reg ? ` · ${reg.name}` : ""}`}
-                    </div>
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
                   </div>
-                  <span
-                    className="text-micro shrink-0"
-                    style={{
-                      color: isOriginNode(node)
-                        ? "var(--relic-text-muted)"
-                        : node.hydrated
-                          ? "#4FB39A"
-                          : "var(--relic-text-muted)",
-                    }}
-                  >
-                    {isOriginNode(node)
-                      ? "REF"
-                      : node.hydrated
-                        ? `${node.bodyCount ?? 0}B`
-                        : "LAZY"}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Unknown-Coordinates Excluded Notice (D4) */}
-          {excludedUnknownCoords.length > 0 && (
-            <div
-              className="p-2.5 border-t text-micro shrink-0 space-y-1.5"
-              style={{
-                background: "var(--relic-inset)",
-                borderColor: "var(--relic-border)",
-                color: "var(--relic-text-dim)",
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => setShowUnknownList((v) => !v)}
-                className="w-full flex items-center justify-between gap-1.5 cursor-pointer"
-              >
-                <span className="inline-flex items-center gap-1.5 text-status-active">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                  <span>
-                    {excludedUnknownCoords.length} system
-                    {excludedUnknownCoords.length === 1 ? "" : "s"} excluded
-                    (missing coordinates)
-                  </span>
-                </span>
-                <span>{showUnknownList ? "Hide" : "List"}</span>
-              </button>
-              {showUnknownList && (
-                <div className="max-h-24 overflow-y-auto space-y-0.5 pl-5">
-                  {excludedUnknownCoords.map((name) => (
-                    <div key={name} className="truncate">
-                      {name}
-                    </div>
-                  ))}
                 </div>
-              )}
-            </div>
-          )}
-        </aside>
+
+                <div
+                  role="listbox"
+                  aria-label="Plotted galactic systems"
+                  className="flex-1 min-h-0 overflow-y-auto divide-y divide-hairline/60"
+                >
+                  {filteredNodes.map((node) => {
+                    const isSel = node.id === selectedNode.id;
+                    const isAct =
+                      node.systemAddress != null &&
+                      node.systemAddress === activeSystemAddress;
+                    const reg = node.regionId ? regionById.get(node.regionId) : null;
+                    return (
+                      <button
+                        key={node.id}
+                        type="button"
+                        role="option"
+                        aria-selected={isSel}
+                        onClick={() => {
+                          setSelectedNodeId(node.id);
+                          if (rulerMode) handleRulerPick(node.id);
+                          else if (centerOnClick)
+                            controllerRef.current?.focusNode(node.id);
+                        }}
+                        onDoubleClick={() => {
+                          if (!isOriginNode(node)) void handleEnterSystem(node);
+                        }}
+                        className={`w-full px-3 py-1.5 text-left flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                          isSel
+                            ? "bg-surface-elevated"
+                            : "hover:bg-surface-elevated/40"
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{
+                                background: isOriginNode(node)
+                                  ? "#EDF2FA"
+                                  : node.hasLiveShip || node.kind === "my_ship"
+                                    ? "#38BDF8"
+                                    : node.kind === "colony_reach"
+                                      ? node.isColonised
+                                        ? COLONY_REACH_COLONISED_COLOR
+                                        : node.isBeingColonised
+                                          ? COLONY_REACH_IN_PROGRESS_COLOR
+                                          : COLONY_REACH_UNCOLONISED_COLOR
+                                      : showFactionColors
+                                        ? resolveFactionColor(node.overseenFaction).hex
+                                        : showRegionColors && reg
+                                          ? reg.colorHex
+                                          : node.isHome
+                                            ? "var(--relic-accent-hi)"
+                                            : node.hydrated
+                                              ? "#4FB39A"
+                                              : "var(--relic-text-muted)",
+                              }}
+                            />
+                            <span
+                              className={`text-caption font-medium truncate ${
+                                isSel ? "text-accent-hi" : "text-ink"
+                              }`}
+                            >
+                              {node.name}
+                            </span>
+                            {node.hasLiveShip && (
+                              <span className="text-micro uppercase px-1 border border-accent text-accent-hi">
+                                YOU
+                              </span>
+                            )}
+                            {node.isHome && (
+                              <span className="text-micro uppercase px-1 border border-accent text-accent-hi">
+                                HOME
+                              </span>
+                            )}
+                            {isAct && !node.isHome && (
+                              <span className="text-micro uppercase px-1 border border-status-complete/50 text-status-complete">
+                                ACTIVE
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-micro truncate mt-0.5 text-ink-tertiary">
+                            {isOriginNode(node)
+                              ? "(0.00, 0.00, 0.00) · Reference"
+                              : `${distanceLy3d(node.posLy, HIP_88323_POS_LY).toFixed(1)} LY from Home${reg ? ` · ${reg.name}` : ""}`}
+                          </div>
+                        </div>
+                        <span className="text-micro shrink-0 text-ink-secondary">
+                          {isOriginNode(node)
+                            ? "REF"
+                            : node.hydrated
+                              ? `${node.bodyCount ?? 0}B`
+                              : node.kind === "visited_system"
+                                ? `${node.visitCount ?? 1}v`
+                                : "LAZY"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Tab 3: Formalized Route Inspector */}
+            {inspectorTab === "route" && (
+              <GalaxyRoutePanel
+                routeModel={routeModel}
+                onFocusHop={handleFocusHop}
+                onFitRoute={() =>
+                  controllerRef.current?.fitRoute(routeModel.hops.map((h) => h.posLy))
+                }
+                onFocusCoords={(pos) => controllerRef.current?.focusCoords(pos, 42)}
+              />
+            )}
+
+            {/* Unknown-Coordinates Excluded Notice */}
+            {excludedUnknownCoords.length > 0 && (
+              <div className="p-2.5 border-t border-hairline bg-surface-inset text-micro shrink-0 space-y-1.5 text-ink-secondary">
+                <button
+                  type="button"
+                  onClick={() => setShowUnknownList((v) => !v)}
+                  className="w-full flex items-center justify-between gap-1.5 cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1.5 text-status-active">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {excludedUnknownCoords.length} system
+                      {excludedUnknownCoords.length === 1 ? "" : "s"} excluded
+                      (missing coordinates)
+                    </span>
+                  </span>
+                  <span>{showUnknownList ? "Hide" : "List"}</span>
+                </button>
+                {showUnknownList && (
+                  <div className="max-h-24 overflow-y-auto space-y-0.5 pl-5">
+                    {excludedUnknownCoords.map((name) => (
+                      <div key={name} className="truncate">
+                        {name}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </aside>
+        )}
       </div>
     </div>
   );

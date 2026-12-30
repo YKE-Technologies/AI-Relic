@@ -86,7 +86,7 @@ describe("Plan 55 — Frontend Shell, View Consistency & Error Surfacing", () =>
   });
 
   it("M55.2 (F4): preserves a bridge sub-tab change after leaving and returning to the page", () => {
-    const validTabs = ["active", "sites", "materials", "engineering"] as const;
+    const validTabs = ["active", "sites", "materials"] as const;
 
     // First mount: default sub-tab is "active"
     let mountedTab: (typeof validTabs)[number] = getPersistedSubTab(
@@ -106,17 +106,17 @@ describe("Plan 55 — Frontend Shell, View Consistency & Error Surfacing", () =>
       }
     );
 
-    // Bridge navigates to mining --tab engineering
-    const res = applyPageSubTab("mining", "engineering");
+    // Bridge navigates to mining --tab materials
+    const res = applyPageSubTab("mining", "materials");
     expect(res).toEqual({ ok: true, appliedImmediately: true });
-    expect(mountedTab).toBe("engineering");
+    expect(mountedTab).toBe("materials");
 
     // Leave page (unmount)
     unregister();
 
-    // Return to page (remount) -> restored tab is still "engineering"
+    // Return to page (remount) -> restored tab is still "materials"
     const restoredTab = getPersistedSubTab("mining", "active", validTabs);
-    expect(restoredTab).toBe("engineering");
+    expect(restoredTab).toBe("materials");
   });
 
   it("M55.4 (F6): reconciles Dashboard and Construction active-depot and planned-slot counts", () => {

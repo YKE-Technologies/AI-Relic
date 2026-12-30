@@ -47,6 +47,20 @@ fn i(ev: &Value, key: &str) -> Option<i64> {
     ev.get(key).and_then(Value::as_i64)
 }
 
+fn text_or_num(ev: &Value, key: &str) -> Option<String> {
+    match ev.get(key) {
+        Some(Value::String(v)) if !v.trim().is_empty() => Some(v.trim().to_string()),
+        Some(Value::Number(n)) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+fn array_json(ev: &Value, key: &str) -> Option<String> {
+    ev.get(key)
+        .filter(|v| v.is_array() && !v.as_array().map(|a| a.is_empty()).unwrap_or(true))
+        .map(|v| v.to_string())
+}
+
 /// Mission ids are stored as decimal text (see db::bgs_missions).
 fn mission_id(ev: &Value) -> Option<String> {
     match ev.get("MissionID") {
@@ -164,13 +178,15 @@ fn apply_accepted_with_ctx(
         return Ok(false);
     };
     let expiry = s(ev, "Expiry");
+    let donation = text_or_num(ev, "Donation");
     conn.execute(
         r#"
         INSERT INTO pilot_missions (
           mission_id, name, localised_name, faction, target_faction, influence, reputation,
-          destination_system, destination_station, commodity, commodity_count, reward, expiry, wing,
-          status, accepted_at, origin_system, origin_system_address, last_seen_at, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 'active', ?15, ?16, ?17, ?15, ?15)
+          destination_system, destination_station, commodity, commodity_count, reward, donation,
+          expiry, wing, status, accepted_at, origin_system, origin_system_address,
+          last_seen_at, updated_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 'active', ?16, ?17, ?18, ?16, ?16)
         ON CONFLICT(mission_id) DO UPDATE SET
           name = COALESCE(excluded.name, pilot_missions.name),
           localised_name = COALESCE(excluded.localised_name, pilot_missions.localised_name),
@@ -183,6 +199,7 @@ fn apply_accepted_with_ctx(
           commodity = COALESCE(excluded.commodity, pilot_missions.commodity),
           commodity_count = COALESCE(excluded.commodity_count, pilot_missions.commodity_count),
           reward = COALESCE(excluded.reward, pilot_missions.reward),
+          donation = COALESCE(excluded.donation, pilot_missions.donation),
           expiry = COALESCE(excluded.expiry, pilot_missions.expiry),
           wing = excluded.wing,
           accepted_at = COALESCE(pilot_missions.accepted_at, excluded.accepted_at),
@@ -206,6 +223,7 @@ fn apply_accepted_with_ctx(
             s(ev, "Commodity_Localised").or_else(|| s(ev, "Commodity")),
             i(ev, "Count"),
             i(ev, "Reward"),
+            donation,
             expiry,
             if ev.get("Wing").and_then(Value::as_bool).unwrap_or(false) { 1 } else { 0 },
             ts,
@@ -235,6 +253,10 @@ fn apply_completed(conn: &Connection, ev: &Value, ts: &str) -> Result<bool, Stri
         return Ok(false);
     };
     ensure_mission_row(conn, &id, ts)?;
+    let donation = text_or_num(ev, "Donation");
+    let donated = i(ev, "Donated");
+    let materials_reward_json = array_json(ev, "MaterialsReward");
+    let commodity_reward_json = array_json(ev, "CommodityReward");
     conn.execute(
         r#"
         UPDATE pilot_missions SET
@@ -247,6 +269,10 @@ fn apply_completed(conn: &Connection, ev: &Value, ts: &str) -> Result<bool, Stri
           destination_system = COALESCE(destination_system, ?7),
           destination_station = COALESCE(destination_station, ?8),
           reward = COALESCE(reward, ?9),
+          donation = COALESCE(?10, donation),
+          donated = COALESCE(?11, donated),
+          materials_reward_json = COALESCE(?12, materials_reward_json),
+          commodity_reward_json = COALESCE(?13, commodity_reward_json),
           last_seen_at = ?2,
           updated_at = ?2
         WHERE mission_id = ?1
@@ -261,6 +287,10 @@ fn apply_completed(conn: &Connection, ev: &Value, ts: &str) -> Result<bool, Stri
             s(ev, "DestinationSystem"),
             s(ev, "DestinationStation"),
             i(ev, "Reward"),
+            donation,
+            donated,
+            materials_reward_json,
+            commodity_reward_json,
         ],
     )
     .map_err(|e| format!("record MissionCompleted: {e}"))?;
@@ -326,7 +356,10 @@ fn apply_completed(conn: &Connection, ev: &Value, ts: &str) -> Result<bool, Stri
     Ok(true)
 }
 
-fn snapshot_ids(ev: &Value, key: &str) -> Vec<(String, Option<String>, Option<String>)> {
+fn snapshot_ids(
+    ev: &Value,
+    key: &str,
+) -> Vec<(String, Option<String>, Option<String>, Option<i64>)> {
     ev.get(key)
         .and_then(Value::as_array)
         .map(|arr| {
@@ -335,7 +368,11 @@ fn snapshot_ids(ev: &Value, key: &str) -> Vec<(String, Option<String>, Option<St
                     id_of(m).map(|id| {
                         let name = s(m, "Name");
                         let loc = s(m, "Name_Localised").or_else(|| s(m, "LocalisedName"));
-                        (id, name, loc)
+                        let passenger = m
+                            .get("PassengerMission")
+                            .and_then(Value::as_bool)
+                            .map(|b| if b { 1 } else { 0 });
+                        (id, name, loc, passenger)
                     })
                 })
                 .collect()
@@ -352,25 +389,30 @@ fn apply_missions_snapshot(conn: &Connection, ev: &Value, ts: &str) -> Result<bo
     let failed = snapshot_ids(ev, "Failed");
     let mut listed: Vec<String> = Vec::new();
 
-    for (id, name, loc) in &active {
+    for (id, name, loc, passenger) in &active {
         ensure_mission_row(conn, id, ts)?;
         conn.execute(
             "UPDATE pilot_missions SET
                 name = COALESCE(name, ?2),
                 localised_name = COALESCE(localised_name, ?3),
+                passenger_mission = COALESCE(?4, passenger_mission),
                 status = CASE WHEN status IN ('complete', 'failed') THEN status ELSE 'active' END,
-                last_seen_at = ?4, updated_at = ?4
+                last_seen_at = ?5, updated_at = ?5
              WHERE mission_id = ?1",
-            params![id, name, loc, ts],
+            params![id, name, loc, passenger, ts],
         )
         .map_err(|e| format!("reconcile active mission: {e}"))?;
         listed.push(id.clone());
     }
-    for (id, name, loc) in &complete {
+    for (id, name, loc, passenger) in &complete {
         ensure_mission_row(conn, id, ts)?;
         conn.execute(
-            "UPDATE pilot_missions SET name = COALESCE(name, ?2), localised_name = COALESCE(localised_name, ?3) WHERE mission_id = ?1",
-            params![id, name, loc],
+            "UPDATE pilot_missions SET
+                name = COALESCE(name, ?2),
+                localised_name = COALESCE(localised_name, ?3),
+                passenger_mission = COALESCE(?4, passenger_mission)
+             WHERE mission_id = ?1",
+            params![id, name, loc, passenger],
         )
         .map_err(|e| format!("reconcile complete mission name: {e}"))?;
         if current_status(conn, id).as_deref() != Some("complete") {
@@ -378,11 +420,15 @@ fn apply_missions_snapshot(conn: &Connection, ev: &Value, ts: &str) -> Result<bo
         }
         listed.push(id.clone());
     }
-    for (id, name, loc) in &failed {
+    for (id, name, loc, passenger) in &failed {
         ensure_mission_row(conn, id, ts)?;
         conn.execute(
-            "UPDATE pilot_missions SET name = COALESCE(name, ?2), localised_name = COALESCE(localised_name, ?3) WHERE mission_id = ?1",
-            params![id, name, loc],
+            "UPDATE pilot_missions SET
+                name = COALESCE(name, ?2),
+                localised_name = COALESCE(localised_name, ?3),
+                passenger_mission = COALESCE(?4, passenger_mission)
+             WHERE mission_id = ?1",
+            params![id, name, loc, passenger],
         )
         .map_err(|e| format!("reconcile failed mission name: {e}"))?;
         if current_status(conn, id).as_deref() != Some("failed") {
@@ -568,10 +614,64 @@ pub fn backfill_history(conn: &Connection, dir: &Path) -> Result<usize, String> 
         save_ctx(conn, &ctx)?;
     }
     db::set_setting_bool(conn, db::BGS_MISSIONS_BACKFILL_KEY, true)?;
+    db::set_setting_bool(conn, db::MISSIONS_REWARDS_BACKFILL_KEY, true)?;
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM pilot_missions", [], |r| r.get(0))
         .unwrap_or(0);
     Ok(count.max(0) as usize)
+}
+
+/// Plan 76 M76.1: One-time in-place replay filling `donation`, `donated`,
+/// `materials_reward_json`, `commodity_reward_json`, and `passenger_mission` without
+/// deleting existing rows or overwriting `squadron_visible`, `journal_cursor`, or
+/// `pilot_finance_events`.
+pub fn backfill_rewards_once(conn: &Connection, dir: &Path) -> Result<usize, String> {
+    use std::io::{BufRead, BufReader};
+    db::ensure_bgs_missions_schema(conn)?;
+    if db::get_setting_bool(conn, db::MISSIONS_REWARDS_BACKFILL_KEY).unwrap_or(false) {
+        return Ok(0);
+    }
+    let mut updated_events = 0usize;
+    if dir.exists() {
+        let mut files: Vec<String> = fs::read_dir(dir)
+            .map_err(|e| format!("read journal dir: {e}"))?
+            .filter_map(|e| e.ok())
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|n| is_journal_log(n))
+            .collect();
+        files.sort();
+        let mut ctx = LocationCtx::default();
+        for name in files {
+            let Ok(file) = fs::File::open(dir.join(&name)) else {
+                continue;
+            };
+            let tx = conn
+                .unchecked_transaction()
+                .map_err(|e| format!("begin mission rewards backfill tx: {e}"))?;
+            let mut reader = BufReader::new(file);
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 {
+                let trimmed = line.trim();
+                if !trimmed.is_empty() {
+                    if let Some(ev_name) = crate::journal::parser::extract_event_name(trimmed) {
+                        if is_bgs_mission_event(ev_name) {
+                            if let Ok(ev) = serde_json::from_str::<Value>(trimmed) {
+                                let ts = ev.get("timestamp").and_then(Value::as_str).unwrap_or("");
+                                if handle_event_with_ctx(&tx, ev_name, &ev, ts, &mut ctx, false)? {
+                                    updated_events += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+                line.clear();
+            }
+            tx.commit().map_err(|e| format!("commit mission rewards backfill tx: {e}"))?;
+        }
+        save_ctx(conn, &ctx)?;
+    }
+    db::set_setting_bool(conn, db::MISSIONS_REWARDS_BACKFILL_KEY, true)?;
+    Ok(updated_events)
 }
 
 pub fn backfill_history_once(conn: &Connection, dir: &Path) -> Result<usize, String> {
@@ -786,6 +886,111 @@ mod tests {
             .query_row("SELECT status FROM pilot_missions WHERE mission_id = '1073824536'", [], |r| r.get(0))
             .unwrap();
         assert_eq!(status, "complete");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn plan76_rewards_passenger_visibility_replay_and_summary() {
+        let conn = test_conn();
+        let dir = std::env::temp_dir().join(format!("airelic_plan76_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let accept_donate = r#"{ "timestamp":"2026-12-15T05:30:00Z", "event":"MissionAccepted", "Faction":"HIP 69738 Independent Union", "Name":"Mission_AltruismCredits_name", "LocalisedName":"Donate 1,000,000 Cr to the cause", "Donation":"1000000", "MissionID":2001 }"#;
+        let complete_donate = r#"{ "timestamp":"2026-12-15T05:35:00Z", "event":"MissionCompleted", "Faction":"HIP 69738 Independent Union", "Name":"Mission_AltruismCredits_name", "MissionID":2001, "Donation":"1000000", "Donated":1000000, "FactionEffects":[] }"#;
+        let accept_mat = r#"{ "timestamp":"2026-12-15T06:00:00Z", "event":"MissionAccepted", "Faction":"YKE Technologies", "Name":"Mission_Courier", "LocalisedName":"Data Delivery", "Reward":150000, "MissionID":2002 }"#;
+        let complete_mat = r#"{ "timestamp":"2026-12-15T06:10:00Z", "event":"MissionCompleted", "Faction":"YKE Technologies", "Name":"Mission_Courier", "MissionID":2002, "Reward":150000, "MaterialsReward":[ { "Name":"ScanDatabanks", "Name_Localised":"Classified Scan Databanks", "Category":"$MICRORESOURCE_CATEGORY_Encoded;", "Category_Localised":"Encoded", "Count":12 } ], "CommodityReward":[ { "Name":"ModularTerminals", "Name_Localised":"Modular Terminals", "Count":4 } ], "FactionEffects":[] }"#;
+        let snapshot_passenger = r#"{ "timestamp":"2026-12-15T07:00:00Z", "event":"Missions", "Active":[ { "MissionID":2003, "Name":"Mission_PassengerVIP", "Name_Localised":"Sightseeing Adventure", "PassengerMission":true }, { "MissionID":2004, "Name":"Mission_Courier_Standard" } ], "Complete":[], "Failed":[] }"#;
+        let non_mission = r#"{ "timestamp":"2026-12-15T07:05:00Z", "event":"Scan", "BodyName":"HIP 88323 A 1" }"#;
+
+        let lines = [
+            LOCATION_HIP,
+            accept_donate,
+            complete_donate,
+            accept_mat,
+            complete_mat,
+            snapshot_passenger,
+            non_mission,
+        ]
+        .join("\n");
+        fs::write(dir.join("Journal.2026-12-15T050000.01.log"), format!("{lines}\n")).unwrap();
+
+        // Simulate a pre-Plan-76 row with user visibility already set to true.
+        conn.execute(
+            "INSERT INTO pilot_missions (mission_id, faction, status, squadron_visible, updated_at)
+             VALUES ('2002', 'YKE Technologies', 'complete', 1, '2026-12-15T06:10:00Z')",
+            [],
+        )
+        .unwrap();
+
+        // First replay runs once, populates rewards/passenger, leaves squadron_visible intact.
+        let ran1 = backfill_rewards_once(&conn, &dir).unwrap();
+        assert!(ran1 > 0);
+        let ran2 = backfill_rewards_once(&conn, &dir).unwrap();
+        assert_eq!(ran2, 0, "reward replay must run only once");
+
+        // Non-mission event did not create extra rows (only 2001..2004).
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM pilot_missions"), 4);
+
+        let ledger = db::mission_ledger(&conn, &all_filter()).unwrap();
+        assert!(!ledger.squadron_visible_master, "master visibility defaults to hidden");
+
+        let m_donate = ledger.missions.iter().find(|m| m.mission_id == "2001").unwrap();
+        assert_eq!(m_donate.donation.as_deref(), Some("1000000"));
+        assert_eq!(m_donate.donated, Some(1_000_000));
+        assert_eq!(m_donate.squadron_visible, None);
+
+        let m_mat = ledger.missions.iter().find(|m| m.mission_id == "2002").unwrap();
+        assert_eq!(m_mat.squadron_visible, Some(true), "replay must never overwrite squadron_visible");
+        assert_eq!(m_mat.materials_reward.len(), 1);
+        assert_eq!(
+            m_mat.materials_reward[0].localised_name.as_deref(),
+            Some("Classified Scan Databanks")
+        );
+        assert_eq!(
+            m_mat.materials_reward[0].category_localised.as_deref(),
+            Some("Encoded")
+        );
+        assert_eq!(m_mat.materials_reward[0].count, 12);
+        assert_eq!(m_mat.commodity_reward.len(), 1);
+        assert_eq!(m_mat.commodity_reward[0].count, 4);
+
+        let m_pax = ledger.active_missions.iter().find(|m| m.mission_id == "2003").unwrap();
+        assert_eq!(m_pax.passenger_mission, Some(true));
+        let m_std = ledger.active_missions.iter().find(|m| m.mission_id == "2004").unwrap();
+        assert_eq!(m_std.passenger_mission, None);
+
+        // Summary totals match stored rows.
+        assert_eq!(ledger.summary.active_count, 2);
+        assert_eq!(ledger.summary.completed_count, 2);
+        assert_eq!(ledger.summary.failed_count, 0);
+        assert_eq!(ledger.summary.abandoned_count, 0);
+        assert_eq!(ledger.summary.total_reward_credits, 150_000);
+        assert_eq!(ledger.summary.total_donated_credits, 1_000_000);
+
+        // Status filter returns only requested status.
+        let only_complete = db::mission_ledger(
+            &conn,
+            &db::MissionLedgerFilter {
+                window: Some("all".into()),
+                status: Some("complete".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(only_complete.missions.len(), 2);
+        assert!(only_complete.missions.iter().all(|m| m.status == "complete"));
+
+        // Local visibility toggles persist cleanly.
+        db::set_missions_master_visible(&conn, true).unwrap();
+        db::set_mission_squadron_visible(&conn, "2001", true).unwrap();
+        let after = db::mission_ledger(&conn, &all_filter()).unwrap();
+        assert!(after.squadron_visible_master);
+        assert_eq!(
+            after.missions.iter().find(|m| m.mission_id == "2001").unwrap().squadron_visible,
+            Some(true)
+        );
+
         let _ = fs::remove_dir_all(&dir);
     }
 }

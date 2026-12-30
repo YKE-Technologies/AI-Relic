@@ -33,6 +33,7 @@ import type {
   ConstructionPlanItem,
   TrailblazersFacility,
 } from "../../lib/trailblazers/planner";
+import { shortBodyLabel } from "../../lib/orbital/bodyLabel";
 import type { DataLayer, SystemBody } from "../../lib/types";
 
 interface MasterBlueprintPanelProps {
@@ -40,6 +41,7 @@ interface MasterBlueprintPanelProps {
   bodyById: ReadonlyMap<number, SystemBody>;
   facByKey: ReadonlyMap<string, TrailblazersFacility>;
   systemAddress: number;
+  systemName?: string;
   activeLayer: DataLayer;
   cmdrName: string | null;
   collapsed: boolean;
@@ -54,9 +56,13 @@ interface MasterBlueprintPanelProps {
   busyLabel: string | null;
 }
 
-function shortBody(body: SystemBody | undefined, bodyId: number): string {
+function shortBody(
+  body: SystemBody | undefined,
+  bodyId: number,
+  systemName: string
+): string {
   if (!body) return `Body #${bodyId}`;
-  return body.name.replace(/^HIP 88323\s*/i, "").trim() || body.name;
+  return shortBodyLabel(body.name, systemName);
 }
 
 function eraCompletionBadgeText(
@@ -84,6 +90,7 @@ export function MasterBlueprintPanel({
   bodyById,
   facByKey,
   systemAddress,
+  systemName = "HIP 88323",
   activeLayer,
   cmdrName,
   collapsed,
@@ -624,7 +631,7 @@ export function MasterBlueprintPanel({
                                 className="text-accent-hi hover:underline inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <MapPin className="w-2.5 h-2.5" />
-                                <span>{shortBody(body, entry.bodyId)}</span>
+                                <span>{shortBody(body, entry.bodyId, systemName)}</span>
                               </button>
                               <span className="text-ink font-medium">
                                 {entry.customName}

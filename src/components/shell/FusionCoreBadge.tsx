@@ -50,7 +50,7 @@ export function FusionCoreBadge({ mode, size = 28 }: FusionCoreBadgeProps) {
           cx="20"
           cy="20"
           r="18"
-          stroke="#2C3344"
+          stroke="var(--relic-border-strong)"
           strokeWidth="1"
           strokeDasharray="2 3"
         />

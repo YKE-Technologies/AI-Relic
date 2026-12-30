@@ -1,3 +1,4 @@
+import { COLONY_REACH_LAYER } from "./colonyReachLayer";
 import { buildSquadronNodes, SOL_ORIGIN_NODE } from "./model";
 import { PLOTTED_ROUTE_LAYER } from "./routeLayer";
 import type {
@@ -92,6 +93,8 @@ export function createDefaultGalacticLayerRegistry(): GalacticLayerRegistry {
   const reg = new GalacticLayerRegistry();
   reg.registerLayer(ORIGIN_ANCHOR_LAYER);
   reg.registerLayer(SQUADRON_SYSTEMS_LAYER);
+  // Plan 50: real-data Colony Reach bubble (off by default, zero hallucinated stars).
+  reg.registerLayer(COLONY_REACH_LAYER);
   // Plan 42: plotted route overlay (links only; returns nothing when no route is plotted).
   reg.registerLayer(PLOTTED_ROUTE_LAYER);
   return reg;

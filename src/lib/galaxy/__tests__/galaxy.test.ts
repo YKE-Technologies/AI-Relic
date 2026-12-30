@@ -60,11 +60,12 @@ const SAMPLE_SYSTEMS: ManagedSystem[] = [
 describe("Plan 39: Galactic Map data model & layer registry", () => {
   it("produces strictly Sol (origin_anchor at 0,0,0) plus valid squadron systems and excludes non-Sol (0,0,0) rows", () => {
     const reg = createDefaultGalacticLayerRegistry();
-    // Plan 42 adds the plotted-route overlay (links only; no nodes without a route).
+    // Plan 42 adds plotted-route; Plan 50 adds colony-reach (off by default, real data only).
     expect(reg.listLayers().map((l) => l.id)).toEqual([
       "origin-anchor",
       "squadron-systems",
       "plotted-route",
+      "colony-reach",
     ]);
 
     const res = reg.evaluate({ managedSystems: SAMPLE_SYSTEMS });

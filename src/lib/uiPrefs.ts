@@ -6,6 +6,11 @@ import type {
   TableLayoutMode,
   UiDensityMode,
 } from "./types";
+import {
+  applyCockpitCursorToDocument,
+  normalizeCockpitCursorStyle,
+  type CockpitCursorStyleId,
+} from "./cursors/cockpitCursors";
 
 export const UI_ZOOM_MIN = 0.75;
 export const UI_ZOOM_MAX = 2.0;
@@ -114,9 +119,15 @@ export const HIDEABLE_WORKSPACES: ReadonlyArray<{
   id: NavSection;
   label: string;
 }> = [
+  { id: "missions", label: "Missions" },
+  { id: "passengers", label: "Passengers" },
+  { id: "trade", label: "Trade" },
   { id: "orrery2d", label: "2D Orrery" },
   { id: "planetary", label: "Planetary" },
+  { id: "planning", label: "Planning" },
+  { id: "hauling", label: "Hauling" },
   { id: "mining", label: "Mining" },
+  { id: "engineering", label: "Engineering" },
   { id: "carriers", label: "Carriers" },
   { id: "commodities", label: "Commodities" },
   { id: "economy", label: "Overview" },
@@ -134,7 +145,10 @@ export type UiExperimentalThemeId =
   | "graphite-horizon"
   | "verdant-survey"
   | "neon-overdrive"
-  | "synth-horizon";
+  | "synth-horizon"
+  | "california-salvage"
+  | "astral-observatory"
+  | "zaonce-exchange";
 
 export type HudFrameMode = "off" | "minimal" | "tactical";
 export type UiMotionMode = "system" | "reduced";
@@ -154,6 +168,8 @@ export interface UiExperimentalTheme {
   accentHex: string;
   secondaryHex: string;
   surfaceHex: string;
+  /** Plan 85: separates promoted Signature cockpit themes from stylized Experimental themes. */
+  tier: "signature" | "experimental";
 }
 
 export const UI_EXPERIMENTAL_THEMES: readonly UiExperimentalTheme[] = [
@@ -164,6 +180,7 @@ export const UI_EXPERIMENTAL_THEMES: readonly UiExperimentalTheme[] = [
     accentHex: "#7FB8FF",
     secondaryHex: "#B8C4D9",
     surfaceHex: "#12151D",
+    tier: "signature",
   },
   {
     id: "ion-wake",
@@ -172,30 +189,34 @@ export const UI_EXPERIMENTAL_THEMES: readonly UiExperimentalTheme[] = [
     accentHex: "#38D9F5",
     secondaryHex: "#6E8CFF",
     surfaceHex: "#0B1220",
+    tier: "signature",
   },
   {
     id: "ember-flight-deck",
     name: "Ember Flight Deck",
-    hint: "Top-lit warm amber panels, hairline borders & subtle canvas vignette",
+    hint: "Top-lit warm amber panels, cool-ice focus cues & subtle canvas vignette",
     accentHex: "#F0A23A",
-    secondaryHex: "#E0663A",
+    secondaryHex: "#7CC4FA",
     surfaceHex: "#15100B",
+    tier: "signature",
   },
   {
     id: "graphite-horizon",
     name: "Graphite Horizon",
-    hint: "Brushed silver sheen, neutral multi-layer shadow & specular top borders",
-    accentHex: "#D5DCE6",
+    hint: "Brushed titanium sheen, neutral multi-layer shadow & specular top borders",
+    accentHex: "#DBE4F0",
     secondaryHex: "#8FA4B8",
     surfaceHex: "#141619",
+    tier: "signature",
   },
   {
     id: "verdant-survey",
     name: "Verdant Survey",
-    hint: "Cartographic mesh, brass KPI rail & low-alpha emerald rim light",
-    accentHex: "#5FCBB0",
+    hint: "Cartographic mesh, brass KPI rail & seafoam survey instrumentation",
+    accentHex: "#4FD1C5",
     secondaryHex: "#D6C27A",
     surfaceHex: "#0C1512",
+    tier: "experimental",
   },
   {
     id: "neon-overdrive",
@@ -204,6 +225,7 @@ export const UI_EXPERIMENTAL_THEMES: readonly UiExperimentalTheme[] = [
     accentHex: "#2DE2E6",
     secondaryHex: "#FF3864",
     surfaceHex: "#0E1320",
+    tier: "experimental",
   },
   {
     id: "synth-horizon",
@@ -212,6 +234,34 @@ export const UI_EXPERIMENTAL_THEMES: readonly UiExperimentalTheme[] = [
     accentHex: "#70F0FF",
     secondaryHex: "#FF6EC7",
     surfaceHex: "#130E24",
+    tier: "experimental",
+  },
+  {
+    id: "california-salvage",
+    name: "California Salvage",
+    hint: "Containment charcoal with platinum controls & Wien blackbody KPI spectrum rim",
+    accentHex: "#DCE6F5",
+    secondaryHex: "#D99B38",
+    surfaceHex: "#101218",
+    tier: "signature",
+  },
+  {
+    id: "astral-observatory",
+    name: "Astral Observatory",
+    hint: "Midnight indigo astrometry deck with celestial brass rules & starlight controls",
+    accentHex: "#5CAEFF",
+    secondaryHex: "#E5C17B",
+    surfaceHex: "#0C1022",
+    tier: "signature",
+  },
+  {
+    id: "zaonce-exchange",
+    name: "Zaonce Exchange",
+    hint: "Institutional slate order-book terminal with ivory numerals & exchange cobalt",
+    accentHex: "#64A4FF",
+    secondaryHex: "#B8C3D6",
+    surfaceHex: "#11161F",
+    tier: "signature",
   },
 ];
 
@@ -241,6 +291,7 @@ export interface AccountUiPrefs {
   hudFrame?: HudFrameMode;
   motion?: UiMotionMode;
   customAccentHex?: string | null;
+  cursorStyle?: CockpitCursorStyleId;
 }
 
 export interface AccentContrastResult {
@@ -415,6 +466,100 @@ export function validateAccentContrast(
   };
 }
 
+/**
+ * Plan 85 M85.1: Chromatic Separation Contract.
+ *
+ * Uses weighted redmean perceptual RGB distance ([0..765]) to verify that a theme's
+ * interactive accent stays visually distinct from the fixed telemetry status channels
+ * (complete/profit, active/caution, warning, critical/deficit).
+ */
+export const CHROMATIC_SEPARATION_FLOOR = 110;
+
+export interface ChromaticStatusChannels {
+  complete: string;
+  active: string;
+  warning: string;
+  critical: string;
+}
+
+export const DEFAULT_STATUS_CHANNELS: ChromaticStatusChannels = {
+  complete: "#4fb39a",
+  active: "#d99b38",
+  warning: "#f04e5e",
+  critical: "#ff4d5e",
+};
+
+export interface ChromaticChannelDistance {
+  channel: keyof ChromaticStatusChannels;
+  statusHex: string;
+  distance: number;
+  collides: boolean;
+}
+
+export interface ChromaticSeparationResult {
+  ok: boolean;
+  minDistance: number;
+  channels: ChromaticChannelDistance[];
+  collisions: ChromaticChannelDistance[];
+}
+
+function redmeanDistanceRgb(
+  a: [number, number, number],
+  b: [number, number, number]
+): number {
+  const rMean = (a[0] + b[0]) / 2;
+  const dr = a[0] - b[0];
+  const dg = a[1] - b[1];
+  const db = a[2] - b[2];
+  return Math.sqrt(
+    (2 + rMean / 256) * dr * dr +
+      4 * dg * dg +
+      (2 + (255 - rMean) / 256) * db * db
+  );
+}
+
+export function auditThemeChromaticSeparation(
+  accentHex: string,
+  statusChannels: Partial<ChromaticStatusChannels> = {},
+  floor = CHROMATIC_SEPARATION_FLOOR
+): ChromaticSeparationResult {
+  const accentRgb = parseHexRgb(accentHex) ?? [59, 158, 255];
+  const merged: ChromaticStatusChannels = {
+    complete: statusChannels.complete ?? DEFAULT_STATUS_CHANNELS.complete,
+    active: statusChannels.active ?? DEFAULT_STATUS_CHANNELS.active,
+    warning: statusChannels.warning ?? DEFAULT_STATUS_CHANNELS.warning,
+    critical: statusChannels.critical ?? DEFAULT_STATUS_CHANNELS.critical,
+  };
+  const keys: Array<keyof ChromaticStatusChannels> = [
+    "complete",
+    "active",
+    "warning",
+    "critical",
+  ];
+  const channels: ChromaticChannelDistance[] = keys.map((channel) => {
+    const statusHex = merged[channel];
+    const statusRgb = parseHexRgb(statusHex) ?? [128, 128, 128];
+    const distance = Math.round(redmeanDistanceRgb(accentRgb, statusRgb) * 10) / 10;
+    return {
+      channel,
+      statusHex,
+      distance,
+      collides: distance < floor,
+    };
+  });
+  const collisions = channels.filter((c) => c.collides);
+  const minDistance = channels.reduce(
+    (min, c) => (c.distance < min ? c.distance : min),
+    Infinity
+  );
+  return {
+    ok: collisions.length === 0,
+    minDistance,
+    channels,
+    collisions,
+  };
+}
+
 function clampPct(val: unknown, fallback: number): number {
   if (typeof val !== "number" || !Number.isFinite(val)) return fallback;
   return Math.round(Math.min(100, Math.max(0, val)));
@@ -435,6 +580,7 @@ const DEFAULT_PREFS: AccountUiPrefs = {
   hudFrame: DEFAULT_HUD_FRAME,
   motion: DEFAULT_MOTION_MODE,
   customAccentHex: null,
+  cursorStyle: "os",
 };
 
 const listeners = new Set<() => void>();
@@ -460,6 +606,7 @@ function normalizePrefs(parsed: Partial<AccountUiPrefs>): AccountUiPrefs {
     ? (parsed.motion as UiMotionMode)
     : DEFAULT_MOTION_MODE;
   const customAccentHex = sanitizeCustomAccent(parsed.customAccentHex);
+  const cursorStyle = normalizeCockpitCursorStyle(parsed.cursorStyle);
   return {
     palette: validPalette,
     hiddenWorkspaces: hidden,
@@ -469,6 +616,7 @@ function normalizePrefs(parsed: Partial<AccountUiPrefs>): AccountUiPrefs {
     hudFrame,
     motion,
     customAccentHex,
+    cursorStyle,
   };
 }
 
@@ -518,6 +666,7 @@ export function applyAccountUiPrefsToDocument(prefs: AccountUiPrefs): void {
     motion: prefs.motion,
     customAccentHex: prefs.customAccentHex,
   });
+  applyCockpitCursorToDocument(prefs.cursorStyle ?? "os");
 }
 
 export function applyUiPaletteToDocument(

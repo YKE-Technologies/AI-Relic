@@ -11,6 +11,12 @@ mod engineering;
 mod incidents;
 mod on_foot_crew;
 mod cost_ledger;
+mod depot_plan_links;
+mod contribution;
+mod journal_query;
+mod galaxy_journal;
+mod trade_market;
+mod chronicle;
 
 pub use bgs::*;
 pub use social::*;
@@ -25,6 +31,12 @@ pub use engineering::*;
 pub use incidents::*;
 pub use on_foot_crew::*;
 pub use cost_ledger::*;
+pub use depot_plan_links::*;
+pub use contribution::*;
+pub use journal_query::*;
+pub use galaxy_journal::*;
+pub use trade_market::*;
+pub use chronicle::*;
 
 use crate::journal::models::{
     ActiveDepot, CargoItem, CarrierCargoItem, DepotResource, FleetCarrier, PilotState, SystemSignal,
@@ -219,7 +231,7 @@ fn prune_bounded_tables(conn: &Connection) {
     let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA optimize;");
 }
 
-fn ensure_column(conn: &Connection, table: &str, col: &str, col_def: &str) -> Result<(), String> {
+pub(crate) fn ensure_column(conn: &Connection, table: &str, col: &str, col_def: &str) -> Result<(), String> {
     let mut stmt = conn
         .prepare(&format!("PRAGMA table_info({table})"))
         .map_err(|e| format!("pragma table_info({table}): {e}"))?;
@@ -693,6 +705,7 @@ pub fn initialize_schema_and_seed(conn: &Connection) -> Result<(), String> {
     ensure_column(conn, "user_profiles", "avatar_data_url", "TEXT")?;
     ensure_column(conn, "user_profiles", "encryption_pubkey", "TEXT")?;
     ensure_column(conn, "active_depots", "build_type", "TEXT")?;
+    ensure_column(conn, "active_depots", "plan_link_cleared", "INTEGER NOT NULL DEFAULT 0")?;
     ensure_column(
         conn,
         "system_bodies",
@@ -768,6 +781,9 @@ pub fn initialize_schema_and_seed(conn: &Connection) -> Result<(), String> {
     npc_encounters::ensure_npc_encounters_schema(conn)?;
     hangar::ensure_hangar_schema(conn)?;
     bgs_missions::ensure_bgs_missions_schema(conn)?;
+    contribution::ensure_contribution_schema(conn)?;
+    chronicle::ensure_chronicle_schema(conn)?;
+    galaxy_journal::ensure_galaxy_journal_schema(conn)?;
     colonization_timeline::ensure_colonization_timeline_schema(conn)?;
     career::ensure_career_schema(conn)?;
     engineering::ensure_engineering_schema(conn)?;
@@ -1049,8 +1065,10 @@ fn ensure_multi_system_schema(conn: &Connection) -> Result<(), String> {
         CREATE INDEX IF NOT EXISTS idx_galnet_articles_date ON galnet_articles (galnet_date DESC, fetched_at DESC);
         CREATE INDEX IF NOT EXISTS idx_ytec_systems_name ON ytec_systems (name);
         CREATE INDEX IF NOT EXISTS idx_ytec_systems_controlling ON ytec_systems (ytec_controlling, ytec_influence DESC);
+        CREATE INDEX IF NOT EXISTS idx_active_depots_plan_id ON active_depots (plan_id);
         "#,
     );
+    let _ = run_depot_plan_link_backfill_once(conn);
     Ok(())
 }
 
@@ -2660,6 +2678,7 @@ pub fn save_account_control_bridge_prefs(
 
 /// Plan 29 — per-account Relic Core resource budget prefs (thread cap, idle unload, VRAM floor),
 /// stored beside the AI Core opt-in prefs in local `app_settings`. Never changes the opt-in flag.
+#[cfg(feature = "ai-core")]
 pub fn load_account_ai_budget_prefs(
     conn: &Connection,
     user_id: &str,
@@ -2683,6 +2702,7 @@ pub fn load_account_ai_budget_prefs(
 }
 
 /// Saves budget prefs. `thread_cap_override = None` (or 0) restores the automatic thread cap.
+#[cfg(feature = "ai-core")]
 pub fn save_account_ai_budget_prefs(
     conn: &Connection,
     user_id: &str,

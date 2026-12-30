@@ -1,4 +1,5 @@
 import { BarChart3, Layers, TrendingUp } from "lucide-react";
+import { shortBodyLabel } from "../../lib/orbital/bodyLabel";
 import { economyColor } from "../status/StationEconomiesPanel";
 
 export interface TrajectoryPoint {
@@ -30,6 +31,7 @@ interface PlanningVisualsStripProps {
   trajectory: TrajectoryPoint[];
   clusterStats: ClusterSlotStat[];
   selectedBodyName: string;
+  systemName?: string;
   economyMix: EconomySlice[];
   t2UnlockThreshold?: number;
   onSelectCluster?: (clusterId: string) => void;
@@ -39,6 +41,7 @@ export function PlanningVisualsStrip({
   trajectory,
   clusterStats,
   selectedBodyName,
+  systemName = "HIP 88323",
   economyMix,
   t2UnlockThreshold = 3,
   onSelectCluster,
@@ -193,7 +196,7 @@ export function PlanningVisualsStrip({
         <div className="flex items-center justify-between gap-2 text-micro uppercase tracking-[0.14em] text-ink">
           <span className="inline-flex items-center gap-1.5">
             <Layers className="w-3.5 h-3.5 text-accent" />
-            <span>HIP 88323 Slot Saturation</span>
+            <span>{systemName} Slot Saturation</span>
           </span>
           <span className="text-ink-secondary">Orbital + Surface</span>
         </div>
@@ -302,7 +305,7 @@ export function PlanningVisualsStrip({
         <div className="border-t border-hairline pt-2 space-y-1.5">
           <div className="flex items-center justify-between text-micro uppercase text-ink-secondary">
             <span className="truncate">
-              {selectedBodyName.replace(/^HIP 88323\s*/i, "")} Economy Mix
+              {shortBodyLabel(selectedBodyName, systemName)} Economy Mix
             </span>
             <span>Predicted</span>
           </div>

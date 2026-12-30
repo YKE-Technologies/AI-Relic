@@ -4,6 +4,7 @@
   color-scheme: dark;
   --relic-font-sans: "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
   --relic-font-mono: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
+  --relic-font-prose: "Segoe UI Variable", "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
   --relic-accent: #3b9eff;
   --relic-accent-hi: #6cc6ff;
   --relic-accent-rgb: 59, 158, 255;
@@ -144,7 +145,7 @@
 * {
   box-sizing: border-box;
   scrollbar-width: thin;
-  scrollbar-color: #242936 #090a0d;
+  scrollbar-color: var(--relic-border) var(--relic-void);
 }
 
 *::-webkit-scrollbar {
@@ -153,11 +154,11 @@
 }
 
 *::-webkit-scrollbar-track {
-  background: #090a0d;
+  background: var(--relic-void);
 }
 
 *::-webkit-scrollbar-thumb {
-  background: #242936;
+  background: var(--relic-border);
   border-radius: 3px;
 }
 
@@ -166,7 +167,7 @@
 }
 
 *::-webkit-scrollbar-corner {
-  background: #090a0d;
+  background: var(--relic-void);
 }
 
 html,
@@ -189,6 +190,11 @@ body,
 .font-display {
   font-family: var(--relic-font-sans);
   letter-spacing: -0.01em;
+}
+
+/* Plan 85 M85.2: Protected humanist prose channel for Lore, Codex, GalNet & Manual dossiers */
+.relic-prose {
+  font-family: var(--relic-font-prose);
 }
 
 /* Primary workspace panel with subtle elevated depth & top-edge highlight */
@@ -249,6 +255,14 @@ html[data-ui-palette="amber"] {
   --relic-elevated: #201a13;
   --relic-border: #362c21;
   --relic-border-strong: #4d3f2f;
+  --relic-inset-border: var(--relic-border);
+  --relic-text: #f3ece2;
+  --relic-text-dim: #b8aa98;
+  --relic-text-muted: #9c8d7b;
+  --text-secondary: #b8aa98;
+  --text-muted: #9c8d7b;
+  --text-hint: #8d7f6e;
+  --text-disabled: #65594b;
 }
 html[data-ui-palette="crimson"] {
   --relic-void: #0b0708;
@@ -257,6 +271,17 @@ html[data-ui-palette="crimson"] {
   --relic-elevated: #211619;
   --relic-border: #382329;
   --relic-border-strong: #52333b;
+  --relic-inset-border: var(--relic-border);
+  --relic-text: #f4eaec;
+  --relic-text-dim: #bca2a8;
+  --relic-text-muted: #a2878e;
+  --text-secondary: #bca2a8;
+  --text-muted: #a2878e;
+  --text-hint: #9a7f86;
+  --text-disabled: #664f55;
+  /* Separate alerts from crimson accent buttons with incandescent solar-orange */
+  --status-warning: #ff944d;
+  --status-active: #f5c04f;
 }
 html[data-ui-palette="emerald"] {
   --relic-void: #070b0a;
@@ -265,6 +290,16 @@ html[data-ui-palette="emerald"] {
   --relic-elevated: #15211e;
   --relic-border: #223631;
   --relic-border-strong: #324f47;
+  --relic-inset-border: var(--relic-border);
+  --relic-text: #e8f2ef;
+  --relic-text-dim: #9db6ae;
+  --relic-text-muted: #829c94;
+  --text-secondary: #9db6ae;
+  --text-muted: #829c94;
+  --text-hint: #7d978f;
+  --text-disabled: #516660;
+  /* Separate profit/complete badges from emerald interactive buttons */
+  --status-complete: #8ce66b;
 }
 
 /* Remap navy-tinted Tailwind surface, border, and grid utilities to active chassis tokens */
@@ -482,17 +517,17 @@ html[data-ui-palette="contrast"] {
 .relic-settings-scroll {
   scrollbar-gutter: stable;
   scrollbar-width: auto;
-  scrollbar-color: #4a556e #0e1118;
+  scrollbar-color: var(--relic-border-strong) var(--relic-panel);
 }
 .relic-settings-scroll::-webkit-scrollbar {
   width: 9px;
 }
 .relic-settings-scroll::-webkit-scrollbar-track {
-  background: #0e1118;
+  background: var(--relic-panel);
   border-left: 1px solid var(--border-hairline);
 }
 .relic-settings-scroll::-webkit-scrollbar-thumb {
-  background: #4a556e;
+  background: var(--relic-border-strong);
   border-radius: 4px;
 }
 .relic-settings-scroll::-webkit-scrollbar-thumb:hover {
@@ -631,13 +666,13 @@ html[data-relic-theme="obsidian-glass"] {
   --text-disabled: #5c6478;
   --relic-specular: rgba(255, 255, 255, 0.08);
   --relic-card-bg: var(--relic-panel);
-  --relic-card-border: rgba(184, 196, 217, 0.14);
+  --relic-card-border: rgba(184, 196, 217, 0.2);
   --relic-card-shadow: inset 0 1px 0 var(--relic-specular), 0 1px 2px rgba(0, 0, 0, 0.45), 0 12px 32px rgba(0, 0, 0, 0.35);
   --relic-card-blur: 0px;
   --relic-kpi-bg: linear-gradient(180deg, var(--relic-elevated) 0%, var(--relic-panel) 100%);
   --relic-kpi-shadow: inset 0 1px 0 var(--relic-specular), 0 1px 2px rgba(0, 0, 0, 0.45), 0 12px 32px rgba(0, 0, 0, 0.35);
   --relic-inset-bg: var(--relic-inset);
-  --relic-inset-border: var(--relic-border);
+  --relic-inset-border: rgba(38, 45, 61, 0.85);
   --relic-header-bg: rgba(18, 21, 29, 0.72);
   --relic-header-grad: none;
   --relic-chrome-bg: rgba(18, 21, 29, 0.72);
@@ -682,7 +717,7 @@ html[data-relic-theme="ion-wake"] {
   --relic-kpi-bg: linear-gradient(180deg, var(--relic-elevated) 0%, var(--relic-panel) 100%);
   --relic-kpi-shadow: inset 0 1px 0 var(--relic-specular), 0 6px 18px rgba(0, 0, 0, 0.3);
   --relic-inset-bg: var(--relic-inset);
-  --relic-inset-border: var(--relic-border);
+  --relic-inset-border: rgba(38, 45, 61, 0.85);
   --relic-header-bg: var(--relic-panel);
   --relic-header-grad: linear-gradient(90deg, rgba(56, 217, 245, 0.1) 0%, rgba(11, 18, 32, 0) 55%);
   --relic-chrome-bg: var(--relic-panel);
@@ -704,12 +739,14 @@ html[data-relic-theme="ember-flight-deck"] {
   --relic-accent: #f0a23a;
   --relic-accent-hi: #f7c06e;
   --relic-accent-rgb: 240, 162, 58;
-  --relic-accent-secondary: #e0663a;
+  --relic-accent-secondary: #7cc4fa;
   --relic-action-bg: #f0a23a;
   --relic-action-bg-hover: #f7c06e;
   --relic-action-text: #0a0806;
   --relic-action-border: #f0a23a;
   --relic-action-glow: none;
+  /* Separate active/caution indicators from warm amber buttons */
+  --status-active: #ffe066;
   --relic-text: #f4ebdd;
   --relic-text-dim: #bdae99;
   --relic-text-muted: #9e8d76;
@@ -744,10 +781,10 @@ html[data-relic-theme="graphite-horizon"] {
   --surface-hover: #21252a;
   --surface-selected: #262b31;
   --surface-popover: #202429;
-  --relic-border: #262a30;
-  --relic-border-strong: #3b414a;
-  --relic-accent: #d5dce6;
-  --relic-accent-hi: #edf1f7;
+  --relic-border: #282d34;
+  --relic-border-strong: #454d58;
+  --relic-accent: #dbe4f0;
+  --relic-accent-hi: #f2f6fc;
   --relic-accent-rgb: 213, 220, 230;
   --relic-accent-secondary: #8fa4b8;
   --relic-action-bg: #d5dce6;
@@ -772,7 +809,7 @@ html[data-relic-theme="graphite-horizon"] {
   --relic-kpi-bg: linear-gradient(180deg, var(--relic-elevated) 0%, var(--relic-panel) 100%);
   --relic-kpi-shadow: inset 0 1px 0 var(--relic-specular), 0 1px 1px rgba(0, 0, 0, 0.5), 0 8px 24px rgba(0, 0, 0, 0.32);
   --relic-inset-bg: var(--relic-inset);
-  --relic-inset-border: var(--relic-border);
+  --relic-inset-border: rgba(38, 45, 61, 0.85);
   --relic-header-bg: var(--relic-panel);
   --relic-header-grad: linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0) 100%);
   --relic-chrome-bg: var(--relic-panel);
@@ -791,14 +828,15 @@ html[data-relic-theme="verdant-survey"] {
   --surface-popover: #162620;
   --relic-border: #1e332c;
   --relic-border-strong: #2e4d42;
-  --relic-accent: #5fcbb0;
-  --relic-accent-hi: #8be0ca;
-  --relic-accent-rgb: 95, 203, 176;
+  --relic-accent: #4fd1c5;
+  --relic-accent-hi: #81e6dc;
+  --relic-accent-rgb: 79, 209, 197;
   --relic-accent-secondary: #d6c27a;
-  --relic-action-bg: #5fcbb0;
-  --relic-action-bg-hover: #8be0ca;
+  --relic-action-bg: #4fd1c5;
+  --relic-action-bg-hover: #81e6dc;
   --relic-action-text: #050a08;
-  --relic-action-border: #5fcbb0;
+  --relic-action-border: #4fd1c5;
+  --status-complete: #74d97b;
   --relic-action-glow: none;
   --relic-text: #e7f3ee;
   --relic-text-dim: #a3b8b0;
@@ -817,7 +855,7 @@ html[data-relic-theme="verdant-survey"] {
   --relic-kpi-bg: linear-gradient(180deg, var(--relic-elevated) 0%, var(--relic-panel) 100%);
   --relic-kpi-shadow: inset 0 0 0 1px rgba(95, 203, 176, 0.1);
   --relic-inset-bg: var(--relic-inset);
-  --relic-inset-border: var(--relic-border);
+  --relic-inset-border: rgba(38, 45, 61, 0.85);
   --relic-header-bg: var(--relic-panel);
   --relic-header-grad: none;
   --relic-chrome-bg: var(--relic-panel);
@@ -938,6 +976,166 @@ html[data-relic-theme="synth-horizon"] .relic-main-canvas.hud-grid-bg {
 
 html[data-relic-theme="synth-horizon"] .relic-kpi {
   border-top: 1px solid rgba(255, 110, 199, 0.45);
+}
+
+/* =========================================================================
+   Plan 85 M85.3: Three Chromatic-Contract Signature Themes
+   ========================================================================= */
+
+html[data-relic-theme="california-salvage"] {
+  --relic-void: #08090c;
+  --relic-inset: #0c0e13;
+  --relic-panel: #101218;
+  --relic-elevated: #181c24;
+  --surface-hover: #1d222c;
+  --surface-selected: #222834;
+  --surface-popover: #1c212b;
+  --relic-border: #262c38;
+  --relic-border-strong: #3e4759;
+  --relic-accent: #dce6f5;
+  --relic-accent-hi: #f4f8ff;
+  --relic-accent-rgb: 220, 230, 245;
+  --relic-accent-secondary: #d99b38;
+  --relic-action-bg: #dce6f5;
+  --relic-action-bg-hover: #f4f8ff;
+  --relic-action-text: #08090c;
+  --relic-action-border: #dce6f5;
+  --relic-action-glow: none;
+  --relic-text: #f2f5fa;
+  --relic-text-dim: #b8c1d1;
+  --relic-text-muted: #939db0;
+  --text-primary: #f2f5fa;
+  --text-secondary: #b8c1d1;
+  --text-tertiary: #939db0;
+  --text-muted: #939db0;
+  --text-hint: #939db0;
+  --text-disabled: #5d6678;
+  --relic-specular: rgba(242, 245, 250, 0.09);
+  --relic-card-bg: var(--relic-panel);
+  --relic-card-border: #262c38;
+  --relic-card-shadow: inset 0 1px 0 var(--relic-specular), 0 8px 24px rgba(0, 0, 0, 0.36);
+  --relic-card-blur: 0px;
+  --relic-kpi-bg: linear-gradient(180deg, var(--relic-elevated) 0%, var(--relic-panel) 100%);
+  --relic-kpi-shadow: inset 0 1px 0 var(--relic-specular), 0 6px 18px rgba(0, 0, 0, 0.32);
+  --relic-inset-bg: var(--relic-inset);
+  --relic-inset-border: var(--relic-border);
+  --relic-header-bg: var(--relic-panel);
+  --relic-header-grad: linear-gradient(90deg, rgba(217, 56, 72, 0.08) 0%, rgba(217, 155, 56, 0.06) 35%, rgba(59, 158, 255, 0.08) 70%, transparent 100%);
+  --relic-chrome-bg: var(--relic-panel);
+  --relic-chrome-blur: 0px;
+  --relic-canvas-grad: none;
+  --relic-accent-glow: none;
+}
+
+html[data-relic-theme="california-salvage"] .relic-kpi {
+  border-top: 2px solid transparent;
+  border-image: linear-gradient(90deg, #d93848 0%, #d99b38 45%, #3b9eff 100%) 1;
+}
+
+html[data-relic-theme="astral-observatory"] {
+  --relic-void: #060814;
+  --relic-inset: #090c1b;
+  --relic-panel: #0c1022;
+  --relic-elevated: #141b36;
+  --surface-hover: #192242;
+  --surface-selected: #1e284d;
+  --surface-popover: #182040;
+  --relic-border: #222d52;
+  --relic-border-strong: #36477a;
+  --relic-accent: #5caeff;
+  --relic-accent-hi: #94cbff;
+  --relic-accent-rgb: 92, 174, 255;
+  --relic-accent-secondary: #e5c17b;
+  --relic-action-bg: #5caeff;
+  --relic-action-bg-hover: #94cbff;
+  --relic-action-text: #060814;
+  --relic-action-border: #5caeff;
+  --relic-action-glow: 0 0 calc(14px * var(--relic-glow-scale)) rgba(92, 174, 255, calc(0.28 * var(--relic-glow-scale)));
+  --relic-text: #eef3ff;
+  --relic-text-dim: #b3c0e0;
+  --relic-text-muted: #8e9ec4;
+  --text-primary: #eef3ff;
+  --text-secondary: #b3c0e0;
+  --text-tertiary: #8e9ec4;
+  --text-muted: #8e9ec4;
+  --text-hint: #8e9ec4;
+  --text-disabled: #576485;
+  --relic-specular: rgba(229, 193, 123, 0.12);
+  --relic-card-bg: linear-gradient(180deg, #0f142a 0%, #0c1022 100%);
+  --relic-card-border: #222d52;
+  --relic-card-shadow: inset 0 1px 0 var(--relic-specular), 0 8px 24px rgba(3, 5, 16, 0.44);
+  --relic-card-blur: 0px;
+  --relic-kpi-bg: linear-gradient(180deg, #161e3c 0%, #0c1022 100%);
+  --relic-kpi-shadow: inset 0 1px 0 rgba(229, 193, 123, 0.18), 0 6px 18px rgba(3, 5, 16, 0.38);
+  --relic-inset-bg: var(--relic-inset);
+  --relic-inset-border: var(--relic-border);
+  --relic-header-bg: var(--relic-panel);
+  --relic-header-grad: linear-gradient(90deg, rgba(229, 193, 123, 0.08) 0%, rgba(92, 174, 255, 0.06) 55%, transparent 100%);
+  --relic-chrome-bg: var(--relic-panel);
+  --relic-chrome-blur: 0px;
+  --relic-canvas-grad: radial-gradient(ellipse 90% 55% at 50% -10%, rgba(92, 174, 255, 0.08), transparent 65%);
+  --relic-accent-glow: 0 0 calc(14px * var(--relic-glow-scale)) rgba(92, 174, 255, calc(0.24 * var(--relic-glow-scale)));
+}
+
+html[data-relic-theme="astral-observatory"] .relic-kpi {
+  border-top: 1px solid rgba(229, 193, 123, 0.55);
+}
+
+html[data-relic-theme="astral-observatory"] .relic-main-canvas.hud-grid-bg {
+  background-image:
+    var(--relic-canvas-grad),
+    linear-gradient(to right, rgba(229, 193, 123, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(229, 193, 123, 0.05) 1px, transparent 1px);
+  background-size: 100% 100%, 40px 40px, 40px 40px;
+}
+
+html[data-relic-theme="zaonce-exchange"] {
+  --relic-void: #090c11;
+  --relic-inset: #0d1118;
+  --relic-panel: #11161f;
+  --relic-elevated: #19212e;
+  --surface-hover: #1e2736;
+  --surface-selected: #232e40;
+  --surface-popover: #1e2736;
+  --relic-border: #283345;
+  --relic-border-strong: #3e4e68;
+  --relic-accent: #64a4ff;
+  --relic-accent-hi: #9bc4ff;
+  --relic-accent-rgb: 100, 164, 255;
+  --relic-accent-secondary: #b8c3d6;
+  --relic-action-bg: #64a4ff;
+  --relic-action-bg-hover: #9bc4ff;
+  --relic-action-text: #090c11;
+  --relic-action-border: #64a4ff;
+  --relic-action-glow: none;
+  --relic-text: #f4f7fc;
+  --relic-text-dim: #b8c3d6;
+  --relic-text-muted: #909eb5;
+  --text-primary: #f4f7fc;
+  --text-secondary: #b8c3d6;
+  --text-tertiary: #909eb5;
+  --text-muted: #909eb5;
+  --text-hint: #909eb5;
+  --text-disabled: #5b667a;
+  --relic-specular: rgba(244, 247, 252, 0.07);
+  --relic-card-bg: var(--relic-panel);
+  --relic-card-border: #283345;
+  --relic-card-shadow: inset 0 1px 0 var(--relic-specular), 0 4px 16px rgba(0, 0, 0, 0.32);
+  --relic-card-blur: 0px;
+  --relic-kpi-bg: linear-gradient(180deg, var(--relic-elevated) 0%, var(--relic-panel) 100%);
+  --relic-kpi-shadow: inset 0 1px 0 var(--relic-specular), 0 4px 14px rgba(0, 0, 0, 0.28);
+  --relic-inset-bg: var(--relic-inset);
+  --relic-inset-border: var(--relic-border);
+  --relic-header-bg: var(--relic-panel);
+  --relic-header-grad: linear-gradient(180deg, rgba(100, 164, 255, 0.06) 0%, transparent 100%);
+  --relic-chrome-bg: var(--relic-panel);
+  --relic-chrome-blur: 0px;
+  --relic-canvas-grad: none;
+  --relic-accent-glow: none;
+}
+
+html[data-relic-theme="zaonce-exchange"] .relic-kpi {
+  border-left: 2px solid rgba(100, 164, 255, 0.55);
 }
 
 /* =========================================================================
@@ -1082,4 +1280,28 @@ html[data-relic-theme="verdant-survey"] .relic-kpi {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
   }
+}
+
+/* Plan 86 M86.3: Main-build Zero-AI hardware SVG cockpit cursors */
+html[data-cursor]:not([data-cursor="os"]),
+html[data-cursor]:not([data-cursor="os"]) body {
+  cursor: var(--relic-cursor-default, default);
+}
+
+html[data-cursor]:not([data-cursor="os"]) button,
+html[data-cursor]:not([data-cursor="os"]) a,
+html[data-cursor]:not([data-cursor="os"]) [role="button"],
+html[data-cursor]:not([data-cursor="os"]) [role="tab"],
+html[data-cursor]:not([data-cursor="os"]) select,
+html[data-cursor]:not([data-cursor="os"]) .cursor-pointer {
+  cursor: var(--relic-cursor-pointer, pointer);
+}
+
+html[data-cursor]:not([data-cursor="os"]) input[type="text"],
+html[data-cursor]:not([data-cursor="os"]) input[type="search"],
+html[data-cursor]:not([data-cursor="os"]) input[type="email"],
+html[data-cursor]:not([data-cursor="os"]) input[type="password"],
+html[data-cursor]:not([data-cursor="os"]) input[type="number"],
+html[data-cursor]:not([data-cursor="os"]) textarea {
+  cursor: text;
 }

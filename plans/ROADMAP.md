@@ -41,7 +41,7 @@ shipped_modules:
   - src/lib/comms/realtime.ts
   - src/lib/comms/voiceWing.ts
 tags: [roadmap, moc, execution, hip88323, multi-system]
-updated: 2026-12-27
+updated: 2026-12-30
 ---
 
 # AI-Relic Execution Plan-Map
@@ -65,9 +65,14 @@ flowchart TD
   S8["Stage 8 (v1.5): YTEC Empire Import & 15 LY Spatial Regions<br/>Plan 22 (139+ Controlled Systems, Galactic Region Map, 0011, Done)"] --> S9
   S9["Stage 9 (v1.5.1): Audit Track A — P0 Crashes, E2EE & Sync Safety<br/>Plan 23 (Hooks/NaN, E2EE Keys, Voice/JWT, 0012, Done)"] --> S10
   S10["Stage 10 (v1.5.2): Audit Track B — Multi-System & Region Hardening<br/>Plan 24 (Hydration Sync, Telemetry/3D Leaks, Switch Races, Done)"] --> S11
-  S11["Stage 11 (v1.5.3-v1.5.4): App Shell & Multi-Display UX · Grok<br/>Plans 30 → 31 → 36 (Next: WebView Zoom 200%, Table Ergonomics, Flight Strip, Visual Styling & Cockpit Polish) + Colony UX companion Plan 37 (Planned Names & ARX Rename Calculator) + 3D Map UX companion Plan 38 (System Switch Transition)"] --> SG
-  SG["Gate & Guardrails (v1.6) · Grok<br/>Plan 35 [M35.1] AiGate + Zero-AI Mode → Plan 29 Resource Budget (CPU/RAM/VRAM, voice & sleep-time teardown)"] --> S12
-  S12["Stage 12 (v1.6-v1.6.1): Nadir AI Toolset Improvements · Grok<br/>Plans 25 → 26 → 27 → 28 → 32 → 35 [M35.2–M35.3] → 33 → 34 (Tool Loop, Flight Context, Memory, Read Tools, Autonomy Charter, Ambient Weave & Ship Voice, Frontier-Grade Domain Intelligence, Moonshot Research Synthesis)"]
+  S11["Stage 11 (v1.5.3-v1.5.4): App Shell & Multi-Display UX (Done)<br/>Plans 30, 31, 36, 37, 38"] --> SG
+  SG["Gate & Guardrails (v1.6): Zero-AI Gate & Resource Budget (Done)<br/>Plans 35 [M35.1], 29"] --> S12
+  S12["Stage 12 (v1.6-v1.8): Nadir AI Toolset & Moonshot (Done)<br/>Plans 25-28, 32-35"] --> S13
+  S13["Stage 13 (v1.6-v1.7): Galactic Map, Journal Suites & Hardening (Done)<br/>Plans 39-77"] --> S14
+  S14["Stage 14 (v1.7-v1.8.1): Operational Overhaul, FinTech Trade & Theme v2 (Done)<br/>Plans 79-83, 85"] --> S15
+  S15["Stage 15 (v1.8.2-v1.9): Release AI Isolation, Bridge v2 & YTEC Roleplay (Done)<br/>Plans 86, 87"] --> S16
+  S16["Stage 16 (Launch Gate): Squadron v1.0 Launch Readiness & Multi-User Polish<br/>Plan 88 (P0: NavRail, Zero-Friction Onboarding, Approvals, Shared Roleplay Sync, 2-Account QA)"] --> S17
+  S17["Post-Launch Backlog: Lifetime Milky Way Atlas & Cloud Corp Ledger<br/>Plan 84 (Planned) · Plan 78 (Cloud Phase Held)"]
 ```
 
 ---
@@ -137,8 +142,8 @@ Before advancing from any roadmap stage to the next (or moving a plan from `plan
 **Linked Plans:** [[24-audit-multi-system-isolation-and-region-sync]]
 **Outcome:** Fixed remote `hydrated` flag poisoning, added `colony_regions` & bulk-import Supabase sync plus remote system removal, preserved Architect custom regions across anchor population shifts, fixed `control_status` overwrite and active-system `market_query` coordinates + Ardent URL percent-encoding, extended live telemetry & F10 capture metadata across all managed colonies, eliminated cross-system toast alerts and Planetary/Dashboard/Carrier/Planning/Relic leaks, eliminated `Cartographic3DView` WebGL teardowns on snapshot refreshes, and added monotonic system-switch race guards and Galactic Region Map drag/wheel fixes.
 
-## Stage 11 — App Shell & Multi-Display UX (`v1.5.3`) · Identity: Grok
-**Status:** `next` (`plans/backlog/`)
+## Stage 11 — App Shell & Multi-Display UX (`v1.5.3`–`v1.5.4`)
+**Status:** `done` (`plans/completed/`)
 **Linked Plans:** [[30-per-display-viewport-and-compact-profiles]], [[31-ingame-glanceable-flight-hauling-status-strip]], [[36-app-shell-visual-styling-and-cockpit-polish]]
 **Colony UX Companion:** [[37-colony-planned-names-and-arx-rename-calculator]] (`v1.5.4`, P2; independent of Plans 30, 31 and 36 and of the Nadir track)
 **3D Map UX Companion:** [[38-3d-map-system-switch-transition]] (`v1.5.4`, P2; independent of Plans 30, 31, 36 and 37 and of the Nadir track)
@@ -148,14 +153,38 @@ Before advancing from any roadmap stage to the next (or moving a plan from `plan
 
 **3D Map UX Companion — Plan 38:** Adds a fluid, cockpit-grade loading transition when switching star systems in the 3D map view (`Cartographic3DView`). A dedicated `systemTransition` state machine (`idle → switching → building-scene → settling → idle`, with `error` recovery) fades in an overlay showing the target system name and phase text, keeps the WebGL canvas mounted across the rebuild, disposes the old system's meshes and labels behind it, frames the new system, and fades out only once the scene has settled, with anti-flicker timing and `prefers-reduced-motion` support.
 
-## Gate & Guardrails — Zero-AI Gate & In-Game Resource Budget (`v1.6`) · Identity: Grok
-**Status:** `planned` (`plans/backlog/`)
+## Gate & Guardrails — Zero-AI Gate & In-Game Resource Budget (`v1.6`)
+**Status:** `done` (`plans/completed/`)
 **Linked Plans:** [[35-shell-nadir-ambient-weave-and-zero-ai-mode]] (`M35.1` only), [[29-relic-core-resource-budget-while-in-game]]
 **Sequence:** Stage 11 (`30 → 31 → 36`) → Gate & Guardrails (`35 [M35.1] → 29`) → Stage 12 Nadir core (`25 → 26 → 27 → 28 → 32 → 35 [M35.2–M35.3] → 33 → 34`).
 **Why Here:** Plan 35 `M35.1` lands the single `<AiGate>` wrapper and the release-visible master switch for **Zero-AI Mode** immediately after Stage 11 (Plans 30, 31 and 36), so every later Nadir feature is built inside the gate from day one (Plan 35 no longer depends on Plan 32). Plan 29 (now **P1**, `v1.6`) follows directly, before Plans 25–28 add inference load, and budgets CPU, RAM, and RTX 3070 8 GB VRAM, tears down Layer 2 voice processes (Kokoro TTS / Whisper STT) when Nadir is disabled or under memory pressure, defers Plan 34 sleep-time compute while Elite Dangerous is active or in combat, and guarantees idle-unload auto-restart never fires while Zero-AI Mode is OFF.
 
-## Stage 12 — Nadir AI Toolset Improvements (`v1.6`–`v1.6.1`) · Identity: Grok
-**Status:** `planned` (`plans/backlog/`)
+## Stage 12 — Nadir AI Toolset Improvements (`v1.6`–`v1.8`)
+**Status:** `done` (`plans/completed/`)
 **Linked Plans (execution order):** [[25-nadir-tool-call-loop-feedback-and-arguments]], [[26-nadir-live-flight-context]], [[27-nadir-conversation-memory-and-chat-reliability]], [[28-nadir-ingame-read-tools-flight-target-cargo-match]], [[32-nadir-autonomy-charter-and-non-reductive-persona]], [[35-shell-nadir-ambient-weave-and-zero-ai-mode]] (`M35.2`–`M35.3`), [[33-nadir-frontier-grade-domain-intelligence]], [[34-nadir-moonshot-research-synthesis]]
 **Sequence:** `25 → 26 → 27 → 28 → 32 → 35 [M35.2–M35.3] → 33 → 34`, after the Gate & Guardrails step (`35 [M35.1] → 29`). `NADIR_SYSTEM_PROMPT` edits land in the order `25 → 26 → 28 → 32`. Flight status and hold-versus-depot overlap come from Plan 31's `src/lib/telemetry/flightStatus.ts`. Every new AI UI element renders inside `<AiGate>`; with Nadir OFF there are zero AI DOM elements, zero `llama-server` / voice processes, and zero model downloads.
 **Why Twelfth:** Turns Nadir's 5 whitelisted tools into a grounded loop (tool results fed back, args honored, raw JSON hidden), gives Nadir live flight awareness (pilot location, destination, hold) for in-game play, adds bounded conversation memory and chat reliability fixes, adds read-only in-game tools, with sidecar CPU/RAM/VRAM budgeting handled earlier by Plan 29 in the Gate & Guardrails step. Nadir remains opt-in and OFF by default. Plan 32 adds Nadir's autonomy charter: a co-pilot, non-reductive persona in the system prompt, an in-app Operating Charter / Autonomy & Safeguards panel, and a canonical `docs/nadir/persona/AI_CHARTER.md`, with every safeguard kept structural. Plan 33 (`v1.7`) extends Nadir toward frontier-level domain intelligence without datacenter cost: verifiable-reward distillation in `relic-lab/`, calculator-grounded verify-before-answering with hybrid lore retrieval, a private user-initiated gameplay flywheel, and episodic commander memory with a two-tier Reflex/Strategic compute split. Plan 34 (`v1.8`, research moonshot; dossier [[34-nadir-moonshot-research-dossier]]) combines sleep-time compute, verifier-checked self-play, journal-driven micro-LoRA routing, HippoRAG-style graph memory, and n-gram speculative decoding with prefix caching on the same local 4B core. Plan 35 (`v1.6`) is the bridge between Stage 11 App Shell and Stage 12 Nadir: it pins the Shell ↔ Nadir contract with a hard master off switch and **Zero-AI Mode** (total UI and runtime erasure, structurally enforced by one `<AiGate>` wrapper), and `<AiGate>` + Zero-AI Mode (`M35.1`) land immediately after Plans 30 and 31, before Plan 29 and any Stage 12 Nadir feature plan; its weave and voice milestones (`M35.2`, `M35.3b`) resume after Plan 32, while `M35.3a` Layer 1 deterministic ship voice can ship independently. When Nadir is enabled, it weaves in as an ambient co-pilot through a typed read-only Shell-Wide Context Bridge, a collapsible co-pilot drawer / quick-invoke, quiet verified brief pills in the Plan 31 status strip, and inline "Discuss with Nadir" handoffs. It also adds a COVAS-style Two-Layer Ship Voice: a Layer 1 shell deterministic callout player driven by `Status.json` flags and journal events that works in Zero-AI Mode, and a Layer 2 opt-in Nadir interactive voice sharing the same voice identity through one priority audio arbiter.
+
+## Stage 13 — Galactic Map, Journal Suites, Bridge & Universal UI (`v1.6`–`v1.7.0`)
+**Status:** `done` (`plans/completed/`)
+**Linked Plans:** [[39-galactic-map-and-multi-scale-navigation]] through [[77-dedicated-engineering-tab]] (excluding Plan 78 cloud sharing)
+**Outcome:** Delivered the Galactic Map + Colony Reach (`39`, `50`), 8-batch local journal telemetry suites (`41`–`49`, `57`–`61`), hybrid NavRail (`51`), startup/E2EE/sync/WebGL hardening (`52`, `54`, `71`–`73`), Local Control Bridge + `relic-ctl` CLI (`53`, `56`, `69`), unified settings/onboarding/themes/universal UI system (`55`, `62`–`65`, `74`), and dedicated Missions, Engineering, and Depot-Plan linking (`66`–`70`, `75`–`77`).
+
+## Stage 14 — Operational Overhaul, FinTech Trade Desk & Theme Architecture v2 (`v1.7`–`v1.8.1`)
+**Status:** `done` (`plans/completed/`)
+**Linked Plans:** [[79-galactic-map-navigation-routes-and-journal-layers]], [[80-squadron-cohesion-presence-identity-and-contextual-comms]], [[81-missions-tab-overhaul-and-navrail-placement]], [[82-fintech-trade-desk-treasury-and-macro-planner]], [[83-split-construction-into-planning-and-hauling-pipeline]], [[85-theme-architecture-v2-chromatic-contract-and-visual-craft-system]]
+**Outcome:** Upgraded Galactic Map navigation/routes/cards (`79`), woven squadron presence and global `<CommsDrawer />` (`80`), dedicated Passengers lounge and Mission Board overhaul (`81`), FinTech Trade Desk + Carrier Treasury + Regional Macro Planner (`82`), split Planning & Hauling pipeline (`83`), and Theme Architecture v2 with Chromatic Separation Contract + 3 new signature themes + visual craft primitives (`85`).
+
+## Stage 15 — Release AI Isolation, Bridge v2 & YTEC Corporate Roleplay (`v1.8.2`–`v1.9`)
+**Status:** `done` (`plans/completed/`)
+**Linked Plans:** [[86-release-ai-isolation-bridge-v2-and-cockpit-cursors]], [[87-ytec-corporate-roleplay-initiatives-chronicles-and-profile-overhaul]]
+**Outcome:** Separated `ai_core` and `control_bridge` out of default release binaries via Cargo/Vite compile-time feature gates, added Bridge v2 interactive telemetry/actions with dev-only multi-agent virtual cursors, shipped main-build hardware SVG/animated user cockpit cursors (`86`), and built local-first YKE Technologies Squadron Initiatives, Commander Flight Logs & Chronicle, Scheduled Events, and the overhauled Commander Dossier & Squadron Roster Board with dev-only wing preview (`87`).
+
+## Stage 16 — Squadron v1.0 Launch Readiness & Multi-User Polish Gate (`P0`)
+**Status:** `next` (`plans/backlog/`)
+**Linked Plans:** [[88-squadron-v1-launch-readiness-and-multi-user-polish]]
+**Outcome Target:** Close every pre-handoff blocker before distributing the Windows installer to YKE Technologies members: pinned NavRail with clean icons/labels, zero-friction Discord onboarding with in-app Architect Member Approvals, shared cloud sync for Initiatives/Chronicles/Events (`0015`), Day-1 fresh-pilot empty states, zero slow-IPC log spam, verified 2-account E2EE/Presence/Voice Wing QA, and a clean release distribution kit.
+
+## Post-Launch Backlog (`v1.9+`)
+**Status:** `planned` (`plans/backlog/`)
+**Linked Plans:** [[78-unified-corporation-contribution-rewards-promotions]] (cloud sharing phase on hold), [[84-galactic-map-rebuild-lifetime-flight-history-and-rte-engine]] (YTEC Living Atlas & lifetime flight history engine, awaiting Open Decisions D1–D3).

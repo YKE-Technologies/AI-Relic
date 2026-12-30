@@ -10,9 +10,13 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  MessageSquareLock,
   TrendingDown,
   Boxes,
+  Users,
 } from "lucide-react";
+import { buildSquadronPresenceIndex } from "../../lib/social/presenceIndex";
+import { CommanderChip } from "../social/CommanderChip";
 import {
   getCarrierJumpSchedule,
   linkFrontierCapi,
@@ -24,6 +28,7 @@ import {
 import type { CarrierJumpScheduleEntry } from "../../lib/types";
 import { CarrierJumpCountdown } from "./CarrierJumpCountdown";
 import { groupByCommodityCategory } from "../../lib/commodities/catalog";
+import { shortBodyLabel } from "../../lib/orbital/bodyLabel";
 import {
   buildCarrierLoadoutPlan,
   computeTransitWindowCurve,
@@ -42,6 +47,8 @@ export function CarrierStagingPage() {
   const setEpochUtcS = useAppStore((s) => s.setEpochUtcS);
   const setSelectedBodyId = useAppStore((s) => s.setSelectedBodyId);
   const epochUtcS = useAppStore((s) => s.epochUtcS);
+  const liveTelemetry = useAppStore((s) => s.liveTelemetry);
+  const openCommsDrawer = useAppStore((s) => s.openCommsDrawer);
 
   const [clientIdInput, setClientIdInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -57,6 +64,26 @@ export function CarrierStagingPage() {
   const activeSystemAddress = snapshot?.systemAddress ?? 560182888811;
   const activeSystemName = snapshot?.systemName ?? "HIP 88323";
   const activeSystemUpper = activeSystemName.toUpperCase();
+
+  const activeSystemPilots = useMemo(() => {
+    const idx = buildSquadronPresenceIndex({
+      roster: snapshot?.roster,
+      remoteAnchors: liveTelemetry?.remoteAnchors,
+      selfAnchor: liveTelemetry?.selfAnchor,
+      activeProfile: profile ?? null,
+      managedSystems: snapshot?.managedSystems,
+      activeWing: liveTelemetry?.activeWing,
+    });
+    return idx.pilotsInSystem(activeSystemAddress);
+  }, [
+    snapshot?.roster,
+    snapshot?.managedSystems,
+    liveTelemetry?.remoteAnchors,
+    liveTelemetry?.selfAnchor,
+    liveTelemetry?.activeWing,
+    profile,
+    activeSystemAddress,
+  ]);
 
   const physicalBodies = useMemo(
     () => bodies.filter((b) => b.bodyType !== "Barycentre"),
@@ -170,7 +197,10 @@ export function CarrierStagingPage() {
   const manifestCats = useCollapsibleSet("carriers.manifestCats");
   const carrierIds = useMemo(() => carriers.map((c) => String(c.marketId)), [carriers]);
   const allCarriersMin = carrierCards.allCollapsed(carrierIds);
-  const capiCollapsed = sections.isCollapsed("capi_auth");
+  const [capiExpandedWhenLinked, setCapiExpandedWhenLinked] = useState(false);
+  const capiCollapsed = frontier?.linked
+    ? !capiExpandedWhenLinked
+    : sections.isCollapsed("capi_auth");
 
   const bodyNameFor = (bodyId: number | null) => {
     if (bodyId === null) return "Orbit (unassigned)";
@@ -301,7 +331,11 @@ export function CarrierStagingPage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
-            onClick={() => sections.toggle("capi_auth")}
+            onClick={() =>
+              frontier?.linked
+                ? setCapiExpandedWhenLinked((v) => !v)
+                : sections.toggle("capi_auth")
+            }
             className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-ink cursor-pointer"
           >
             {capiCollapsed ? (
@@ -407,6 +441,42 @@ export function CarrierStagingPage() {
         )}
       </section>
 
+      {/* Plan 80: Live Squadron Carrier Traffic Strip */}
+      <div className="bg-surface-panel border border-hairline px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 font-mono-tabular">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="inline-flex items-center gap-1.5 text-micro uppercase text-ink-secondary">
+            <Users className="w-3.5 h-3.5 text-status-complete" />
+            <span>
+              Squadron in {activeSystemName} ({activeSystemPilots.length})
+            </span>
+          </span>
+          {activeSystemPilots.length > 0 ? (
+            activeSystemPilots.map((p) => (
+              <CommanderChip key={p.userId} pilot={p} compact />
+            ))
+          ) : (
+            <span className="text-micro text-ink-tertiary">
+              No live squadron beacons in {activeSystemName}
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() =>
+            openCommsDrawer({
+              roomId: "channel:carrier-traffic",
+              roomKind: "channel",
+              title: `#carrier-traffic · ${activeSystemName}`,
+              subtitle: "Fleet Carrier jump slots & loading dispatch",
+            })
+          }
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 border border-accent/55 bg-accent/15 text-accent-hi hover:bg-accent/25 text-micro uppercase cursor-pointer"
+        >
+          <MessageSquareLock className="w-3 h-3" />
+          <span>Carrier Traffic</span>
+        </button>
+      </div>
+
       {/* Staged Carriers Grid */}
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2">
@@ -509,10 +579,33 @@ export function CarrierStagingPage() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1 shrink-0">
                       <span className="px-1.5 py-0.5 text-micro uppercase border border-hairline text-ink-secondary">
                         {c.source}
                       </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const sched = jumpByCarrier.get(c.marketId);
+                          const draft =
+                            sched && sched.status === "scheduled"
+                              ? `[CARRIER JUMP] ${c.callsign}${c.name ? ` (${c.name})` : ""} jumping to ${sched.destinationSystem} (departing ${sched.departureTime}). Dock now for transit!\n[JUMP:carriers]`
+                              : `[CARRIER OPS] ${c.callsign}${c.name ? ` (${c.name})` : ""} staged in ${c.currentSystem ?? activeSystemName}${c.cargoUsed != null ? ` (${c.cargoUsed.toLocaleString()}t cargo)` : ""}.\n[JUMP:carriers]`;
+                          openCommsDrawer({
+                            roomId: "channel:carrier-traffic",
+                            roomKind: "channel",
+                            title: `#carrier-traffic · ${c.callsign}`,
+                            subtitle: "Post carrier boarding or loading call to squadron",
+                            draft,
+                          });
+                        }}
+                        aria-label={`Post ${c.callsign} call to #carrier-traffic`}
+                        title="Open #carrier-traffic drawer with a boarding/loading call for this carrier"
+                        className="p-1.5 border border-accent/55 bg-accent/15 text-accent-hi hover:bg-accent/25 cursor-pointer transition-colors"
+                      >
+                        <MessageSquareLock className="w-3.5 h-3.5" />
+                      </button>
                       {inActiveSystem && c.parkedBodyId !== null && (
                         <button
                           type="button"
@@ -521,10 +614,11 @@ export function CarrierStagingPage() {
                             setActiveView("map3d");
                             requestCameraFocus("selected_body", c.parkedBodyId!);
                           }}
-                          className="px-2 py-1 border border-accent/50 bg-accent/10 text-accent-hi hover:bg-accent/20 text-micro uppercase flex items-center gap-1 cursor-pointer"
+                          aria-label={`Focus ${c.callsign} in 3D System Map`}
+                          title="Focus carrier parking orbit in 3D Map"
+                          className="p-1.5 border border-accent/50 bg-accent/10 text-accent-hi hover:bg-accent/20 cursor-pointer transition-colors"
                         >
-                          <Crosshair className="w-3 h-3" />
-                          <span>3D</span>
+                          <Crosshair className="w-3.5 h-3.5" />
                         </button>
                       )}
                     </div>
@@ -538,7 +632,46 @@ export function CarrierStagingPage() {
                   {!cardMin && (
                   <>
 
-                  {/* Capacity & Fuel Bar */}
+                  {/* Capacity & Fuel Bar (falls back to live Market Stock telemetry when hull stats aren't in Market.json) */}
+                  {c.cargoUsed == null &&
+                  c.totalCapacity == null &&
+                  c.tritium == null ? (() => {
+                    const stockTons = c.cargo.reduce((acc, it) => acc + Math.max(0, it.qty), 0);
+                    const buyOrders = c.cargo.filter((it) => (it.buyOrder ?? 0) > 0);
+                    const buyTons = buyOrders.reduce((acc, it) => acc + Math.max(0, it.buyOrder ?? 0), 0);
+                    return (
+                      <div className="grid grid-cols-3 gap-2 bg-surface-canvas border border-hairline p-2.5 text-caption">
+                        <div>
+                          <div className="text-micro text-ink-secondary uppercase flex items-center gap-1">
+                            <Package className="w-3 h-3 text-accent-hi" />
+                            <span>Market Stock</span>
+                          </div>
+                          <div className="text-ink font-semibold mt-0.5">
+                            {stockTons.toLocaleString()} t
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-micro text-ink-secondary uppercase">
+                            Buy Orders
+                          </div>
+                          <div className="text-status-active font-semibold mt-0.5">
+                            {buyOrders.length > 0
+                              ? `${buyTons.toLocaleString()} t (${buyOrders.length})`
+                              : "None"}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-micro text-ink-secondary uppercase flex items-center gap-1">
+                            <Fuel className="w-3 h-3 text-ink-tertiary" />
+                            <span>Hull / Tritium</span>
+                          </div>
+                          <div className="text-micro text-ink-tertiary mt-1">
+                            Market.json only
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })() : (
                   <div className="grid grid-cols-3 gap-2 bg-surface-canvas border border-hairline p-2.5 text-caption">
                     <div>
                       <div className="text-micro text-ink-secondary uppercase flex items-center gap-1">
@@ -574,6 +707,7 @@ export function CarrierStagingPage() {
                       </div>
                     </div>
                   </div>
+                  )}
 
                   {pctUsed !== null && (
                     <div className="h-1.5 w-full bg-surface-canvas border border-hairline">
@@ -726,7 +860,7 @@ export function CarrierStagingPage() {
 
         <div className="border-t border-hairline pt-3 space-y-3">
             <p className="text-caption font-sans text-ink-secondary">
-              Predicts when two orbiting HIP 88323 bodies pass closest together
+              Predicts when two orbiting {activeSystemName} bodies pass closest together
               over the next {windowDays} days so carrier staging jumps and
               supercruise hauls take the shortest distance.
             </p>
@@ -740,7 +874,7 @@ export function CarrierStagingPage() {
                 >
                   {physicalBodies.map((b) => (
                     <option key={b.bodyId} value={b.bodyId}>
-                      {b.name.replace(/^HIP 88323\s*/i, "")}
+                      {shortBodyLabel(b.name, activeSystemName)}
                     </option>
                   ))}
                 </select>
@@ -757,7 +891,7 @@ export function CarrierStagingPage() {
                 >
                   {physicalBodies.map((b) => (
                     <option key={b.bodyId} value={b.bodyId}>
-                      {b.name.replace(/^HIP 88323\s*/i, "")}
+                      {shortBodyLabel(b.name, activeSystemName)}
                     </option>
                   ))}
                 </select>
@@ -884,7 +1018,7 @@ export function CarrierStagingPage() {
               </>
             ) : (
               <div className="text-caption text-ink-secondary">
-                Select two distinct HIP 88323 bodies to plot their 4D supercruise transit curve.
+                Select two distinct {activeSystemName} bodies to plot their 4D supercruise transit curve.
               </div>
             )}
           </div>

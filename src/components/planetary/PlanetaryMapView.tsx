@@ -26,6 +26,7 @@ import {
   type GalleryPhotoPin,
   type PlanetCaptureRecord,
 } from "../../lib/ipc";
+import { shortBodyLabel } from "../../lib/orbital/bodyLabel";
 import {
   computeSubSolarPoint,
   greatCircleDistanceKm,
@@ -1040,6 +1041,7 @@ export function PlanetaryMapView() {
   const epochUtcS = useAppStore((s) => s.epochUtcS);
 
   const activeSystemAddress = snapshot?.systemAddress ?? HIP_88323_ADDRESS;
+  const activeSystemName = snapshot?.systemName ?? "HIP 88323";
   const isHip88323 = activeSystemAddress === HIP_88323_ADDRESS;
   const bodies = snapshot?.bodies ?? [];
   const landableBodies = useMemo(
@@ -1306,7 +1308,7 @@ export function PlanetaryMapView() {
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-surface-canvas">
-      <MapScaleBreadcrumb />
+      <MapScaleBreadcrumb activeBodyOverride={activeBody} />
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
       {/* Main Viewport (3D Globe or 2D Equirectangular) */}
       <div className="flex-1 min-w-0 min-h-0 flex flex-col">
@@ -1314,7 +1316,7 @@ export function PlanetaryMapView() {
         <div className="px-4 py-2 border-b border-hairline bg-surface-panel flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-caption shrink-0">
           <div className="flex flex-wrap items-center gap-2">
             <select
-              aria-label="Select landable HIP 88323 body"
+              aria-label={`Select landable ${activeSystemName} body`}
               title="Scroll mouse wheel over this selector to cycle planets"
               value={activeBody.bodyId}
               onChange={(e) => {
@@ -1494,7 +1496,7 @@ export function PlanetaryMapView() {
             <div className="flex flex-wrap items-center gap-3 text-ink">
               <span className="inline-flex items-center gap-1.5 text-accent-hi font-semibold">
                 <Navigation className="w-3 h-3" />
-                <span>LIVE SHIP ON {activeBody.name.replace("HIP 88323 ", "")}</span>
+                <span>LIVE SHIP ON {shortBodyLabel(activeBody.name, activeSystemName)}</span>
               </span>
               <span>
                 LAT{" "}
@@ -1608,7 +1610,9 @@ export function PlanetaryMapView() {
               />
               <span>SUB-SOLAR</span>
             </span>
-            <span>CLICK SURFACE TO PICK COORDS</span>
+            <span className="border-l border-hairline pl-2.5 text-ink-tertiary">
+              CLICK SURFACE TO PICK COORDS
+            </span>
           </div>
         </div>
       </div>
@@ -1847,7 +1851,7 @@ export function PlanetaryMapView() {
           </div>
           {bodyPins.length === 0 ? (
             <div className="text-micro text-ink-tertiary border border-hairline/70 bg-surface-canvas p-2.5">
-              No planned surface pins on {activeBody.name.replace("HIP 88323 ", "")} yet.
+              No planned surface pins on {shortBodyLabel(activeBody.name, activeSystemName)} yet.
             </div>
           ) : (
             <div className="space-y-1.5">
@@ -2191,6 +2195,7 @@ export function PlanetaryMapView() {
         <TerrainUnwrapModal
           bodyId={activeBody.bodyId}
           bodyName={activeBody.name}
+          systemName={activeSystemName}
           planetRadiusM={radiusM}
           subSolar={subSolar}
           defaultFovDeg={edFovDeg}

@@ -196,7 +196,7 @@ export function SystemSwitchOverlay({
         <div
           className="relative min-w-[260px] max-w-[420px] border px-6 py-5 text-center shadow-lg"
           style={{
-            background: "var(--relic-panel relic-hud-frame)",
+            background: "var(--relic-panel)",
             borderColor: "var(--relic-border-strong)",
             color: "var(--relic-text)",
           }}

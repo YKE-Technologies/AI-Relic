@@ -15,11 +15,17 @@ const JUMP_LABELS: Partial<Record<NavSection, string>> = {
   map3d: "3D Map",
   orrery2d: "2D Orrery",
   planetary: "Planetary",
-  construction: "Construction",
+  planning: "Planning",
+  hauling: "Hauling",
+  construction: "Hauling",
+  missions: "Missions",
+  passengers: "Passengers",
+  trade: "Trade Desk",
   mining: "Mining",
+  engineering: "Engineering",
   carriers: "Carriers",
   economy: "System Overview",
-  factions: "HIP 88323 Factions",
+  factions: "System Factions",
   territory: "Territory",
   archive: "Lore Archive",
   commodities: "Commodities",
@@ -27,7 +33,10 @@ const JUMP_LABELS: Partial<Record<NavSection, string>> = {
   gallery: "Gallery",
 };
 
-export function labelForJumpView(view: NavSection): string {
+export function labelForJumpView(view: NavSection, systemName?: string): string {
+  if (view === "factions" && systemName?.trim()) {
+    return `${systemName.trim()} Factions`;
+  }
   return JUMP_LABELS[view] ?? view;
 }
 

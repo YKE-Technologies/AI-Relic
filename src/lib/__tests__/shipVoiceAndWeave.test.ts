@@ -262,7 +262,9 @@ describe("Plan 35 M35.3b — arbiter and Layer 2 gating", () => {
 
   it("Layer 2 controller is mounted only behind <AiGate>", () => {
     const app = src("src/App.tsx");
-    const gateStart = app.indexOf("<AiGate>\n            <Suspense fallback={null}>\n              <NadirCopilotDrawer />");
+    const match = app.match(/<AiGate>\s*<Suspense fallback=\{null\}>\s*<NadirCopilotDrawer \/>/);
+    expect(match).not.toBeNull();
+    const gateStart = match?.index ?? -1;
     expect(gateStart).toBeGreaterThan(-1);
     const gateEnd = app.indexOf("</AiGate>", gateStart);
     const l2 = app.indexOf("<NadirLayer2Voice />");

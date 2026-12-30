@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+﻿import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -7,10 +7,13 @@ import {
   Button,
   Card,
   DataTable,
+  MagnitudeBarRow,
   Modal,
   Panel,
+  QuietDeltaBadge,
   SearchInput,
   SelectInput,
+  SpatialIconRail,
   StatReadout,
   TabBar,
   TextInput,
@@ -164,6 +167,44 @@ describe("Plan 74 M74.1: src/components/ui primitives", () => {
     expect(html).toContain("relic-hud-frame");
   });
 
+  it("Plan 85 M85.4: renders MagnitudeBarRow, SpatialIconRail, and QuietDeltaBadge cleanly", () => {
+    const rowHtml = renderToStaticMarkup(
+      <MagnitudeBarRow
+        pct={62}
+        tone="active"
+        thresholdPct={75}
+        left={<span>Steel</span>}
+        right={<span>56,304 t</span>}
+      />
+    );
+    expect(rowHtml).toContain("Steel");
+    expect(rowHtml).toContain("56,304 t");
+    expect(rowHtml).toContain("width:62%");
+    expect(rowHtml).toContain("left:75%");
+
+    const railHtml = renderToStaticMarkup(
+      <SpatialIconRail
+        items={[
+          { id: "a", label: "Layers", icon: <span>L</span>, active: true, onClick: () => {} },
+          { id: "b", label: "Grid", icon: <span>G</span>, dividerBefore: true, onClick: () => {} },
+        ]}
+      />
+    );
+    expect(railHtml).toContain('role="toolbar"');
+    expect(railHtml).toContain('aria-orientation="vertical"');
+    expect(railHtml).toContain('aria-pressed="true"');
+
+    const zeroHtml = renderToStaticMarkup(<QuietDeltaBadge value={0} />);
+    expect(zeroHtml).toContain("0.0%");
+    expect(zeroHtml).not.toContain("border-status-");
+    const posHtml = renderToStaticMarkup(<QuietDeltaBadge value={3.4} />);
+    expect(posHtml).toContain("+3.4%");
+    expect(posHtml).toContain("text-status-complete");
+    const negHtml = renderToStaticMarkup(<QuietDeltaBadge value={-1.2} />);
+    expect(negHtml).toContain("-1.2%");
+    expect(negHtml).toContain("text-status-warning");
+  });
+
   it("contains zero hardcoded hex colors or arbitrary text-[Npx] classes in any ui primitive", () => {
     const files = [
       "Panel.tsx",
@@ -176,11 +217,14 @@ describe("Plan 74 M74.1: src/components/ui primitives", () => {
       "Input.tsx",
       "Toast.tsx",
       "Modal.tsx",
+      "MagnitudeBarRow.tsx",
+      "SpatialIconRail.tsx",
+      "QuietDeltaBadge.tsx",
     ];
     for (const f of files) {
       const src = readFileSync(resolve(process.cwd(), "src/components/ui", f), "utf8");
-      expect(src, `${f} must not contain hex colors`).not.toMatch(/#[0-9a-fA-F]{3,8}/);
-      expect(src, `${f} must not contain arbitrary text-[Npx]`).not.toMatch(/text-[d+(?:.d+)?px]/);
+      expect(src, `${f} must not contain hex colors`).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+      expect(src, `${f} must not contain arbitrary text-[Npx]`).not.toMatch(/text-\[\d+(?:\.\d+)?px\]/);
     }
   });
 });

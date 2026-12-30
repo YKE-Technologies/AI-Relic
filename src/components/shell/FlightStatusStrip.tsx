@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ChevronDown, ChevronUp, MapPin, Navigation, Package } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronUp, MapPin, Navigation, Package, Users } from "lucide-react";
+import { buildSquadronPresenceIndex } from "../../lib/social/presenceIndex";
 import {
   deriveFlightStatus,
   loadStatusStripCollapsed,
@@ -36,6 +37,7 @@ export function FlightStatusStrip() {
   const journalStatus = useAppStore((s) => s.journalStatus);
   const density = useAppStore((s) => s.activeDisplayProfile.density);
   const setActiveView = useAppStore((s) => s.setActiveView);
+  const openCommsDrawer = useAppStore((s) => s.openCommsDrawer);
   const [collapsed, setCollapsed] = useState<boolean>(() => loadStatusStripCollapsed());
   // Plan 49 D1: incident feed panel opened from the strip.
   const [incidentsOpen, setIncidentsOpen] = useState(false);
@@ -86,6 +88,26 @@ export function FlightStatusStrip() {
     [pilot, selfAnchor, profile, depots, privacyMode]
   );
 
+  const presenceIndex = useMemo(
+    () =>
+      buildSquadronPresenceIndex({
+        roster: snapshot?.roster,
+        remoteAnchors: liveTelemetry?.remoteAnchors,
+        selfAnchor,
+        activeProfile: profile,
+        managedSystems: snapshot?.managedSystems,
+        activeWing: liveTelemetry?.activeWing,
+      }),
+    [
+      snapshot?.roster,
+      liveTelemetry?.remoteAnchors,
+      selfAnchor,
+      profile,
+      snapshot?.managedSystems,
+      liveTelemetry?.activeWing,
+    ]
+  );
+
   const compact = density === "compact" || density === "tablet-hud";
 
   const toggleCollapsed = () => {
@@ -95,9 +117,10 @@ export function FlightStatusStrip() {
     });
   };
 
+  const activeSystemName = snapshot?.systemName ?? "HIP 88323";
   const watcherLabel = journalStatus?.watching
     ? `WATCHER: LIVE (${journalStatus.filesTracked} FILES) // TELEMETRY NOMINAL`
-    : "YTEC HIP 88323 // TELEMETRY NOMINAL";
+    : `YTEC ${activeSystemName} // TELEMETRY NOMINAL`;
 
   // Collapsed: the original minimal footer, plus an expand control.
   if (collapsed) {
@@ -273,6 +296,34 @@ export function FlightStatusStrip() {
 
       <span className="flex-1" />
 
+      {/* Plan 80: Active in-game wing pill cross-referenced against squadron roster */}
+      {presenceIndex.inWing && (
+        <button
+          type="button"
+          onClick={() => {
+            const firstMatched = presenceIndex.wingMembers.find((w) => w.matched && !w.matched.isSelf)?.matched;
+            openCommsDrawer({
+              roomId: "channel:colony-ops",
+              roomKind: "channel",
+              title: firstMatched ? `Wing Comms · ${firstMatched.cmdrName}` : "Wing Comms",
+              subtitle: `Active Wing: ${presenceIndex.wingMembers.map((w) => w.cmdrName).join(", ")}`,
+            });
+          }}
+          title={`Active in-game wing: ${presenceIndex.wingMembers.map((w) => w.cmdrName).join(", ")} · Click for Wing Comms`}
+          className="inline-flex items-center gap-1.5 px-2 py-0.5 border border-accent/60 bg-accent/15 text-accent-hi text-micro uppercase tracking-[0.06em] whitespace-nowrap shrink-0 cursor-pointer hover:bg-accent/25"
+        >
+          <Users className="w-3 h-3 shrink-0" />
+          <span>
+            Wing ({presenceIndex.wingMembers.length})
+            {!compact
+              ? `: ${presenceIndex.wingMembers.slice(0, 2).map((w) => w.cmdrName).join(", ")}${
+                  presenceIndex.wingMembers.length > 2 ? "…" : ""
+                }`
+              : ""}
+          </span>
+        </button>
+      )}
+
       {backfillPending > 0 && (
         <span
           className="px-1.5 py-0.5 border border-accent/50 bg-accent/15 text-accent-hi text-micro uppercase tracking-[0.08em] whitespace-nowrap shrink-0"
@@ -287,10 +338,10 @@ export function FlightStatusStrip() {
 
       {hasCmdr && (
         <>
-          {/* Hold + depot match → Construction (Hauling) */}
+          {/* Hold + depot match → Hauling */}
           <button
             type="button"
-            onClick={() => setActiveView("construction")}
+            onClick={() => setActiveView("hauling")}
             title={holdTitle}
             className="flex items-center gap-2 shrink-0 cursor-pointer hover:text-ink py-1"
           >
@@ -318,7 +369,7 @@ export function FlightStatusStrip() {
           {status.depotMatchTons > 0 && (
             <button
               type="button"
-              onClick={() => setActiveView("construction")}
+              onClick={() => setActiveView("hauling")}
               title={holdTitle}
               className="shrink-0 px-2 py-0.5 border border-status-complete/60 bg-status-complete/15 text-status-complete uppercase tracking-[0.06em] text-caption font-semibold cursor-pointer whitespace-nowrap"
             >

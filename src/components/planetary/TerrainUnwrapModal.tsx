@@ -21,6 +21,7 @@ import {
   type EdScreenshotEntry,
   type PlanetCaptureRecord,
 } from "../../lib/ipc";
+import { shortBodyLabel } from "../../lib/orbital/bodyLabel";
 import type { SubSolarSolution } from "../../lib/orbital/planetary";
 import type { StoredPlanetTexture } from "../../lib/orbital/planetTextureStore";
 import {
@@ -34,6 +35,7 @@ import type { LatLonAlt } from "../../lib/types";
 interface TerrainUnwrapModalProps {
   bodyId: number;
   bodyName: string;
+  systemName?: string;
   planetRadiusM: number;
   subSolar: SubSolarSolution;
   defaultFovDeg: number;
@@ -111,6 +113,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
 export function TerrainUnwrapModal({
   bodyId,
   bodyName,
+  systemName = "HIP 88323",
   planetRadiusM,
   subSolar,
   defaultFovDeg,
@@ -561,7 +564,7 @@ export function TerrainUnwrapModal({
                     <span className="inline-flex items-center gap-1.5 text-accent-hi uppercase tracking-wider">
                       <Camera className="w-3.5 h-3.5" />
                       <span>
-                        Auto-Tagged F10 Captures on {bodyName.replace("HIP 88323 ", "")} (
+                        Auto-Tagged F10 Captures on {shortBodyLabel(bodyName, systemName)} (
                         {autoCaptures.length})
                       </span>
                     </span>

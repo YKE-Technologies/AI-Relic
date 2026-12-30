@@ -39,9 +39,19 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo Starting Tauri dev server (npm run tauri dev)...
-echo.
-call npm.cmd run tauri dev
+if /I "%~1"=="--lab" (
+    set "VITE_ENABLE_AI_CORE=true"
+    set "VITE_ENABLE_DEV_BRIDGE=true"
+    echo Starting Tauri dev server in LAB mode ^(AI Core + Bridge v2 enabled^)...
+    echo.
+    call npm.cmd run tauri dev -- --features lab
+) else (
+    set "VITE_ENABLE_AI_CORE=false"
+    set "VITE_ENABLE_DEV_BRIDGE=true"
+    echo Starting Tauri dev server ^(Bridge v2 enabled, AI Core compiled out^)...
+    echo.
+    call npm.cmd run tauri dev
+)
 if errorlevel 1 (
     echo.
     echo [FAILED] Dev server exited with an error. Check the output above.

@@ -245,29 +245,59 @@ function EngineerGrid({ engineers }: { engineers: EngineerProgressRow[] }) {
             {status} · {list.length}
           </div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-            {list.map((e) => (
-              <div key={e.engineerId} className="border border-hairline bg-surface-canvas px-3 py-2">
+            {list.map((e) => {
+              const isMaxed = status === "Unlocked" && e.rank != null && e.rank >= 5;
+              return (
+              <div
+                key={e.engineerId}
+                className={`border bg-surface-canvas px-3 py-2 ${
+                  isMaxed ? "border-status-complete/40" : "border-hairline"
+                }`}
+              >
                 <div className="truncate text-xs text-ink" title={e.engineer}>
                   {e.engineer}
                 </div>
                 <div className="mt-0.5 flex items-center justify-between font-mono-tabular text-micro">
-                  <span className={status === "Unlocked" ? "text-status-active" : "text-ink-secondary"}>
+                  <span
+                    className={
+                      isMaxed
+                        ? "text-status-complete"
+                        : status === "Unlocked"
+                          ? "text-status-active"
+                          : "text-ink-secondary"
+                    }
+                  >
                     {e.rank != null ? "Rank " + e.rank : status}
                   </span>
-                  {e.rankProgress != null && e.rank != null && e.rank < 5 && (
-                    <span className="text-ink-tertiary">{e.rankProgress}%</span>
+                  {isMaxed ? (
+                    <span className="text-status-complete">MAX</span>
+                  ) : (
+                    e.rankProgress != null &&
+                    e.rank != null &&
+                    e.rank < 5 && (
+                      <span className="text-ink-tertiary">{e.rankProgress}%</span>
+                    )
                   )}
                 </div>
-                {e.rankProgress != null && e.rank != null && e.rank < 5 && (
+                {isMaxed ? (
                   <div className="mt-1 h-1 bg-surface-elevated">
-                    <div
-                      className="h-1 bg-status-active/80"
-                      style={{ width: Math.max(0, Math.min(100, e.rankProgress)) + "%" }}
-                    />
+                    <div className="h-1 w-full bg-status-complete/75" />
                   </div>
+                ) : (
+                  e.rankProgress != null &&
+                  e.rank != null &&
+                  e.rank < 5 && (
+                    <div className="mt-1 h-1 bg-surface-elevated">
+                      <div
+                        className="h-1 bg-status-active/80"
+                        style={{ width: Math.max(0, Math.min(100, e.rankProgress)) + "%" }}
+                      />
+                    </div>
+                  )
                 )}
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       ))}

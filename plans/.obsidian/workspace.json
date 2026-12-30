@@ -13,7 +13,7 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "review/23-review.md",
+                "file": "_scratch/scratch.md",
                 "mode": "source",
                 "source": false,
                 "backlinks": null,
@@ -21,7 +21,7 @@
                 "inlineTitle": null
               },
               "icon": "lucide-file",
-              "title": "23-review"
+              "title": "scratch"
             }
           }
         ]
@@ -193,29 +193,32 @@
   },
   "active": "c458eec512c62593",
   "lastOpenFiles": [
+    "backlog/88-squadron-v1-launch-readiness-and-multi-user-polish.md",
     "research/elite-dangerous/bgs-credit-strategies-and-wing-mining-missions.md",
-    "backlog/68-dynamic-active-system-labels-and-body-prefix-sweep.md",
+    "completed/87-ytec-corporate-roleplay-initiatives-chronicles-and-profile-overhaul.md",
+    "completed/86-release-ai-isolation-bridge-v2-and-cockpit-cursors.md",
+    "completed/85-theme-architecture-v2-chromatic-contract-and-visual-craft-system.md",
+    "completed/83-split-construction-into-planning-and-hauling-pipeline.md",
+    "completed/82-fintech-trade-desk-treasury-and-macro-planner.md",
+    "completed/81-missions-tab-overhaul-and-navrail-placement.md",
+    "completed/80-squadron-cohesion-presence-identity-and-contextual-comms.md",
+    "completed/79-galactic-map-navigation-routes-and-journal-layers.md",
+    "completed/77-dedicated-engineering-tab.md",
+    "completed/76-dedicated-missions-tab.md",
+    "completed/75-depot-plan-linking.md",
+    "completed/70-field-manual-to-archive.md",
+    "completed/69-app-based-journal-query-and-ai-toolset.md",
+    "completed/68-dynamic-active-system-labels-and-body-prefix-sweep.md",
+    "completed/67-roster-declutter-and-telemetry-relocation.md",
+    "completed/50-galactic-map-expansion-colony-reach-and-factions.md",
+    "research/elite-dangerous/elite-data-tendrils-and-research-gaps.md",
+    "backlog/76-dedicated-missions-tab.md",
+    "backlog/83-split-construction-into-planning-and-hauling-pipeline.md",
+    "backlog/80-squadron-cohesion-presence-identity-and-contextual-comms.md",
+    "backlog/78-unified-corporation-contribution-rewards-promotions.md",
+    "backlog/69-app-based-journal-query-and-ai-toolset.md",
     "backlog/67-roster-declutter-and-telemetry-relocation.md",
-    "backlog/66-colony-plan-stage-and-era-completion-tracking.md",
-    "completed/53-release-ready-mcp-cli-and-view-control.md",
-    "research/real-world/stem/stem-nasa-and-university-reference-vault.md",
-    "research/README.md",
-    "backlog/56-ai-toolset-cli-hardening-and-bridge-test-coverage.md",
-    "backlog/54-backend-stability-e2ee-sync-main-thread-and-diagnostics.md",
-    "backlog/55-frontend-shell-view-consistency-and-error-surfacing.md",
-    "backlog/53-release-ready-mcp-cli-and-view-control.md",
     "backlog/50-galactic-map-expansion-colony-reach-and-factions.md",
-    "backlog/65-experimental-cockpit-themes-and-visual-depth.md",
-    "completed/17-integration-seams-and-v1-2-plan.md",
-    "completed/13-social-e2ee-realtime-voip.md",
-    "completed/18-squadron-factions-and-dynamic-systems.md",
-    "completed/20-recursive-2d-orrery-and-multi-system-cloud-sync.md",
-    "completed/19-hip-88536-multi-system-switching-and-journal-intake.md",
-    "completed/00-ai-relic-v1-foundation-roadmap.md",
-    "backlog/13-social-e2ee-realtime-voip.md",
-    "backlog/18-squadron-factions-and-dynamic-systems.md",
-    "backlog/19-hip-88536-multi-system-switching-and-journal-intake.md",
-    "backlog/20-recursive-2d-orrery-and-multi-system-cloud-sync.md",
-    "_scratch/scratch.md"
+    "Plans.base"
   ]
 }

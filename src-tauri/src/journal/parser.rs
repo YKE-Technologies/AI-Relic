@@ -106,6 +106,8 @@ pub fn run_pending_backfills(conn: &Connection, dir: &Path) -> Result<usize, Str
         .is_none();
     let need_hangar = !db::get_setting_bool(conn, db::HANGAR_BACKFILL_KEY).unwrap_or(false);
     let need_bgs = !db::get_setting_bool(conn, db::BGS_MISSIONS_BACKFILL_KEY).unwrap_or(false);
+    let need_mission_rewards =
+        !db::get_setting_bool(conn, db::MISSIONS_REWARDS_BACKFILL_KEY).unwrap_or(false);
     let need_col =
         !db::get_setting_bool(conn, db::COLONIZATION_TIMELINE_BACKFILL_KEY).unwrap_or(false);
     let need_career = !db::get_setting_bool(conn, db::CAREER_BACKFILL_KEY).unwrap_or(false);
@@ -124,10 +126,12 @@ pub fn run_pending_backfills(conn: &Connection, dir: &Path) -> Result<usize, Str
     .unwrap_or(false);
     let need_on_foot_crew = !db::get_setting_bool(conn, db::ON_FOOT_CREW_BACKFILL_KEY).unwrap_or(false);
     let need_cost_ledger = !db::get_setting_bool(conn, db::COST_LEDGER_BACKFILL_KEY).unwrap_or(false);
+    let need_galaxy_journal =
+        !db::get_setting_bool(conn, db::GALAXY_JOURNAL_BACKFILL_KEY).unwrap_or(false);
 
     let pending_count = [
-        need_nav, need_hangar, need_bgs, need_col, need_career, need_eng, need_inc, need_npc,
-        need_screenshots, need_carrier_jumps, need_on_foot_crew, need_cost_ledger,
+        need_nav, need_hangar, need_bgs, need_mission_rewards, need_col, need_career, need_eng, need_inc, need_npc,
+        need_screenshots, need_carrier_jumps, need_on_foot_crew, need_cost_ledger, need_galaxy_journal,
     ]
     .iter()
     .filter(|&&b| b)
@@ -148,6 +152,8 @@ pub fn run_pending_backfills(conn: &Connection, dir: &Path) -> Result<usize, Str
     }
     if need_bgs {
         crate::journal::bgs_missions::reset_for_backfill(conn)?;
+    } else if need_mission_rewards {
+        db::ensure_bgs_missions_schema(conn)?;
     }
     if need_col {
         crate::journal::colonization_timeline::reset_for_backfill(conn)?;
@@ -175,6 +181,9 @@ pub fn run_pending_backfills(conn: &Connection, dir: &Path) -> Result<usize, Str
     }
     if need_cost_ledger {
         db::ensure_cost_ledger_schema(conn)?;
+    }
+    if need_galaxy_journal {
+        db::ensure_galaxy_journal_schema(conn)?;
     }
 
     let mut journal_files: Vec<String> = fs::read_dir(dir)
@@ -210,7 +219,8 @@ pub fn run_pending_backfills(conn: &Connection, dir: &Path) -> Result<usize, Str
                 if let Some(ev_name) = extract_event_name(trimmed) {
                     let want_nav = need_nav && crate::journal::nav_route::is_nav_route_event(ev_name);
                     let want_hangar = need_hangar && crate::journal::hangar::is_hangar_event(ev_name);
-                    let want_bgs = need_bgs && crate::journal::bgs_missions::is_bgs_mission_event(ev_name);
+                    let want_bgs = (need_bgs || need_mission_rewards)
+                        && crate::journal::bgs_missions::is_bgs_mission_event(ev_name);
                     let want_col_loc = need_col && crate::journal::colonization_timeline::is_location_event(ev_name);
                     let want_col_ev = need_col && crate::journal::colonization_timeline::is_colonization_timeline_event(ev_name);
                     let want_career = need_career && crate::journal::career::is_career_event(ev_name);
@@ -226,6 +236,8 @@ pub fn run_pending_backfills(conn: &Connection, dir: &Path) -> Result<usize, Str
                         && crate::journal::on_foot_crew::is_on_foot_crew_event(ev_name);
                     let want_cost_ledger = need_cost_ledger
                         && crate::journal::cost_ledger::is_cost_ledger_event(ev_name);
+                    let want_galaxy_journal = need_galaxy_journal
+                        && crate::journal::galaxy_journal::is_galaxy_journal_event(ev_name);
 
                     if want_nav
                         || want_hangar
@@ -241,6 +253,7 @@ pub fn run_pending_backfills(conn: &Connection, dir: &Path) -> Result<usize, Str
                         || want_carrier_jump
                         || want_on_foot_crew
                         || want_cost_ledger
+                        || want_galaxy_journal
                     {
                         if let Ok(ev) = serde_json::from_str::<Value>(trimmed) {
                             let ts = ev.get("timestamp").and_then(Value::as_str).unwrap_or("");
@@ -328,6 +341,11 @@ pub fn run_pending_backfills(conn: &Connection, dir: &Path) -> Result<usize, Str
                                     &tx, ev_name, &ev, ts,
                                 )?;
                             }
+                            if want_galaxy_journal && !ts.is_empty() {
+                                crate::journal::galaxy_journal::handle_event(
+                                    &tx, ev_name, &ev, ts,
+                                )?;
+                            }
                         }
                     }
                 }
@@ -348,9 +366,12 @@ pub fn run_pending_backfills(conn: &Connection, dir: &Path) -> Result<usize, Str
         let _ = crate::journal::hangar::read_modules_info_file(&fin_tx, dir);
         db::set_setting_bool(&fin_tx, db::HANGAR_BACKFILL_KEY, true)?;
     }
-    if need_bgs {
+    if need_bgs || need_mission_rewards {
         crate::journal::bgs_missions::save_ctx_pub(&fin_tx, &bgs_ctx)?;
-        db::set_setting_bool(&fin_tx, db::BGS_MISSIONS_BACKFILL_KEY, true)?;
+        if need_bgs {
+            db::set_setting_bool(&fin_tx, db::BGS_MISSIONS_BACKFILL_KEY, true)?;
+        }
+        db::set_setting_bool(&fin_tx, db::MISSIONS_REWARDS_BACKFILL_KEY, true)?;
     }
     if need_col {
         db::set_setting_bool(&fin_tx, db::COLONIZATION_TIMELINE_BACKFILL_KEY, true)?;
@@ -387,6 +408,9 @@ pub fn run_pending_backfills(conn: &Connection, dir: &Path) -> Result<usize, Str
     }
     if need_cost_ledger {
         db::set_setting_bool(&fin_tx, db::COST_LEDGER_BACKFILL_KEY, true)?;
+    }
+    if need_galaxy_journal {
+        db::set_setting_bool(&fin_tx, db::GALAXY_JOURNAL_BACKFILL_KEY, true)?;
     }
     fin_tx
         .commit()
@@ -659,6 +683,9 @@ fn bind_drop_target_to_body(
                 params![body_id, mid],
             )
             .map_err(|e| format!("bind dropped depot body: {e}"))?;
+        if dep_updated > 0 {
+            let _ = db::auto_link_depot(conn, mid);
+        }
         changed |= st_updated > 0 || dep_updated > 0;
     }
     let clean_name = drop_info.name.trim();
@@ -707,6 +734,22 @@ fn apply_journal_event(
     ) {
         if crate::journal::nav_route::handle_journal_event(conn, event_name, ev, &ts) {
             report.journal_changed = true;
+        }
+    }
+
+    // Plan 79: real journal cartography (visited_systems + recent_jumps from FSDJump/Location).
+    if crate::journal::galaxy_journal::is_galaxy_journal_event(event_name) {
+        match crate::journal::galaxy_journal::handle_event(conn, event_name, ev, &ts) {
+            Ok(changed) => report.journal_changed |= changed,
+            Err(e) => crate::diagnostics::log_line("WARN", "journal.galaxy", &format!("galaxy journal event {event_name} skipped: {e}")),
+        }
+    }
+
+    // Plan 80 (M80.1): local-only in-game wing auto-detection (WingJoin/WingAdd/WingLeave/WingInvite/Shutdown).
+    if crate::journal::wing::is_wing_event(event_name) {
+        match crate::journal::wing::handle_event(conn, event_name, ev, &ts) {
+            Ok(changed) => report.journal_changed |= changed,
+            Err(e) => crate::diagnostics::log_line("WARN", "journal.wing", &format!("wing event {event_name} skipped: {e}")),
         }
     }
 
@@ -1990,6 +2033,7 @@ fn register_docked_construction_depot(
             params![display_name, pilot.current_body_id, pilot.cmdr_name, ts, market_id],
         )
         .map_err(|e| format!("update docked depot stub {market_id}: {e}"))?;
+        let _ = db::auto_link_depot(conn, market_id);
         return Ok(true);
     }
 
@@ -2010,6 +2054,7 @@ fn register_docked_construction_depot(
         ],
     )
     .map_err(|e| format!("insert docked depot stub {market_id}: {e}"))?;
+    let _ = db::auto_link_depot(conn, market_id);
     Ok(true)
 }
 
@@ -2167,6 +2212,11 @@ fn handle_construction_depot(
         ],
     )
     .map_err(|e| format!("upsert active_depot {market_id}: {e}"))?;
+
+    let _ = db::auto_link_depot(conn, market_id);
+    if complete && !failed {
+        let _ = db::mark_linked_plan_built(conn, market_id);
+    }
 
     Ok(true)
 }
@@ -2566,11 +2616,15 @@ fn mark_matching_depot_completed_if_permanent(
     mid: i64,
     ts: &str,
 ) -> Result<(), String> {
-    conn.execute(
-        "UPDATE active_depots SET complete = 1, progress = 1.0, updated_at = ?1 WHERE market_id = ?2 AND complete = 0",
-        params![ts, mid],
-    )
-    .map_err(|e| format!("mark depot complete {mid}: {e}"))?;
+    let updated = conn
+        .execute(
+            "UPDATE active_depots SET complete = 1, progress = 1.0, updated_at = ?1 WHERE market_id = ?2 AND complete = 0",
+            params![ts, mid],
+        )
+        .map_err(|e| format!("mark depot complete {mid}: {e}"))?;
+    if updated > 0 {
+        let _ = db::mark_linked_plan_built(conn, mid);
+    }
     Ok(())
 }
 

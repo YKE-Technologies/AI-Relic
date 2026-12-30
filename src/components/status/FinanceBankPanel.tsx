@@ -319,7 +319,7 @@ export function FinanceBankPanel() {
             {formatCr(data?.netTradeProfit ?? 0)}
           </div>
           <div className="text-micro text-ink-tertiary">
-            {data?.tradeCount ?? 0} market transactions logged
+            {data?.tradeCount ?? 0} trades{(data?.netTradeProfit ?? 0) < 0 ? " · incl. colony depot buys" : " logged"}
           </div>
         </div>
 

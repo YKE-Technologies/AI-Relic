@@ -1,11 +1,13 @@
 import { useMemo, useState } from "react";
 import { Building2, ChevronDown, ChevronRight } from "lucide-react";
 import type { StationInfo } from "../../lib/types";
+import { useAppStore } from "../../store/appStore";
 
 interface Props {
   stations: StationInfo[];
-  collapsed: boolean;
-  onToggleCollapse: () => void;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
+  collapsible?: boolean;
 }
 
 export const ECONOMY_COLORS: Record<string, string> = {
@@ -40,9 +42,13 @@ export function economyColor(name: string): string {
 
 export function StationEconomiesPanel({
   stations,
-  collapsed,
+  collapsed = false,
   onToggleCollapse,
+  collapsible = true,
 }: Props) {
+  const activeSystemName = useAppStore(
+    (s) => s.snapshot?.systemName ?? "HIP 88323"
+  );
   const [filterEconomy, setFilterEconomy] = useState<string>("all");
 
   const availableEconomies = useMemo(() => {
@@ -77,31 +83,48 @@ export function StationEconomiesPanel({
     });
   }, [stations, filterEconomy]);
 
+  const isCollapsed = collapsible ? collapsed : false;
+
   return (
     <section className="bg-surface-panel border border-hairline">
-      <button
-        type="button"
-        onClick={onToggleCollapse}
-        className="w-full px-4 py-2.5 flex items-center justify-between border-b border-hairline hover:bg-surface-elevated/60 transition-colors cursor-pointer"
-      >
-        <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.16em] text-ink">
-          {collapsed ? (
-            <ChevronRight className="w-3.5 h-3.5 text-ink-secondary" />
-          ) : (
-            <ChevronDown className="w-3.5 h-3.5 text-ink-secondary" />
-          )}
-          <Building2 className="w-3.5 h-3.5 text-status-active" />
-          <span>
-            Live Station Economies &amp; Services ({sortedStations.length}
-            {filterEconomy !== "all" ? ` / ${stations.length}` : ""})
+      {collapsible && onToggleCollapse ? (
+        <button
+          type="button"
+          onClick={onToggleCollapse}
+          className="w-full px-4 py-2.5 flex items-center justify-between border-b border-hairline hover:bg-surface-elevated/60 transition-colors cursor-pointer"
+        >
+          <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.16em] text-ink">
+            {isCollapsed ? (
+              <ChevronRight className="w-3.5 h-3.5 text-ink-secondary" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5 text-ink-secondary" />
+            )}
+            <Building2 className="w-3.5 h-3.5 text-status-active" />
+            <span>
+              Live Station Economies &amp; Services ({sortedStations.length}
+              {filterEconomy !== "all" ? ` / ${stations.length}` : ""})
+            </span>
+          </div>
+          <span className="text-micro font-mono-tabular text-ink-secondary">
+            Live station economies captured on Docked / Location
+          </span>
+        </button>
+      ) : (
+        <div className="w-full px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-hairline">
+          <div className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.16em] text-ink">
+            <Building2 className="w-3.5 h-3.5 text-status-active" />
+            <span>
+              Live Station Economies &amp; Services ({sortedStations.length}
+              {filterEconomy !== "all" ? ` / ${stations.length}` : ""})
+            </span>
+          </div>
+          <span className="text-micro font-mono-tabular text-ink-secondary">
+            Live station economies captured on Docked / Location
           </span>
         </div>
-        <span className="text-micro font-mono-tabular text-ink-secondary">
-          Exact `StationEconomies` captured on Docked / Location
-        </span>
-      </button>
+      )}
 
-      {!collapsed && (
+      {!isCollapsed && (
         <div className="p-3.5 space-y-3">
           {/* Quick Economy Filter Strip */}
           {availableEconomies.length > 1 && (
@@ -140,8 +163,8 @@ export function StationEconomiesPanel({
 
           {sortedStations.length === 0 ? (
             <div className="bg-surface-canvas border border-hairline p-4 text-xs text-ink-secondary">
-              No permanent stations recorded in HIP 88323 yet. Dock at any station or
-              planetary port to capture its exact `StationEconomies` split and services.
+              No permanent stations recorded in {activeSystemName} yet. Dock at any station or
+              planetary port to capture its live economy split and services.
             </div>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">

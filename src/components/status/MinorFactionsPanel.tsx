@@ -14,6 +14,8 @@ import {
   buildInfluenceSeries,
   classifyBgsStateTone,
 } from "../../lib/status/factionsEconomy";
+import { useAppStore } from "../../store/appStore";
+import { QuietDeltaBadge } from "../ui";
 
 interface Props {
   bgs: SystemBgsSnapshot | null;
@@ -44,6 +46,9 @@ export function MinorFactionsPanel({
   collapsed,
   onToggleCollapse,
 }: Props) {
+  const activeSystemName = useAppStore(
+    (s) => s.snapshot?.systemName ?? "HIP 88323"
+  );
   const { factions, alerts } = useMemo(
     () => analyzeFactions(bgs, history),
     [bgs, history]
@@ -259,19 +264,7 @@ export function MinorFactionsPanel({
 
                       <div className="flex items-center gap-2.5 font-mono-tabular shrink-0">
                         {fac.deltaPct !== null && (
-                          <span
-                            className={`text-micro px-1.5 py-0.5 border ${
-                              fac.deltaPct > 0
-                                ? "border-status-complete/40 bg-status-complete/10 text-status-complete"
-                                : fac.deltaPct < 0
-                                  ? "border-status-critical/40 bg-status-critical/10 text-status-warning"
-                                  : "border-hairline text-ink-tertiary"
-                            }`}
-                          >
-                            {fac.deltaPct > 0
-                              ? `+${fac.deltaPct.toFixed(1)}%`
-                              : `${fac.deltaPct.toFixed(1)}%`}
-                          </span>
+                          <QuietDeltaBadge value={fac.deltaPct} />
                         )}
                         <span className="text-sm font-semibold text-ink w-14 text-right">
                           {fac.influencePct.toFixed(1)}%
@@ -311,8 +304,10 @@ export function MinorFactionsPanel({
                         {fac.activeStates.length === 0 &&
                           fac.pendingStates.length === 0 &&
                           fac.recoveringStates.length === 0 && (
-                            <span className="px-1.5 py-0.5 text-micro border border-hairline text-ink-tertiary">
-                              {fac.factionState || "None"}
+                            <span className="text-micro text-ink-tertiary uppercase tracking-wider">
+                              {fac.factionState && fac.factionState !== "None"
+                                ? fac.factionState
+                                : "Steady"}
                             </span>
                           )}
                         {fac.activeStates.map((st) => (
@@ -490,7 +485,7 @@ export function MinorFactionsPanel({
                   1 daily BGS tick recorded (
                   {formatGalacticDayKey(history[0].dayKey)}). Multi-day
                   Influence trend lines appear automatically once 2+ UTC days of
-                  HIP 88323 jumps or logins are captured.
+                  {activeSystemName} jumps or logins are captured.
                 </span>
               </div>
             )

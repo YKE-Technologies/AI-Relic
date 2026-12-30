@@ -30,6 +30,7 @@ import {
   listPlannedNames,
   upsertPlannedName as persistUpsertPlannedName,
 } from "../lib/construction/plannedNamesStorage";
+import { IS_AI_CORE_BUILD } from "../lib/buildFlags";
 import { redirectViewForAiState, resolveAiEnabled } from "../lib/ai/zeroAiMode";
 import {
   clearPersistedChatEntries,
@@ -84,10 +85,47 @@ import {
   type MapNavState,
   type PreferredSystemMap,
 } from "../lib/galaxy/mapNav";
-import type { GalaxyCameraState } from "../lib/galaxy/types";
+import type { GalaxyCameraState, GalaxyMapPreset } from "../lib/galaxy/types";
 import { useToastStore } from "./toastStore";
 
 export type { SystemTransition, SystemTransitionPhase, MapNavState, PreferredSystemMap };
+
+export interface CommsDrawerTarget {
+  roomId: string;
+  roomKind: "channel" | "depot" | "dm";
+  peerId?: string | null;
+  title?: string;
+  subtitle?: string;
+  draft?: string;
+}
+
+export interface SourcingDrawerTarget {
+  name: string;
+  deficit: number;
+  availableDeficits?: Array<{
+    name: string;
+    deficit: number;
+    rewardCredits?: number;
+    missionCount?: number;
+  }>;
+  /** Optional star system name to anchor the LY search radius (e.g. mission turn-in system). */
+  referenceSystem?: string | null;
+  /** Optional context subtitle shown inside the universal sourcing drawer. */
+  contextLabel?: string | null;
+}
+
+export interface PlanningFocusRequest {
+  bodyId?: number | null;
+  slotKind?: "orbital" | "surface" | null;
+  marketId?: number | null;
+  stationName?: string | null;
+  inferredFacilityKey?: string | null;
+}
+
+export interface HaulingFocusRequest {
+  planId?: string | null;
+  marketId?: number | null;
+}
 
 export type MapProjectionMode = "compressed" | "true_scale";
 export type MapCameraMode = "perspective" | "isometric";
@@ -149,6 +187,9 @@ interface AppStoreState {
   /** Plan 39: multi-scale map navigation stack (Galaxy -> System -> Body). */
   mapNav: MapNavState;
 
+  /** Plan 79: declarative preset handoff from embeddable <GalaxyMapCard /> to full GalacticMapView. */
+  pendingGalaxyPreset: GalaxyMapPreset | null;
+
   /** Plan 62: opt-in auto-follow of the pilot's in-game star system (OFF by default). */
   autoFollowInGameSystem: boolean;
   /** Plan 62: non-blocking inline status when auto-follow skips or fails a system switch. */
@@ -177,6 +218,10 @@ interface AppStoreState {
   commsUnreadCount: number;
   commsUnreadByRoom: Record<string, number>;
   commsRealtimeNonce: number;
+  commsDrawer: CommsDrawerTarget | null;
+  sourcingDrawer: SourcingDrawerTarget | null;
+  pendingPlanningFocus: PlanningFocusRequest | null;
+  pendingHaulingFocus: HaulingFocusRequest | null;
   relicChatEntries: RelicChatEntry[];
 
   // 4D Map & Cartography state
@@ -268,6 +313,17 @@ interface AppStoreState {
   clearCommsUnread: (roomId?: string) => void;
   bumpCommsRealtime: () => void;
   openDirectMessage: (peerUserId: string) => void;
+  openCommsDrawer: (target: CommsDrawerTarget) => void;
+  closeCommsDrawer: () => void;
+  openDirectMessageInDrawer: (peerUserId: string, peerCmdrName?: string | null) => void;
+  openSourcingDrawer: (target: SourcingDrawerTarget) => void;
+  closeSourcingDrawer: () => void;
+  openPlanningWithFocus: (focus?: PlanningFocusRequest) => void;
+  consumePlanningFocus: () => PlanningFocusRequest | null;
+  openHaulingWithFocus: (focus?: HaulingFocusRequest) => void;
+  consumeHaulingFocus: () => HaulingFocusRequest | null;
+  openGalaxyWithPreset: (preset: GalaxyMapPreset) => void;
+  consumeGalaxyPreset: () => GalaxyMapPreset | null;
   getThermalMode: () => FusionThermalMode;
 
   // 4D Map actions
@@ -347,7 +403,7 @@ function initialRelicEntries(): RelicChatEntry[] {
     {
       id: "boot",
       role: "relic",
-      text: "Nadir (NDR-11) Containment Core online. Local transcripts stay on this machine. All 5 HIP 88323 sandbox tools are ready.",
+      text: "Nadir (NDR-11) Containment Core online. Local transcripts stay on this machine. All 10 sandbox tools are ready.",
       modeTag: "CONTAINMENT",
       ts: new Date().toISOString().slice(11, 19),
     },
@@ -375,6 +431,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   error: null,
   systemTransition: IDLE_SYSTEM_TRANSITION,
   mapNav: createInitialMapNavState(),
+  pendingGalaxyPreset: null,
   autoFollowInGameSystem: readBoolPref(AUTO_FOLLOW_SYSTEM_PREF_KEY, false),
   autoFollowStatus: null,
   lastEvaluatedInGameAddress: null,
@@ -415,6 +472,10 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   commsUnreadCount: 0,
   commsUnreadByRoom: {},
   commsRealtimeNonce: 0,
+  commsDrawer: null,
+  sourcingDrawer: null,
+  pendingPlanningFocus: null,
+  pendingHaulingFocus: null,
   relicChatEntries: restoredRelicEntries(),
 
   epochUtcS: Math.floor(Date.now() / 1000),
@@ -520,7 +581,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
           getJournalStatus(),
           getTrailblazersCatalog(),
           getAuthStatus(),
-          getAiCoreStatus(),
+          IS_AI_CORE_BUILD ? getAiCoreStatus() : Promise.resolve(null),
           getLiveTelemetry(),
         ]);
       set((s) => {
@@ -960,7 +1021,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
         getSystemSnapshot(get().activeLayer),
         getJournalStatus(),
         getAuthStatus(),
-        getAiCoreStatus(),
+        IS_AI_CORE_BUILD ? getAiCoreStatus() : Promise.resolve(null),
       ]);
       let droppedSnapshot = seqBefore !== activeSwitchSeq;
       set((s) => {
@@ -1054,8 +1115,15 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
           };
         }
       }
+      const nextSourcingDrawer =
+        target !== s.activeView ? null : s.sourcingDrawer;
       if (target !== "comms") {
-        return { activeView: target, settingsOpen: false, mapNav: nextMapNav };
+        return {
+          activeView: target,
+          settingsOpen: false,
+          mapNav: nextMapNav,
+          sourcingDrawer: nextSourcingDrawer,
+        };
       }
       const nextByRoom = { ...s.commsUnreadByRoom };
       if (s.activeCommsRoomId) {
@@ -1068,6 +1136,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       return {
         activeView: target,
         settingsOpen: false,
+        sourcingDrawer: nextSourcingDrawer,
         mapNav: nextMapNav,
         commsUnreadByRoom: nextByRoom,
         commsUnreadCount: total,
@@ -1401,6 +1470,79 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
         commsUnreadByRoom: nextByRoom,
       };
     }),
+
+  openCommsDrawer: (target) =>
+    set((s) => {
+      const nextByRoom = { ...s.commsUnreadByRoom };
+      const removed = nextByRoom[target.roomId] ?? 0;
+      delete nextByRoom[target.roomId];
+      return {
+        commsDrawer: target,
+        commsUnreadCount: Math.max(0, s.commsUnreadCount - removed),
+        commsUnreadByRoom: nextByRoom,
+      };
+    }),
+
+  closeCommsDrawer: () => set({ commsDrawer: null }),
+
+  openSourcingDrawer: (target) => set({ sourcingDrawer: target }),
+
+  closeSourcingDrawer: () => set({ sourcingDrawer: null }),
+
+  openPlanningWithFocus: (focus) =>
+    set({
+      activeView: "planning",
+      pendingPlanningFocus: focus ?? null,
+    }),
+
+  consumePlanningFocus: () => {
+    const cur = get().pendingPlanningFocus;
+    if (cur) set({ pendingPlanningFocus: null });
+    return cur;
+  },
+
+  openHaulingWithFocus: (focus) =>
+    set({
+      activeView: "hauling",
+      pendingHaulingFocus: focus ?? null,
+    }),
+
+  consumeHaulingFocus: () => {
+    const cur = get().pendingHaulingFocus;
+    if (cur) set({ pendingHaulingFocus: null });
+    return cur;
+  },
+
+  openDirectMessageInDrawer: (peerUserId, peerCmdrName) =>
+    set((s) => {
+      const myId = s.snapshot?.activeProfile?.userId ?? "local:default";
+      const pair = [myId, peerUserId].sort();
+      const dmRoom = `dm:${pair[0]}__${pair[1]}`;
+      const nextByRoom = { ...s.commsUnreadByRoom };
+      const removed = nextByRoom[dmRoom] ?? 0;
+      delete nextByRoom[dmRoom];
+      return {
+        commsDrawer: {
+          roomId: dmRoom,
+          roomKind: "dm",
+          peerId: peerUserId,
+          title: peerCmdrName ? `E2EE DM · CMDR ${peerCmdrName}` : "Encrypted DM",
+          subtitle: "End-to-end encrypted direct channel",
+        },
+        commsUnreadCount: Math.max(0, s.commsUnreadCount - removed),
+        commsUnreadByRoom: nextByRoom,
+      };
+    }),
+  openGalaxyWithPreset: (preset) =>
+    set({
+      pendingGalaxyPreset: preset,
+      activeView: "galaxy",
+    }),
+  consumeGalaxyPreset: () => {
+    const cur = get().pendingGalaxyPreset;
+    if (cur) set({ pendingGalaxyPreset: null });
+    return cur;
+  },
 
   getThermalMode: () => {
     const state = get();

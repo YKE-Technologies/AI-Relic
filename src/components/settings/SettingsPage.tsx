@@ -32,6 +32,7 @@ import {
   syncGlobalState,
 } from "../../lib/ipc";
 import { useCollapsibleSet } from "../../lib/useCollapsible";
+import { APP_BUILD_PROFILE, IS_DEV_BRIDGE_BUILD } from "../../lib/buildFlags";
 import { shouldListAiCoreSettingsTab } from "../../lib/ai/zeroAiMode";
 import { DiagnosticsPanel } from "./DiagnosticsPanel";
 import { ControlBridgePanel } from "./ControlBridgePanel";
@@ -349,7 +350,27 @@ export function SettingsPage() {
               {!showingOverview && settingsTab === "appearance" && <UiCustomizationPanel />}
               {!showingOverview && settingsTab === "diagnostics" && (
                 <>
-                  <ControlBridgePanel />
+                  <div className="relic-panel relic-hud-frame px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-caption">
+                    <span className="uppercase tracking-[0.14em] text-ink-secondary">
+                      Build Isolation Profile
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 border uppercase ${
+                        APP_BUILD_PROFILE === "main"
+                          ? "border-status-complete/55 bg-status-complete/15 text-status-complete"
+                          : APP_BUILD_PROFILE === "lab"
+                            ? "border-status-active/55 bg-status-active/15 text-status-active"
+                            : "border-accent/55 bg-accent/15 text-accent-hi"
+                      }`}
+                    >
+                      {APP_BUILD_PROFILE === "main"
+                        ? "Main Release · Zero-AI Isolated"
+                        : APP_BUILD_PROFILE === "lab"
+                          ? "Lab Build · AI + Bridge Compiled"
+                          : "Dev Build · Bridge Compiled · AI Excluded"}
+                    </span>
+                  </div>
+                  {IS_DEV_BRIDGE_BUILD && <ControlBridgePanel />}
                   <DiagnosticsPanel />
                 </>
               )}
@@ -870,7 +891,7 @@ export function SettingsPage() {
       )}
 
       {/* Phase 7: Opt-In Local AI Relic Core (Strictly OFF by default) */}
-      {!showingOverview && settingsTab === "ai" && (
+      {!showingOverview && shouldListAiCoreSettingsTab() && settingsTab === "ai" && (
       <section className="relic-panel relic-hud-frame p-4 space-y-3 font-mono-tabular">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button

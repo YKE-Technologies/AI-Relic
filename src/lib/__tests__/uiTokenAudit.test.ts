@@ -53,4 +53,19 @@ describe("Plan 74 M74.6: Universal UI token & typography static audit", () => {
     expect(css).not.toMatch(/html\[data-ui-palette\]:not\(\[data-ui-palette="fusion"\]\)\s+\.bg-\\\[\\#07080B\\\]/);
     expect(css.toLowerCase()).not.toContain("starfield");
   });
+
+  it("Plan 85 M85.1: prevents hardcoded paletteSpec.barClass/textClass leaks and hardcoded scrollbar hex", () => {
+    const leaks: string[] = [];
+    for (const f of files) {
+      const src = readFileSync(f, "utf8");
+      if (/\b(barClass|textClass|getPaletteSpec)\b/.test(src)) {
+        leaks.push(relative(root, f));
+      }
+    }
+    expect(leaks).toEqual([]);
+
+    const css = readFileSync(join(root, "styles/tokens.css"), "utf8");
+    expect(css).toContain("scrollbar-color: var(--relic-border) var(--relic-void);");
+    expect(css).not.toContain("scrollbar-color: #242936 #090a0d;");
+  });
 });

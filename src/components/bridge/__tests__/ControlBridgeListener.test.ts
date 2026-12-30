@@ -124,7 +124,7 @@ describe("Plan 56 M56.2 — ControlBridgeListener component & request dispatch",
     let currentTab = "active";
     const unregister = registerPageSubTab(
       "mining",
-      ["active", "sites", "materials", "engineering"],
+      ["active", "sites", "materials"],
       () => currentTab,
       (next) => {
         currentTab = next;
@@ -134,18 +134,18 @@ describe("Plan 56 M56.2 — ControlBridgeListener component & request dispatch",
     await dispatchControlBridgeRequest({
       requestId: "req-nav-1",
       kind: "navigate_view",
-      args: { view: "mining", subTab: "engineering" },
+      args: { view: "mining", subTab: "materials" },
     });
 
     expect(useAppStore.getState().activeView).toBe("mining");
-    expect(currentTab).toBe("engineering");
+    expect(currentTab).toBe("materials");
     expect(ipcMocks.replyControlBridgeRequest).toHaveBeenCalledWith(
       "req-nav-1",
       true,
       expect.objectContaining({
         requested: "mining",
         activeView: "mining",
-        subTab: "engineering",
+        subTab: "materials",
         settled: true,
       })
     );

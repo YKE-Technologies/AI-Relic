@@ -21,12 +21,18 @@ export type BridgeMapScale = "galaxy" | "system" | "planetary";
 
 export const VALID_NAV_SECTIONS: readonly NavSection[] = [
   "dashboard",
+  "missions",
+  "passengers",
+  "trade",
   "galaxy",
   "orrery2d",
   "map3d",
   "planetary",
+  "planning",
+  "hauling",
   "construction",
   "mining",
+  "engineering",
   "commodities",
   "carriers",
   "factions",
@@ -67,10 +73,14 @@ export const VALID_MAP_SCALES: readonly BridgeMapScale[] = [
  * Profile & Roster share ProfileRosterPage (`profile` / `roster`).
  */
 export const KNOWN_PAGE_SUB_TABS: Readonly<Record<string, readonly string[]>> = {
-  construction: ["hauling", "planning", "timeline", "manual"],
-  mining: ["active", "sites", "materials", "engineering"],
+  construction: ["hauling", "planning", "timeline"],
+  hauling: ["depots", "timeline"],
+  mining: ["active", "sites", "materials"],
   economy: ["sliders", "matrix", "markets", "finance"],
   factions: ["roster", "conflicts", "states"],
+  missions: ["active", "history", "bgs"],
+  trade: ["desk", "book", "treasury", "macro"],
+  squadron: ["initiatives", "chronicle", "charter", "contributions"],
   commodities: ["commodities", "modules", "ships"],
   profile: ["loadout", "hangar", "security", "my_profile", "roster"],
   // Plan 53 F4: the roster page only shows the roster; profile panes live on "profile".
@@ -83,6 +93,7 @@ export const KNOWN_PAGE_SUB_TABS: Readonly<Record<string, readonly string[]>> = 
     "beacons",
     "codex",
     "npc_encounters",
+    "field_manual",
   ],
   settings: VALID_SETTINGS_TABS,
 };
@@ -165,9 +176,36 @@ export function validateNavigateRequest(
   }
 
   let subTab: string | null = null;
+  let promotedView: NavSection | null = null;
+  let promotedReason: string | null = null;
   if (req.subTab != null && String(req.subTab).trim() !== "") {
     const rawSub = String(req.subTab).trim();
-    if (rawView === "settings") {
+    // Plan 77 D4: Legacy `mining --tab engineering` redirects to the dedicated `engineering` view.
+    if (rawView === "mining" && rawSub === "engineering") {
+      promotedView = "engineering";
+      promotedReason = "Engineering promoted to top-level view";
+    } else if (rawView === "missions" && rawSub === "passengers") {
+      // Plan 81: Legacy `missions --tab passengers` redirects to the dedicated `passengers` view.
+      promotedView = "passengers";
+      promotedReason = "Passengers promoted to top-level view";
+    } else if (rawView === "missions" && rawSub === "missions") {
+      // Plan 81: Legacy `missions --tab missions` maps cleanly to `active`.
+      subTab = "active";
+    } else if (rawView === "construction" && rawSub === "planning") {
+      // Plan 83: Legacy `construction --tab planning` redirects to dedicated `planning` view.
+      promotedView = "planning";
+      promotedReason = "Planning promoted to top-level view";
+    } else if (rawView === "construction" && rawSub === "timeline") {
+      // Plan 83: Legacy `construction --tab timeline` redirects to `hauling` -> `timeline`.
+      promotedView = "hauling";
+      promotedReason = "Timeline moved under dedicated Hauling view";
+      subTab = "timeline";
+    } else if (rawView === "construction" && rawSub === "hauling") {
+      // Plan 83: Legacy `construction --tab hauling` redirects to dedicated `hauling` view.
+      promotedView = "hauling";
+      promotedReason = "Hauling promoted to top-level view";
+      subTab = "depots";
+    } else if (rawView === "settings") {
       if (!isValidSettingsTab(rawSub)) {
         return {
           ok: false,
@@ -194,9 +232,13 @@ export function validateNavigateRequest(
     }
   }
 
-  const resolvedView = redirectViewForAiState(rawView, aiEnabled);
+  const candidateView = promotedView ?? rawView;
+  const resolvedView = redirectViewForAiState(candidateView, aiEnabled);
   const redirected = resolvedView !== rawView;
-  const redirectReason = redirected ? "Zero-AI Mode" : null;
+  const redirectReason =
+    resolvedView !== candidateView
+      ? "Zero-AI Mode"
+      : promotedReason;
 
   const systemName =
     req.systemName != null && String(req.systemName).trim() !== ""

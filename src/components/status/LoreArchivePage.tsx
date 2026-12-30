@@ -18,6 +18,8 @@ import { searchLoreCrossRef } from "../../lib/ipc";
 import { shareOpsCardToComms } from "../../lib/comms/shareCard";
 import { useBridgeSubTab } from "../../lib/bridge/useBridgeSubTab";
 import { usePersistedSubTab } from "../../lib/shell/subTabMemory";
+import { evaluateConstructionPlan } from "../../lib/trailblazers/planner";
+import { useAppStore } from "../../store/appStore";
 import type { CrossRefHit, CrossRefSearchResult } from "../../lib/types";
 
 const TimelineView = lazy(() =>
@@ -38,6 +40,11 @@ const CodexPage = lazy(() =>
 const NpcEncountersTab = lazy(() =>
   import("./NpcEncountersTab").then((m) => ({ default: m.NpcEncountersTab }))
 );
+const FieldManualTab = lazy(() =>
+  import("../construction/FieldManualTab").then((m) => ({
+    default: m.FieldManualTab,
+  }))
+);
 
 type ArchiveSubTab =
   | "timeline"
@@ -46,7 +53,8 @@ type ArchiveSubTab =
   | "galnet"
   | "beacons"
   | "codex"
-  | "npc_encounters";
+  | "npc_encounters"
+  | "field_manual";
 const ARCHIVE_TABS: readonly ArchiveSubTab[] = [
   "timeline",
   "crossref",
@@ -55,6 +63,7 @@ const ARCHIVE_TABS: readonly ArchiveSubTab[] = [
   "beacons",
   "codex",
   "npc_encounters",
+  "field_manual",
 ];
 type SourceFilter =
   | "all"
@@ -125,6 +134,17 @@ function sourceBadge(src: CrossRefHit["source"]): {
 }
 
 export function LoreArchivePage() {
+  const catalog = useAppStore((s) => s.catalog);
+  const snapshot = useAppStore((s) => s.snapshot);
+  const ledger = useMemo(() => {
+    if (!catalog) return null;
+    return evaluateConstructionPlan(
+      snapshot?.plans ?? [],
+      catalog,
+      snapshot?.bodies ?? []
+    );
+  }, [snapshot?.plans, snapshot?.bodies, catalog]);
+
   const [subTab, setSubTab] = usePersistedSubTab<ArchiveSubTab>(
     "archive",
     "crossref",
@@ -222,6 +242,7 @@ export function LoreArchivePage() {
               ["beacons", "Tourist Beacons", Radio],
               ["codex", "Codex", BookOpen],
               ["npc_encounters", "NPC Encounters", Radar],
+              ["field_manual", "Field Manual", FileText],
             ] as const
           ).map(([id, label, Icon], idx) => (
             <button
@@ -260,6 +281,13 @@ export function LoreArchivePage() {
           {subTab === "beacons" && <TouristBeaconsPage />}
           {subTab === "codex" && <CodexPage />}
           {subTab === "npc_encounters" && <NpcEncountersTab />}
+          {subTab === "field_manual" && (
+            <div className="flex-1 min-h-0 overflow-y-auto relic-page-pad">
+              <div className="max-w-[1680px] mx-auto w-full">
+                <FieldManualTab catalog={catalog} ledger={ledger} />
+              </div>
+            </div>
+          )}
         </Suspense>
       ) : (
       <>
@@ -395,33 +423,35 @@ export function LoreArchivePage() {
                 const badge = sourceBadge(active.source);
                 return (
                   <article className="flex flex-col bg-surface-panel/92 border border-line-strong shadow-[0_12px_36px_rgba(0,0,0,0.45)]">
-                    <div className="px-5 py-3 border-b border-hairline bg-surface-elevated/90 flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-micro uppercase tracking-[0.16em]">
-                      <span className={badge.color}>{active.subtitle}</span>
-                      <div className="flex items-center gap-2">
+                    <div className="px-5 py-3 border-b border-hairline bg-surface-elevated/90 flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-micro uppercase tracking-[0.14em]">
+                      <span className={`${badge.color} truncate`}>{active.subtitle}</span>
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
+                          title="Copy formatted citation"
                           onClick={() => {
                             const cite = `[${badge.label}] ${active.title} (${active.subtitle})\n${active.body.slice(0, 280)}${active.body.length > 280 ? "..." : ""}`;
                             void navigator.clipboard.writeText(cite);
                             setCopiedCite(true);
                             window.setTimeout(() => setCopiedCite(false), 1600);
                           }}
-                          className="px-2 py-0.5 border border-line-strong bg-surface-canvas text-ink-secondary hover:text-ink hover:border-status-complete inline-flex items-center gap-1 cursor-pointer"
+                          className="px-2 py-0.5 border border-line-strong bg-surface-canvas text-ink-secondary hover:text-ink hover:border-status-complete inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
                         >
                           {copiedCite ? (
                             <>
-                              <Check className="w-3 h-3 text-status-complete" />
+                              <Check className="w-3 h-3 text-status-complete shrink-0" />
                               <span className="text-status-complete">Copied</span>
                             </>
                           ) : (
                             <>
-                              <Copy className="w-3 h-3" />
-                              <span>Copy Citation</span>
+                              <Copy className="w-3 h-3 shrink-0" />
+                              <span>Cite</span>
                             </>
                           )}
                         </button>
                         <button
                           type="button"
+                          title="Share dossier card to #colony-ops"
                           onClick={() =>
                             void shareOpsCardToComms({
                               roomId: "channel:colony-ops",
@@ -431,12 +461,12 @@ export function LoreArchivePage() {
                               jumpView: "archive",
                             })
                           }
-                          className="px-2 py-0.5 border border-accent/50 bg-accent/12 text-accent-hi hover:bg-accent/25 inline-flex items-center gap-1 cursor-pointer"
+                          className="px-2 py-0.5 border border-accent/50 bg-accent/12 text-accent-hi hover:bg-accent/25 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
                         >
-                          <Send className="w-3 h-3" />
-                          <span>Share to Comms</span>
+                          <Send className="w-3 h-3 shrink-0" />
+                          <span>Share</span>
                         </button>
-                        <span className={`px-2 py-0.5 border ${badge.border} ${badge.color}`}>
+                        <span className={`px-2 py-0.5 border whitespace-nowrap ${badge.border} ${badge.color}`}>
                           {badge.label}
                         </span>
                       </div>
@@ -446,7 +476,7 @@ export function LoreArchivePage() {
                         {active.title}
                       </h2>
                     </div>
-                    <div className="p-6 text-body leading-7 text-ink whitespace-pre-wrap">
+                    <div className="p-6 text-body leading-7 text-ink whitespace-pre-wrap relic-prose">
                       {active.source === "beacon"
                         ? active.body.replace(/\s*\/\s*/g, "\n\n")
                         : active.body}

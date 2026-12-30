@@ -1126,7 +1126,12 @@ export function RelicChatPage() {
             </button>
             <button
               type="button"
-              onClick={() => runRailTool("Inspect staged HIP 88323 carriers", "query_carrier_staging")}
+              onClick={() =>
+                runRailTool(
+                  `Inspect staged ${snapshot?.systemName ?? "HIP 88323"} carriers`,
+                  "query_carrier_staging"
+                )
+              }
               className="w-full px-2.5 py-1.5 border border-hairline bg-surface-canvas text-ink hover:border-accent flex items-center gap-2 cursor-pointer"
             >
               <Ship className="w-3.5 h-3.5 text-accent-hi shrink-0" />

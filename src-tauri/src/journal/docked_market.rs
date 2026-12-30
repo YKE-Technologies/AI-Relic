@@ -112,6 +112,78 @@ pub fn parse_market_json(raw: &str) -> Option<StationMarketSnapshot> {
     })
 }
 
+/// Plan 82 (M82.1): Parses a full two-sided `Market.json` document retaining BOTH
+/// Ask (BuyPrice/Stock) and Bid (SellPrice/Demand) plus MeanPrice/Producer/Consumer.
+pub fn parse_two_sided_market_json(raw: &str) -> Option<db::TwoSidedMarketSnapshot> {
+    if raw.trim().is_empty() {
+        return None;
+    }
+    let val: Value = serde_json::from_str(raw).ok()?;
+    let market_id = val.get("MarketID").and_then(Value::as_i64)?;
+    let mut items: Vec<db::TwoSidedMarketItem> = val
+        .get("Items")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|item| {
+                    let raw_name = item.get("Name").and_then(Value::as_str)?;
+                    let symbol = normalize_commodity_symbol(raw_name);
+                    if symbol.is_empty() {
+                        return None;
+                    }
+                    let stock = item.get("Stock").and_then(Value::as_i64).unwrap_or(0);
+                    let demand = item.get("Demand").and_then(Value::as_i64).unwrap_or(0);
+                    let buy_price = item.get("BuyPrice").and_then(Value::as_i64).unwrap_or(0);
+                    let sell_price = item.get("SellPrice").and_then(Value::as_i64).unwrap_or(0);
+                    if stock <= 0 && demand <= 0 && buy_price <= 0 && sell_price <= 0 {
+                        return None;
+                    }
+                    let name = item
+                        .get("Name_Localised")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.trim().is_empty())
+                        .unwrap_or(raw_name)
+                        .to_string();
+                    Some(db::TwoSidedMarketItem {
+                        symbol,
+                        name,
+                        buy_price,
+                        sell_price,
+                        mean_price: item.get("MeanPrice").and_then(Value::as_i64).unwrap_or(0),
+                        stock,
+                        demand,
+                        stock_bracket: item
+                            .get("StockBracket")
+                            .and_then(Value::as_i64)
+                            .unwrap_or(0),
+                        demand_bracket: item
+                            .get("DemandBracket")
+                            .and_then(Value::as_i64)
+                            .unwrap_or(0),
+                        producer: item
+                            .get("Producer")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
+                        consumer: item
+                            .get("Consumer")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    items.sort_by(|a, b| a.symbol.cmp(&b.symbol));
+    Some(db::TwoSidedMarketSnapshot {
+        market_id,
+        station_name: str_field(&val, "StationName"),
+        station_type: str_field(&val, "StationType"),
+        star_system: str_field(&val, "StarSystem"),
+        timestamp: str_field(&val, "timestamp"),
+        items,
+    })
+}
+
 fn same_name(a: Option<&str>, b: Option<&str>) -> bool {
     match (a, b) {
         (Some(x), Some(y)) => x.trim().eq_ignore_ascii_case(y.trim()),
@@ -182,6 +254,10 @@ pub fn cache_market_file(conn: &Connection, dir: &Path) -> Result<bool, String> 
         return Ok(false);
     }
     let raw = fs::read_to_string(&path).map_err(|e| format!("read Market.json: {e}"))?;
+    // Plan 82: persist full two-sided order book & delta ticks alongside the legacy buyable cache.
+    if let Some(two_sided) = parse_two_sided_market_json(&raw) {
+        let _ = db::upsert_two_sided_market_quotes(conn, &two_sided);
+    }
     match parse_market_json(&raw) {
         Some(snap) => store_cached_market(conn, &snap),
         None => Ok(false),

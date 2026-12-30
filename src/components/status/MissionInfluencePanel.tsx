@@ -144,14 +144,33 @@ function CargoProgress({ m }: { m: MissionRecord }) {
 export interface MissionInfluencePanelProps {
   /** "full" renders the Factions page ledger; "summary" renders the compact Squadron card. */
   variant?: "full" | "summary";
+  /** Hide Active/Recent/All mission lists when embedded in MissionsPage (which has dedicated Active & History tabs). */
+  hideMissionLists?: boolean;
+  /** Hide the panel's Rebuild button when the parent page already exposes Rebuild in its header. */
+  hideRebuildButton?: boolean;
 }
 
-export function MissionInfluencePanel({ variant = "full" }: MissionInfluencePanelProps) {
+export function MissionInfluencePanel({
+  variant = "full",
+  hideMissionLists = false,
+  hideRebuildButton = false,
+}: MissionInfluencePanelProps) {
   if (variant === "summary") return <SquadronMissionSummary />;
-  return <FullMissionLedger />;
+  return (
+    <FullMissionLedger
+      hideMissionLists={hideMissionLists}
+      hideRebuildButton={hideRebuildButton}
+    />
+  );
 }
 
-function FullMissionLedger() {
+function FullMissionLedger({
+  hideMissionLists = false,
+  hideRebuildButton = false,
+}: {
+  hideMissionLists?: boolean;
+  hideRebuildButton?: boolean;
+}) {
   const [windowKey, setWindowKey] = useState<MissionLedgerWindow>("7d");
   const [faction, setFaction] = useState("");
   const [system, setSystem] = useState("");
@@ -251,16 +270,18 @@ function FullMissionLedger() {
             <input type="checkbox" checked={showEstimate} onChange={(e) => setShowEstimate(e.target.checked)} />
             <span>Est. weight</span>
           </label>
-          <button
-            type="button"
-            onClick={() => void handleRebuild()}
-            disabled={rebuilding}
-            className="inline-flex items-center gap-1 px-2 py-1 border border-hairline bg-surface-canvas text-ink hover:border-accent disabled:opacity-50 cursor-pointer"
-            title="Rebuild the mission ledger from every journal on disk"
-          >
-            <RefreshCw className={`w-3 h-3 ${rebuilding ? "animate-spin" : ""}`} />
-            <span>{rebuilding ? "Rebuilding..." : "Rebuild from journals"}</span>
-          </button>
+          {!hideRebuildButton && (
+            <button
+              type="button"
+              onClick={() => void handleRebuild()}
+              disabled={rebuilding}
+              className="inline-flex items-center gap-1 px-2 py-1 border border-hairline bg-surface-canvas text-ink hover:border-accent disabled:opacity-50 cursor-pointer"
+              title="Rebuild the mission ledger from every journal on disk"
+            >
+              <RefreshCw className={`w-3 h-3 ${rebuilding ? "animate-spin" : ""}`} />
+              <span>{rebuilding ? "Rebuilding..." : "Rebuild from journals"}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -335,6 +356,8 @@ function FullMissionLedger() {
           </div>
         </div>
 
+        {!hideMissionLists && (
+        <>
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
           <div className="bg-surface-canvas border border-hairline">
             <div className="px-3 py-1.5 border-b border-hairline text-micro uppercase tracking-[0.14em] text-ink-secondary">
@@ -429,6 +452,8 @@ function FullMissionLedger() {
               </tbody>
             </table>
           </details>
+        )}
+        </>
         )}
       </div>
     </section>

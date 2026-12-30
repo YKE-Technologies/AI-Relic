@@ -18,8 +18,10 @@ import {
   X,
   Globe,
   HardDrive,
+  MessageSquareLock,
   Settings,
   User,
+  Users,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -57,7 +59,13 @@ export function TitleBar() {
   const setSignInModalOpen = useAppStore((s) => s.setSignInModalOpen);
   const activeLayer = useAppStore((s) => s.activeLayer);
   const setActiveLayer = useAppStore((s) => s.setActiveLayer);
+  const activeView = useAppStore((s) => s.activeView);
   const setActiveView = useAppStore((s) => s.setActiveView);
+  const liveTelemetry = useAppStore((s) => s.liveTelemetry);
+  const commsUnreadCount = useAppStore((s) => s.commsUnreadCount);
+  const commsDrawer = useAppStore((s) => s.commsDrawer);
+  const openCommsDrawer = useAppStore((s) => s.openCommsDrawer);
+  const closeCommsDrawer = useAppStore((s) => s.closeCommsDrawer);
   const switchManagedSystem = useAppStore((s) => s.switchManagedSystem);
   const applyAdoptedSnapshot = useAppStore((s) => s.applyAdoptedSnapshot);
   const autoFollowStatus = useAppStore((s) => s.autoFollowStatus);
@@ -514,8 +522,58 @@ export function TitleBar() {
         </div>
       </div>
 
-      {/* Right controls: Account Pill + Local/Global Layer Switch + Native Window Controls */}
+      {/* Right controls: Squadron Live Comms + Account Pill + Local/Global Layer Switch + Native Window Controls */}
       <div className="flex items-center h-full">
+        {(() => {
+          const remoteOnlineCount = (liveTelemetry?.remoteAnchors ?? []).filter(
+            (a) => !a.isSelf && a.mode !== "offline"
+          ).length;
+          const defaultRoom =
+            activeView === "construction" || activeView === "missions"
+              ? { id: "channel:hauling-dispatch", label: "#hauling-dispatch" }
+              : activeView === "carriers"
+                ? { id: "channel:carrier-traffic", label: "#carrier-traffic" }
+                : { id: "channel:colony-ops", label: "#colony-ops" };
+          const drawerOpen = Boolean(commsDrawer);
+          return (
+            <button
+              type="button"
+              onClick={() => {
+                if (drawerOpen) {
+                  closeCommsDrawer();
+                } else {
+                  openCommsDrawer({
+                    roomId: defaultRoom.id,
+                    roomKind: "channel",
+                    title: defaultRoom.label,
+                    subtitle: `${snapshot?.systemName ?? "HIP 88323"} · Quick Squadron Comms`,
+                  });
+                }
+              }}
+              title={`Squadron Comms Drawer (${remoteOnlineCount} online · ${commsUnreadCount} unread)`}
+              aria-label="Toggle contextual squadron comms drawer"
+              aria-expanded={drawerOpen}
+              className={`mr-2 inline-flex items-center gap-1.5 px-2 py-1 border text-caption font-mono-tabular transition-colors cursor-pointer ${
+                drawerOpen
+                  ? "border-accent/70 bg-accent/15 text-accent-hi"
+                  : "border-hairline bg-surface-canvas text-ink-secondary hover:border-accent/60 hover:text-ink"
+              }`}
+            >
+              <MessageSquareLock className="w-3.5 h-3.5 text-accent-hi shrink-0" />
+              {remoteOnlineCount > 0 && (
+                <span className="inline-flex items-center gap-1 text-status-complete tabular-nums">
+                  <Users className="w-3 h-3" />
+                  <span>{remoteOnlineCount}</span>
+                </span>
+              )}
+              {commsUnreadCount > 0 && (
+                <span className="px-1 text-micro font-semibold bg-accent/25 border border-accent/60 text-accent-hi tabular-nums">
+                  {commsUnreadCount > 99 ? "99+" : commsUnreadCount}
+                </span>
+              )}
+            </button>
+          );
+        })()}
         {profile && (
           <div ref={accountMenuRef} className="relative mr-2.5">
             <button

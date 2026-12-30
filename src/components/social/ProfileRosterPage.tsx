@@ -1,46 +1,59 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Backpack,
+  BookOpen,
   Camera,
   ChevronDown,
   ChevronRight,
   Clock,
   Cloud,
+  Crosshair,
   Eye,
   EyeOff,
+  FlaskConical,
   KeyRound,
   Lock,
   LogIn,
   LogOut,
   MessageSquareLock,
   Pencil,
+  Radio,
   RefreshCw,
   Save,
   Shield,
   Ship,
+  Target,
   Trash2,
   User,
   Users,
   Warehouse,
   X,
 } from "lucide-react";
+import { applyPageSubTab } from "../../lib/bridge/controlBridge";
+import { IS_DEV_BRIDGE_BUILD } from "../../lib/buildFlags";
 import {
   getE2eeIdentity,
-  getHaulerStats,
-  getMultiDisciplineStats,
   rotateE2eeIdentity,
   signOutYtec,
   updateUserProfile,
   updateYtecPassword,
-  type HaulerStatsSummary,
-  type MultiDisciplineStats,
 } from "../../lib/ipc";
 import { formatCommodityDisplayName } from "../../lib/commodities/catalog";
+import {
+  CORPORATE_DIVISIONS,
+  inferDivisionForProfile,
+  type CorporateDivisionId,
+} from "../../lib/social/corporateDivisions";
+import { getDevSquadronPreviewBundle } from "../../lib/social/devSquadronPreview";
+import { buildSquadronPresenceIndex } from "../../lib/social/presenceIndex";
 import { formatTimezoneClock } from "../../lib/social/timezones";
 import type { E2eeIdentityInfo, UserProfile } from "../../lib/types";
 import { useCollapsibleSet } from "../../lib/useCollapsible";
+import { MagnitudeBarRow } from "../ui";
+import { CommanderDossierBanner } from "./CommanderDossierBanner";
 import { HangarPanel } from "./HangarPanel";
 import { OnFootCrewPanel } from "./OnFootCrewPanel";
+import { CareerTelemetryStrip } from "./CareerTelemetryStrip";
 import { CareerDashboardPanel } from "./CareerDashboardPanel";
 import { useBridgeSubTab } from "../../lib/bridge/useBridgeSubTab";
 import { logSilentError } from "../../lib/diagnostics/errorReporter";
@@ -165,19 +178,14 @@ export function ProfileRosterPage({
   const [e2eeIdentity, setE2eeIdentity] = useState<E2eeIdentityInfo | null>(
     null
   );
-  const [haulerStats, setHaulerStats] = useState<HaulerStatsSummary | null>(
-    null
-  );
-  const [disciplineStats, setDisciplineStats] =
-    useState<MultiDisciplineStats | null>(null);
   const [e2eeLoadErr, setE2eeLoadErr] = useState<string | null>(null);
-  const [haulerLoadErr, setHaulerLoadErr] = useState<string | null>(null);
-  const [disciplineLoadErr, setDisciplineLoadErr] = useState<string | null>(
-    null
-  );
   const [confirmRotate, setConfirmRotate] = useState(false);
   const [rotatingKey, setRotatingKey] = useState(false);
   const [clockNowMs, setClockNowMs] = useState(() => Date.now());
+  const [rosterDivisionFilter, setRosterDivisionFilter] = useState<
+    "all" | CorporateDivisionId
+  >("all");
+  const [devWingPreview, setDevWingPreview] = useState(false);
 
   useEffect(() => {
     void getE2eeIdentity()
@@ -189,29 +197,12 @@ export function ProfileRosterPage({
         logSilentError("profile:getE2eeIdentity", err);
         setE2eeLoadErr("Couldn't load E2EE identity.");
       });
-    void getHaulerStats()
-      .then((stats) => {
-        setHaulerStats(stats);
-        setHaulerLoadErr(null);
-      })
-      .catch((err) => {
-        logSilentError("profile:getHaulerStats", err);
-        setHaulerLoadErr("Couldn't load colony haulage ledger.");
-      });
-    void getMultiDisciplineStats()
-      .then((stats) => {
-        setDisciplineStats(stats);
-        setDisciplineLoadErr(null);
-      })
-      .catch((err) => {
-        logSilentError("profile:getMultiDisciplineStats", err);
-        setDisciplineLoadErr("Couldn't load career telemetry.");
-      });
     const timer = window.setInterval(() => setClockNowMs(Date.now()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
 
   const profile = snapshot?.activeProfile ?? null;
+  const activeSystemName = snapshot?.systemName ?? "HIP 88323";
   const roster = snapshot?.roster ?? [];
   const carriers = snapshot?.carriers ?? [];
   const claims = snapshot?.claims ?? [];
@@ -465,9 +456,13 @@ export function ProfileRosterPage({
 
       <div className="flex-1 min-h-0 overflow-y-auto bg-surface-canvas relic-page-pad space-y-5">
         {subTab === "my_profile" && (
+          <CommanderDossierBanner profile={profile} />
+        )}
+
+        {subTab === "my_profile" && (
           <div className="grid grid-cols-1 xl:grid-cols-[320px_minmax(0,1fr)] gap-4 items-start font-mono-tabular">
             {/* Left Column: Commander Dossier Rail (Identity + Telemetry + Direct Session Controls) */}
-            <aside className="bg-surface-panel border border-hairline flex flex-col divide-y divide-hairline">
+            <aside className="relic-panel relic-hud-frame flex flex-col divide-y divide-hairline">
               {/* Identity Block */}
               <div className="p-4 space-y-3">
                 <div className="flex items-start gap-3.5">
@@ -931,7 +926,7 @@ export function ProfileRosterPage({
                             maxLength={600}
                             value={bio}
                             onChange={(e) => setBio(e.target.value)}
-                            placeholder="Timezone, primary hauling ships, active HIP 88323 assignments..."
+                            placeholder={`Timezone, primary hauling ships, active ${activeSystemName} assignments...`}
                             className="w-full bg-surface-canvas border border-hairline px-2.5 py-1.5 text-ink resize-y"
                           />
                         </label>
@@ -1028,10 +1023,10 @@ export function ProfileRosterPage({
                   <div className="p-4 flex flex-wrap items-center justify-between gap-3">
                     <div className="space-y-0.5 min-w-0">
                       <div className="text-caption uppercase tracking-[0.12em] text-ink">
-                        Live HIP 88323 Map Telemetry Sharing
+                        Live Squadron Map Telemetry Sharing
                       </div>
                       <div className="text-micro text-ink-secondary">
-                        Controls what approved YTEC colleagues see on the shared 3D Map.
+                        Controls what approved YTEC colleagues see on the shared Galactic &amp; 3D Maps.
                       </div>
                     </div>
                     <div className="inline-flex border border-hairline text-micro uppercase shrink-0">
@@ -1099,7 +1094,7 @@ export function ProfileRosterPage({
                         <div className="text-caption text-ink-secondary">
                           {authStatus?.ytec.signedIn
                             ? "Set or update a password on this YTEC account so you can sign in with Email + Password as well as Discord."
-                            : "Sign in with Discord or Email + Password to sync shared HIP 88323 operations."}
+                            : `Sign in with Discord or Email + Password to sync shared ${activeSystemName} operations.`}
                         </div>
                       </div>
 
@@ -1300,80 +1295,223 @@ export function ProfileRosterPage({
           </div>
         )}
 
-        {subTab === "my_profile" && <CareerDashboardPanel />}
+        {subTab === "my_profile" && (
+          <>
+            <CareerTelemetryStrip profile={profile} />
+            <CareerDashboardPanel />
+          </>
+        )}
 
-        {subTab === "roster" && (
-          <section className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-caption">
-              <div className="text-ink-secondary uppercase tracking-[0.14em]">
-                YKE Technologies Approved Squadron Roster ({roster.length})
+        {subTab === "roster" && (() => {
+          const simBundle = getDevSquadronPreviewBundle(
+            devWingPreview,
+            activeSystemName,
+            snapshot?.systemAddress ?? 560182888811
+          );
+          const effectiveRoster: UserProfile[] =
+            simBundle.roster.length > 0
+              ? [
+                  ...roster,
+                  ...simBundle.roster.filter(
+                    (s) => !roster.some((r) => r.userId === s.userId)
+                  ),
+                ]
+              : roster;
+          const presence = buildSquadronPresenceIndex({
+            roster: effectiveRoster,
+            remoteAnchors: [
+              ...(liveTelemetry?.remoteAnchors ?? []),
+              ...simBundle.remoteAnchors,
+            ],
+            selfAnchor: liveTelemetry?.selfAnchor,
+            activeProfile: profile,
+            managedSystems: snapshot?.managedSystems,
+            activeWing: liveTelemetry?.activeWing,
+          });
+          const filteredRoster = effectiveRoster.filter((m) => {
+            if (rosterDivisionFilter === "all") return true;
+            return (
+              inferDivisionForProfile(m.squadronTitle, m.role).id ===
+              rosterDivisionFilter
+            );
+          });
+          const totalFleetHaulCap = effectiveRoster.reduce(
+            (sum, m) => sum + (m.shipCargoCapacity || 0),
+            0
+          );
+          const totalFleetTons = effectiveRoster.reduce(
+            (sum, m) => sum + (m.totalDeliveredTons || 0),
+            0
+          );
+          const maxMemberTons = Math.max(
+            1,
+            ...effectiveRoster.map((m) => m.totalDeliveredTons || 0)
+          );
+          const livePilotCount = effectiveRoster.filter((m) =>
+            Boolean(presence.byUserId.get(m.userId))
+          ).length;
+
+          const tzList = Array.from(
+            new Set(
+              [
+                profile.timezone,
+                ...effectiveRoster.map((m) => m.timezone),
+                "UTC",
+              ]
+                .map((t) => t?.trim().toUpperCase())
+                .filter((t): t is string => Boolean(t))
+            )
+          );
+          const clocks = tzList
+            .map((tz) => formatTimezoneClock(tz, clockNowMs))
+            .filter((c): c is NonNullable<typeof c> => c !== null);
+
+          return (
+          <section className="space-y-4">
+            {/* Plan 87 M87.3: Squadron Watch Header + Summary KPIs */}
+            <div className="relic-panel relic-hud-frame p-4 space-y-3 font-mono-tabular">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Users className="w-4 h-4 text-accent-hi" />
+                  <h2 className="text-xs uppercase tracking-[0.16em] text-ink font-semibold">
+                    YKE Technologies Squadron Roster Board ({effectiveRoster.length})
+                  </h2>
+                  {devWingPreview && (
+                    <span className="px-1.5 py-0.5 text-micro uppercase border border-status-active/60 bg-status-active/15 text-status-active">
+                      Dev Wing Simulation Active
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 text-micro uppercase">
+                  {IS_DEV_BRIDGE_BUILD && (
+                    <button
+                      type="button"
+                      onClick={() => setDevWingPreview((v) => !v)}
+                      title="Dev-only simulated multi-pilot wing preview (excluded from main release)"
+                      className={`px-2.5 py-1 border inline-flex items-center gap-1.5 cursor-pointer ${
+                        devWingPreview
+                          ? "border-status-active/60 bg-status-active/15 text-status-active"
+                          : "border-hairline bg-surface-canvas text-ink-secondary hover:text-accent-hi hover:border-accent/55"
+                      }`}
+                    >
+                      <FlaskConical className="w-3 h-3" />
+                      <span>
+                        {devWingPreview ? "Exit Wing Preview" : "Simulate Wing (Dev)"}
+                      </span>
+                    </button>
+                  )}
+                  {effectiveRoster.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        allRosterMin
+                          ? rosterCollapse.expandAll()
+                          : rosterCollapse.collapseAll(
+                              effectiveRoster.map((m) => m.userId)
+                            )
+                      }
+                      className="px-2 py-1 border border-hairline bg-surface-canvas text-accent-hi hover:border-accent cursor-pointer"
+                    >
+                      {allRosterMin ? "Expand All" : "Compact View"}
+                    </button>
+                  )}
+                </div>
               </div>
-              {roster.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    allRosterMin
-                      ? rosterCollapse.expandAll()
-                      : rosterCollapse.collapseAll(rosterIds)
-                  }
-                  className="px-2 py-0.5 text-micro uppercase border border-hairline bg-surface-panel text-accent-hi hover:border-accent cursor-pointer"
-                >
-                  {allRosterMin ? "Expand All" : "Minimize All"}
-                </button>
-              )}
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="bg-surface-canvas border border-hairline px-3 py-2">
+                  <div className="text-micro uppercase text-ink-tertiary">Approved Crew</div>
+                  <div className="text-sm font-semibold text-ink">{effectiveRoster.length}</div>
+                </div>
+                <div className="bg-surface-canvas border border-hairline px-3 py-2">
+                  <div className="text-micro uppercase text-ink-tertiary">Live Telemetry</div>
+                  <div className="text-sm font-semibold text-status-complete">
+                    {livePilotCount} active
+                  </div>
+                </div>
+                <div className="bg-surface-canvas border border-hairline px-3 py-2">
+                  <div className="text-micro uppercase text-ink-tertiary">Combined Lift</div>
+                  <div className="text-sm font-semibold text-accent-hi">
+                    {totalFleetHaulCap.toLocaleString()} t
+                  </div>
+                </div>
+                <div className="bg-surface-canvas border border-hairline px-3 py-2">
+                  <div className="text-micro uppercase text-ink-tertiary">Colony Delivered</div>
+                  <div className="text-sm font-semibold text-status-complete">
+                    {totalFleetTons.toLocaleString()} t
+                  </div>
+                </div>
+              </div>
+
+              {/* Division Filter Pills + Squadron Shift Clocks */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-hairline/70 text-micro">
+                <div className="flex flex-wrap items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setRosterDivisionFilter("all")}
+                    className={`px-2 py-0.5 border uppercase cursor-pointer ${
+                      rosterDivisionFilter === "all"
+                        ? "border-accent bg-accent/18 text-accent-hi"
+                        : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
+                    }`}
+                  >
+                    All Divisions
+                  </button>
+                  {CORPORATE_DIVISIONS.map((div) => {
+                    const active = rosterDivisionFilter === div.id;
+                    return (
+                      <button
+                        key={div.id}
+                        type="button"
+                        onClick={() => setRosterDivisionFilter(div.id)}
+                        className={`px-2 py-0.5 border uppercase cursor-pointer ${
+                          active
+                            ? div.badgeClass
+                            : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
+                        }`}
+                      >
+                        {div.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {clocks.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 text-ink-secondary uppercase tracking-wider">
+                      <Clock className="w-3 h-3 text-accent-hi" />
+                      <span>Squadron Shift Clocks:</span>
+                    </span>
+                    {clocks.map((c) => (
+                      <span
+                        key={c.label}
+                        className="px-1.5 py-0.5 bg-surface-canvas border border-hairline inline-flex items-center gap-1"
+                      >
+                        <span className="text-ink font-semibold">
+                          {c.localTime24}
+                        </span>
+                        <span className="text-accent-hi">{c.label}</span>
+                        <span
+                          className={
+                            c.shift === "EVENING"
+                              ? "text-status-complete"
+                              : c.shift === "DAY"
+                                ? "text-status-active"
+                                : "text-ink-tertiary"
+                          }
+                        >
+                          {c.shift}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
-            {/* Live Squadron Shift & Timezone Strip */}
-            {(() => {
-              const tzList = Array.from(
-                new Set(
-                  [
-                    profile.timezone,
-                    ...roster.map((m) => m.timezone),
-                    "UTC",
-                  ]
-                    .map((t) => t?.trim().toUpperCase())
-                    .filter((t): t is string => Boolean(t))
-                )
-              );
-              const clocks = tzList
-                .map((tz) => formatTimezoneClock(tz, clockNowMs))
-                .filter((c): c is NonNullable<typeof c> => c !== null);
-              if (clocks.length === 0) return null;
-              return (
-                <div className="bg-surface-panel border border-hairline p-3 flex flex-wrap items-center gap-2 font-mono-tabular text-micro">
-                  <span className="inline-flex items-center gap-1.5 text-ink-secondary uppercase tracking-wider mr-1">
-                    <Clock className="w-3.5 h-3.5 text-accent-hi" />
-                    <span>Squadron Shift Clocks:</span>
-                  </span>
-                  {clocks.map((c) => (
-                    <span
-                      key={c.label}
-                      className="px-2 py-0.5 bg-surface-canvas border border-hairline inline-flex items-center gap-1.5"
-                    >
-                      <span className="text-ink font-semibold">
-                        {c.localTime24}
-                      </span>
-                      <span className="text-accent-hi">{c.label}</span>
-                      <span
-                        className={
-                          c.shift === "EVENING"
-                            ? "text-status-complete"
-                            : c.shift === "DAY"
-                              ? "text-status-active"
-                              : "text-ink-tertiary"
-                        }
-                      >
-                        {c.shift}
-                      </span>
-                    </span>
-                  ))}
-                </div>
-              );
-            })()}
-
-            {roster.length === 0 ? (
-              <div className="bg-surface-panel border border-hairline p-6 font-mono-tabular space-y-3">
+            {effectiveRoster.length === 0 ? (
+              <div className="relic-panel p-6 font-mono-tabular space-y-3">
                 <div className="flex items-center gap-2 text-xs uppercase tracking-[0.14em] text-ink">
                   <Users className="w-4 h-4 text-accent-hi" />
                   <span>No Synced YTEC Colleagues Yet</span>
@@ -1382,11 +1520,11 @@ export function ProfileRosterPage({
                   You are currently running in local containment mode. Connect your
                   private YTEC Supabase endpoint and sign in with Discord OAuth to
                   sync approved squadron profiles, timezones, avatars, and hauling
-                  assignments across HIP 88323.
+                  assignments across {activeSystemName}.
                 </p>
                 <button
                   type="button"
-                  onClick={() => setActiveView("settings")}
+                  onClick={() => openSettingsTab("cloud")}
                   className="px-3 py-1.5 text-micro uppercase border border-accent/60 bg-accent/15 text-accent-hi hover:bg-accent/25 cursor-pointer"
                 >
                   Configure YTEC Supabase &amp; Discord Sign-In
@@ -1394,9 +1532,12 @@ export function ProfileRosterPage({
               </div>
             ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-              {roster.map((member) => {
+              {filteredRoster.map((member) => {
                 const isSelf = member.userId === profile.userId;
+                const isSim = member.userId.startsWith("dev-sim:");
                 const min = rosterCollapse.isCollapsed(member.userId);
+                const div = inferDivisionForProfile(member.squadronTitle, member.role);
+                const pres = presence.byUserId.get(member.userId) ?? null;
                 const memberCarrier =
                   member.homeCarrierMarketId != null
                     ? carrierById.get(member.homeCarrierMarketId)
@@ -1406,11 +1547,15 @@ export function ProfileRosterPage({
                     c.ownerUserId === member.userId ||
                     c.cmdrName === member.cmdrName
                 );
+                const sharePct = Math.round(
+                  ((member.totalDeliveredTons || 0) / maxMemberTons) * 100
+                );
+
                 return (
                   <div
                     key={member.userId}
-                    className={`bg-surface-panel border p-4 space-y-3 font-mono-tabular ${
-                      isSelf ? "border-accent/45" : "border-hairline"
+                    className={`relic-panel relic-hud-frame p-4 space-y-3 font-mono-tabular ${
+                      isSelf ? "border-accent/55" : ""
                     }`}
                   >
                     <div
@@ -1423,12 +1568,12 @@ export function ProfileRosterPage({
                           rosterCollapse.toggle(member.userId);
                         }
                       }}
-                      className="flex items-center justify-between gap-3 cursor-pointer select-none"
+                      className="flex items-start justify-between gap-3 cursor-pointer select-none"
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <AvatarCircle profile={member} size={46} />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
+                        <AvatarCircle profile={member} size={48} />
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="text-sm font-semibold text-ink truncate">
                               CMDR {member.cmdrName}
                             </span>
@@ -1438,54 +1583,85 @@ export function ProfileRosterPage({
                               </span>
                             )}
                             {isSelf && (
-                              <span className="px-1 text-micro border border-status-complete/50 bg-status-complete/15 text-status-complete">
+                              <span className="px-1.5 py-0.2 text-micro border border-status-complete/50 bg-status-complete/15 text-status-complete">
                                 YOU
                               </span>
                             )}
+                            {isSim && (
+                              <span className="px-1.5 py-0.2 text-micro border border-status-active/50 bg-status-active/15 text-status-active">
+                                SIM
+                              </span>
+                            )}
                           </div>
-                          <div className="text-micro text-ink-secondary truncate">
-                            {member.squadronTitle || "YKE Technologies Pilot"} ·{" "}
-                            {member.role.toUpperCase()}
-                            {member.timezone ? ` · ${member.timezone}` : ""}
+                          <div className="flex flex-wrap items-center gap-1.5 text-micro">
+                            <span className={`px-1.5 py-0.2 border uppercase ${div.badgeClass}`}>
+                              {div.shortLabel}
+                            </span>
+                            <span className="text-ink-secondary truncate">
+                              {member.squadronTitle || "YKE Technologies Pilot"} ·{" "}
+                              {member.role.toUpperCase()}
+                            </span>
                           </div>
                         </div>
                       </div>
-                      <span className="text-ink-secondary shrink-0">
-                        {min ? (
-                          <ChevronRight className="w-4 h-4" />
+                      <div className="flex items-center gap-2 shrink-0">
+                        {pres ? (
+                          <span className="px-2 py-0.5 text-micro uppercase border border-status-complete/50 bg-status-complete/12 text-status-complete inline-flex items-center gap-1">
+                            <Radio className="w-3 h-3" />
+                            <span>{pres.mode}</span>
+                          </span>
                         ) : (
-                          <ChevronDown className="w-4 h-4" />
+                          <span className="px-2 py-0.5 text-micro uppercase border border-hairline bg-surface-canvas text-ink-tertiary">
+                            Standby
+                          </span>
                         )}
-                      </span>
+                        <span className="text-ink-secondary">
+                          {min ? (
+                            <ChevronRight className="w-4 h-4" />
+                          ) : (
+                            <ChevronDown className="w-4 h-4" />
+                          )}
+                        </span>
+                      </div>
                     </div>
 
                     {!min && (
                       <div className="border-t border-hairline pt-3 space-y-2.5 text-caption">
-                        {member.bio ? (
-                          <p className="text-ink font-sans text-xs leading-relaxed">
+                        {/* Live ship & posting line */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 bg-surface-canvas border border-hairline px-2.5 py-1.5 text-micro">
+                          <span className="inline-flex items-center gap-1.5 text-ink">
+                            <Ship className="w-3 h-3 text-accent-hi shrink-0" />
+                            <span>
+                              {pres?.shipType || (isSelf ? snapshot?.pilot.shipType : null) || "Vessel standby"}
+                            </span>
+                          </span>
+                          <span className="text-ink-secondary truncate">
+                            {pres?.systemName || (isSelf ? activeSystemName : "Unreported system")}
+                            {pres?.locationDetail ? ` · ${pres.locationDetail}` : ""}
+                          </span>
+                        </div>
+
+                        {member.bio && (
+                          <p className="text-ink-secondary font-sans text-xs leading-relaxed">
                             {member.bio}
                           </p>
-                        ) : (
-                          <div className="text-ink-tertiary text-micro">
-                            No commander bio written yet.
-                          </div>
                         )}
 
-                        <div className="grid grid-cols-4 gap-2 bg-surface-canvas border border-hairline p-2 text-micro">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-surface-canvas border border-hairline p-2 text-micro">
                           <div>
-                            <div className="text-ink-secondary">TIMEZONE</div>
+                            <div className="text-ink-tertiary">TIMEZONE</div>
                             <div className="text-ink font-semibold">
                               {member.timezone || "--"}
                             </div>
                           </div>
                           <div>
-                            <div className="text-ink-secondary">HAUL CAP</div>
+                            <div className="text-ink-tertiary">HAUL CAP</div>
                             <div className="text-ink font-semibold">
                               {member.shipCargoCapacity} t ({member.defaultPadSize})
                             </div>
                           </div>
                           <div>
-                            <div className="text-ink-secondary">HOME CARRIER</div>
+                            <div className="text-ink-tertiary">HOME CARRIER</div>
                             <div className="text-accent-hi truncate">
                               {memberCarrier
                                 ? memberCarrier.callsign
@@ -1493,17 +1669,35 @@ export function ProfileRosterPage({
                             </div>
                           </div>
                           <div>
-                            <div className="text-ink-secondary">DELIVERED / CLAIMS</div>
-                            <div className="text-status-complete">
-                              {member.totalDeliveredTons.toLocaleString()} t · {memberClaims.length}
+                            <div className="text-ink-tertiary">ACTIVE CLAIMS</div>
+                            <div className="text-status-complete font-semibold">
+                              {memberClaims.length}
                             </div>
                           </div>
+                        </div>
+
+                        {/* Relative Haulage Contribution Spectrograph */}
+                        <div className="border border-hairline bg-surface-canvas">
+                          <MagnitudeBarRow
+                            pct={sharePct}
+                            tone="complete"
+                            left={
+                              <span className="text-micro uppercase text-ink-secondary">
+                                Colony Contribution
+                              </span>
+                            }
+                            right={
+                              <span className="text-caption font-semibold text-status-complete">
+                                {member.totalDeliveredTons.toLocaleString()} t
+                              </span>
+                            }
+                          />
                         </div>
 
                         {member.pinnedCommodities.length > 0 && (
                           <div className="bg-surface-canvas border border-hairline px-2.5 py-2 space-y-1">
                             <div className="text-micro uppercase tracking-[0.14em] text-ink-secondary">
-                              Commodity Wishlist / Favorites
+                              Commodity Focus
                             </div>
                             <div className="flex flex-wrap gap-1">
                               {member.pinnedCommodities.slice(0, 12).map((sym) => (
@@ -1523,16 +1717,16 @@ export function ProfileRosterPage({
                           </div>
                         )}
 
-                        <div className="flex items-center justify-between text-micro text-ink-tertiary">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-micro text-ink-tertiary">
                           <span className="inline-flex items-center gap-1">
                             <Shield className="w-3 h-3" />
                             <span>
                               {member.authProvider === "discord_ytec"
-                                ? "Verified YTEC Discord Account"
+                                ? "Verified YTEC Account"
                                 : "Local Containment Profile"}
                             </span>
                           </span>
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-1.5">
                             <span className="inline-flex items-center gap-1">
                               <Lock className="w-3 h-3" />
                               <span>
@@ -1543,8 +1737,18 @@ export function ProfileRosterPage({
                             </span>
                             <button
                               type="button"
+                              onClick={() => setActiveView("galaxy")}
+                              title="Locate on Galactic Map"
+                              className="px-2 py-0.5 border border-hairline bg-surface-canvas text-ink-secondary hover:text-accent-hi hover:border-accent/55 inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Crosshair className="w-3 h-3" />
+                              <span>Locate</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isSim}
                               onClick={() => openDirectMessage(member.userId)}
-                              className="px-2 py-0.5 border border-status-complete/50 bg-status-complete/12 text-status-complete hover:bg-status-complete/25 inline-flex items-center gap-1 cursor-pointer"
+                              className="px-2 py-0.5 border border-status-complete/50 bg-status-complete/12 text-status-complete hover:bg-status-complete/25 inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
                             >
                               <MessageSquareLock className="w-3 h-3" />
                               <span>Message (E2EE)</span>
@@ -1556,204 +1760,75 @@ export function ProfileRosterPage({
                   </div>
                 );
               })}
+
+              {/* Solo / Small-Crew Graceful Balance Card (eliminates empty void when roster has 1 member) */}
+              {effectiveRoster.length <= 1 && (
+                <div className="relic-panel relic-hud-frame p-4 space-y-3.5 font-mono-tabular">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs uppercase tracking-[0.14em] text-ink font-semibold">
+                      <Shield className="w-4 h-4 text-accent-hi" />
+                      <span>YKE Technologies Squadron Readiness</span>
+                    </div>
+                    <span className="px-1.5 py-0.5 text-micro uppercase border border-status-complete/50 bg-status-complete/12 text-status-complete">
+                      Peace is Paramount
+                    </span>
+                  </div>
+                  <p className="text-xs font-sans text-ink-secondary leading-relaxed">
+                    Approved YTEC &amp; XPA commanders appear automatically here once they sign in through your private YTEC Supabase hub and exchange X25519 E2EE keys.
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 text-micro">
+                    <div className="bg-surface-canvas border border-hairline p-2.5 space-y-0.5">
+                      <div className="text-ink-tertiary uppercase">E2EE Transport</div>
+                      <div className="text-status-complete font-semibold">
+                        {e2eeIdentity?.fingerprint ? "Identity Ready" : "Initializing"}
+                      </div>
+                    </div>
+                    <div className="bg-surface-canvas border border-hairline p-2.5 space-y-0.5">
+                      <div className="text-ink-tertiary uppercase">Active Anchor</div>
+                      <div className="text-accent-hi font-semibold truncate">
+                        {activeSystemName}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 pt-1 text-micro uppercase">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        applyPageSubTab("squadron", "initiatives");
+                        setActiveView("squadron");
+                      }}
+                      className="px-2.5 py-1.5 border border-accent/55 bg-accent/14 text-accent-hi hover:bg-accent/25 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Target className="w-3 h-3" />
+                      <span>Squadron Initiatives</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        applyPageSubTab("squadron", "chronicle");
+                        setActiveView("squadron");
+                      }}
+                      className="px-2.5 py-1.5 border border-hairline bg-surface-canvas text-ink-secondary hover:text-accent-hi hover:border-accent/55 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <BookOpen className="w-3 h-3" />
+                      <span>Flight Chronicle</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveView("comms")}
+                      className="px-2.5 py-1.5 border border-hairline bg-surface-canvas text-ink-secondary hover:text-status-complete hover:border-status-complete/55 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <MessageSquareLock className="w-3 h-3" />
+                      <span>Open Forums</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
             )}
-
-            {/* Multi-Discipline Pilot & Squadron Activity Strip */}
-            {disciplineLoadErr && !disciplineStats && (
-              <div className="bg-surface-panel border border-status-warning/40 p-3 text-xs font-mono-tabular text-status-warning">
-                {disciplineLoadErr}
-              </div>
-            )}
-            {disciplineStats && (
-              <div className="bg-surface-panel border border-hairline p-4 space-y-2.5 font-mono-tabular">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs uppercase tracking-[0.14em] text-ink">
-                    Multi-Discipline Career Telemetry
-                  </div>
-                  <span className="text-micro text-ink-secondary">
-                    Role Posture:{" "}
-                    <strong className="text-accent-hi uppercase">
-                      {profile.authProvider === "discord_ytec"
-                        ? profile.approved
-                          ? `Global ${profile.role}`
-                          : "Global Pending Approval"
-                        : "Local Architect (Offline Sandbox)"}
-                    </strong>
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-caption">
-                  <div className="p-2.5 bg-surface-canvas border border-hairline space-y-0.5">
-                    <div className="text-micro uppercase text-ink-secondary">
-                      Colony Hauling
-                    </div>
-                    <div className="text-sm font-semibold text-status-complete">
-                      {disciplineStats.colonyTons.toLocaleString()} t
-                    </div>
-                    <div className="text-micro text-ink-tertiary">
-                      {disciplineStats.colonyDeliveries} runs ·{" "}
-                      {disciplineStats.colonyBuiltSlots} built
-                    </div>
-                  </div>
-                  <div className="p-2.5 bg-surface-canvas border border-hairline space-y-0.5">
-                    <div className="text-micro uppercase text-ink-secondary">
-                      Mining &amp; Rhino
-                    </div>
-                    <div className="text-sm font-semibold text-status-active">
-                      {disciplineStats.miningRefinedTons.toLocaleString()} t
-                    </div>
-                    <div className="text-micro text-ink-tertiary">
-                      {disciplineStats.miningRawCollected} raw ·{" "}
-                      {disciplineStats.miningCoresCracked} cores
-                    </div>
-                  </div>
-                  <div className="p-2.5 bg-surface-canvas border border-hairline space-y-0.5">
-                    <div className="text-micro uppercase text-ink-secondary">
-                      Trade Cashflow
-                    </div>
-                    <div
-                      className={`text-sm font-semibold ${
-                        disciplineStats.tradeNetCredits >= 0
-                          ? "text-accent-hi"
-                          : "text-status-warning"
-                      }`}
-                    >
-                      {Math.abs(disciplineStats.tradeNetCredits) >= 1_000_000
-                        ? `${(disciplineStats.tradeNetCredits / 1_000_000).toFixed(1)}M cr`
-                        : `${disciplineStats.tradeNetCredits.toLocaleString()} cr`}
-                    </div>
-                    <div className="text-micro text-ink-tertiary">
-                      {disciplineStats.tradeTransactions} trades logged
-                    </div>
-                  </div>
-                  <div className="p-2.5 bg-surface-canvas border border-hairline space-y-0.5">
-                    <div className="text-micro uppercase text-ink-secondary">
-                      Exploration &amp; Exo
-                    </div>
-                    <div className="text-sm font-semibold text-ink">
-                      {disciplineStats.explorationScans.toLocaleString()} scans
-                    </div>
-                    <div className="text-micro text-ink-tertiary">
-                      {disciplineStats.explorationMappings} DSS ·{" "}
-                      {disciplineStats.explorationExobiology} exo
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Passive Colony Hauler Ledger (Polite, Non-Intrusive Logistics Summary) */}
-            {haulerLoadErr && !haulerStats && (
-              <div className="bg-surface-panel border border-status-warning/40 p-3 text-xs font-mono-tabular text-status-warning">
-                {haulerLoadErr}
-              </div>
-            )}
-            {haulerStats && (
-              <div className="bg-surface-panel border border-hairline p-4 space-y-3 font-mono-tabular">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs uppercase tracking-[0.14em] text-ink">
-                    HIP 88323 Colony Haulage Ledger
-                  </div>
-                  <div className="flex items-center gap-3 text-micro text-ink-secondary">
-                    <span>
-                      DELIVERED:{" "}
-                      <strong className="text-status-complete">
-                        {haulerStats.totalColonyTons.toLocaleString()} t
-                      </strong>
-                    </span>
-                    <span>
-                      RUNS:{" "}
-                      <strong className="text-accent-hi">
-                        {haulerStats.totalDeliveries.toLocaleString()}
-                      </strong>
-                    </span>
-                    <span>
-                      BUILT SLOTS:{" "}
-                      <strong className="text-status-active">
-                        {haulerStats.totalBuiltSlots}
-                      </strong>
-                    </span>
-                  </div>
-                </div>
-
-                {haulerStats.commanders.length === 0 ? (
-                  <div className="p-3 bg-surface-canvas border border-hairline text-caption font-sans text-ink-secondary">
-                    No depot deliveries logged yet. Contributions from Elite Dangerous journals accumulate here automatically.
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                    <div className="space-y-2">
-                      <div className="text-micro uppercase tracking-[0.14em] text-ink-secondary">
-                        Squadron Contributors
-                      </div>
-                      {haulerStats.commanders.map((c, idx) => {
-                        const maxTons = Math.max(
-                          1,
-                          haulerStats.commanders[0]?.totalTons ?? 1
-                        );
-                        const pct = Math.max(
-                          4,
-                          Math.round((c.totalTons / maxTons) * 100)
-                        );
-                        return (
-                          <div
-                            key={c.cmdrName}
-                            className="p-2.5 bg-surface-canvas border border-hairline space-y-1.5"
-                          >
-                            <div className="flex items-center justify-between gap-2 text-caption">
-                              <span className="text-ink truncate">
-                                <span className="text-ink-tertiary mr-1.5">
-                                  #{idx + 1}
-                                </span>
-                                CMDR {c.cmdrName}
-                              </span>
-                              <span className="text-status-complete font-semibold shrink-0">
-                                {c.totalTons.toLocaleString()} t
-                                <span className="text-ink-secondary font-normal ml-1.5">
-                                  · {c.deliveries} run{c.deliveries === 1 ? "" : "s"}
-                                  {c.builtCount > 0 ? ` · ${c.builtCount} built` : ""}
-                                </span>
-                              </span>
-                            </div>
-                            <div className="h-1 bg-surface-elevated overflow-hidden">
-                              <div
-                                className="h-full bg-status-complete/80"
-                                style={{ width: `${pct}%` }}
-                              />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {haulerStats.topCommodities.length > 0 && (
-                      <div className="space-y-2">
-                        <div className="text-micro uppercase tracking-[0.14em] text-ink-secondary">
-                          Top Hauled Commodities
-                        </div>
-                        <div className="grid grid-cols-2 gap-1.5">
-                          {haulerStats.topCommodities.slice(0, 8).map((item) => (
-                            <div
-                              key={item.symbol}
-                              className="px-2.5 py-1.5 bg-surface-canvas border border-hairline flex items-center justify-between gap-2 text-micro"
-                            >
-                              <span className="text-ink truncate">
-                                {item.displayName}
-                              </span>
-                              <span className="text-accent-hi font-semibold shrink-0">
-                                {item.tons.toLocaleString()} t
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
           </section>
-        )}
+          );
+        })()}
       </div>
     </div>
   );

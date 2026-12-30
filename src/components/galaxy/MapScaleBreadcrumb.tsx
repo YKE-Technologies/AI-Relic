@@ -1,11 +1,17 @@
+import type { ReactNode } from "react";
 import { ArrowLeft, ChevronRight, Compass, Globe2, Orbit, Sparkles, ZoomOut } from "lucide-react";
 import { mapScaleForView } from "../../lib/galaxy/mapNav";
 import { stripSystemPrefix } from "../../lib/orbital/orreryLayout";
+import type { SystemBody } from "../../lib/types";
 import { useAppStore } from "../../store/appStore";
 
 interface MapScaleBreadcrumbProps {
   /** Compact inline overlay mode (e.g. inside 3D viewports) vs full bar. */
   className?: string;
+  /** Optional right-aligned slot (e.g. Galactic Map telemetry summary pill). */
+  rightSlot?: ReactNode;
+  /** Displayed body override when a view falls back to a landable body instead of selectedBodyId. */
+  activeBodyOverride?: SystemBody | null;
 }
 
 /**
@@ -13,7 +19,11 @@ interface MapScaleBreadcrumbProps {
  *   Galaxy › <Active System> › <Active Body>
  * Styled with Plan 36 semantic tokens (`--relic-*`) and tablet-safe tap targets.
  */
-export function MapScaleBreadcrumb({ className = "" }: MapScaleBreadcrumbProps) {
+export function MapScaleBreadcrumb({
+  className = "",
+  rightSlot,
+  activeBodyOverride = null,
+}: MapScaleBreadcrumbProps) {
   const activeView = useAppStore((s) => s.activeView);
   const snapshot = useAppStore((s) => s.snapshot);
   const selectedBodyId = useAppStore((s) => s.selectedBodyId);
@@ -27,13 +37,14 @@ export function MapScaleBreadcrumb({ className = "" }: MapScaleBreadcrumbProps) 
   const systemName = snapshot?.systemName ?? "HIP 88323";
   const bodies = snapshot?.bodies ?? [];
   // Plan 39 F5: in Planetary the dropdown / prev / next change selectedBodyId
-  // without touching drillBodyId, so prefer the live selection there.
+  // without touching drillBodyId, so prefer the live selection there, and honor
+  // an explicit activeBodyOverride when Planetary falls back from a non-landable body.
   const crumbBodyId =
     activeView === "planetary"
       ? (selectedBodyId ?? mapNav.drillBodyId)
       : (mapNav.drillBodyId ?? selectedBodyId);
   const selectedBody =
-    bodies.find((b) => b.bodyId === crumbBodyId) ?? null;
+    activeBodyOverride ?? bodies.find((b) => b.bodyId === crumbBodyId) ?? null;
   const landableSelected =
     selectedBody && selectedBody.bodyType === "Planet" && selectedBody.landable
       ? selectedBody
@@ -49,7 +60,7 @@ export function MapScaleBreadcrumb({ className = "" }: MapScaleBreadcrumbProps) 
       aria-label="Map scale navigation"
       className={`flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b font-mono-tabular text-caption shrink-0 select-none ${className}`}
       style={{
-        background: "var(--relic-panel relic-hud-frame)",
+        background: "var(--relic-panel)",
         borderColor: "var(--relic-border)",
         color: "var(--relic-text)",
       }}
@@ -174,8 +185,9 @@ export function MapScaleBreadcrumb({ className = "" }: MapScaleBreadcrumbProps) 
         )}
       </div>
 
-      {/* Right side: System sibling toggle (3D / 2D) + opt-in zoom-out step-up toggle */}
+      {/* Right side: optional slot + System sibling toggle (3D / 2D) + opt-in zoom-out step-up toggle */}
       <div className="flex flex-wrap items-center gap-2 shrink-0">
+        {rightSlot}
         {scale === "system" && (
           <div
             className="inline-flex border"

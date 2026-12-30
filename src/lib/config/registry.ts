@@ -35,6 +35,11 @@ import {
   saveStatusStripCollapsed,
 } from "../telemetry/flightStatus";
 import {
+  GALAXY_CENTER_ON_CLICK_KEY,
+  loadGalaxyCenterOnClickPref,
+  saveGalaxyCenterOnClickPref,
+} from "../galaxy/galaxyPrefs";
+import {
   PREFERRED_SYSTEM_MAP_KEY,
   ZOOM_OUT_STEP_UP_KEY,
   loadPreferredSystemMap,
@@ -340,6 +345,19 @@ export const CONFIG_REGISTRY: readonly ConfigPreferenceDescriptor[] = [
     aiGated: false,
   },
   {
+    id: "galaxy_center_on_click",
+    label: "Galaxy Map: Center on Click",
+    description:
+      "Smoothly glide the Galactic Map camera to center on a star system whenever you click it.",
+    type: "boolean",
+    defaultValue: true,
+    scope: "device",
+    storage: "localStorage",
+    key: GALAXY_CENTER_ON_CLICK_KEY,
+    settingsTab: "general",
+    aiGated: false,
+  },
+  {
     id: "npc_registry_share",
     label: "Share NPC Encounters",
     description: "Share locally scanned NPC encounters with YTEC cloud sync.",
@@ -554,6 +572,8 @@ export function readLocalConfigValue(id: string, userId?: string): unknown {
       return loadPreferredSystemMap();
     case "map_zoom_out_step_up":
       return loadZoomOutStepUpPref();
+    case "galaxy_center_on_click":
+      return loadGalaxyCenterOnClickPref();
     case "auto_follow_ingame_system": {
       try {
         const raw =
@@ -662,6 +682,11 @@ export function writeLocalConfigValue(
     case "map_zoom_out_step_up": {
       const b = Boolean(value);
       saveZoomOutStepUpPref(b);
+      return b;
+    }
+    case "galaxy_center_on_click": {
+      const b = Boolean(value);
+      saveGalaxyCenterOnClickPref(b);
       return b;
     }
     case "auto_follow_ingame_system": {
