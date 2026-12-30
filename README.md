@@ -1,6 +1,9 @@
 # AI-Relic
 
-DISCLAIMER: This was created using Google's Antigravity Neon Agentic Model. If you are uncomfortable with using AI-created tools, here is your disclaimer. I've spent extensive time testing and experimenting with the app, and have confidence that "AI Slop" is minimized.
+## DISCLAIMER: 
+1. This was created using Google's Antigravity Neon Agentic Model. If you are uncomfortable with using AI-created tools, here is your disclaimer. 
+2. I've spent extensive time testing and experimenting with the app, and have confidence that "AI Slop" is minimized.
+3. There is no AI within the actual app. There is a plan for a lightweight model in the future, locally hosted, but this remains unfinished.
 
 Standalone Windows desktop operations suite for **YKE Technologies (`[YTEC]`)** in *Elite Dangerous*, built for Trailblazers colony development around **HIP 88323** and dynamic multi-system squadron coordination.
 
