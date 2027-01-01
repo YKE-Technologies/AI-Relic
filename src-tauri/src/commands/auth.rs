@@ -277,6 +277,7 @@ pub async fn update_ytec_password(new_password: String) -> Result<String, String
 #[tauri::command]
 pub fn sign_out_ytec(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     discord_ytec::sign_out()?;
+    ytec_client::reset_presence_push_cache();
     if let Ok(conn) = state.db.lock() {
         let _ = db::clear_remote_social_cache_on_sign_out(&conn);
     }
@@ -287,11 +288,39 @@ pub fn sign_out_ytec(app: AppHandle, state: State<'_, AppState>) -> Result<(), S
     Ok(())
 }
 
+static GLOBAL_SYNC_IN_FLIGHT: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+struct GlobalSyncGuard;
+impl Drop for GlobalSyncGuard {
+    fn drop(&mut self) {
+        GLOBAL_SYNC_IN_FLIGHT.store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
 #[tauri::command]
 pub async fn sync_global_state(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<SyncSummary, String> {
+    if GLOBAL_SYNC_IN_FLIGHT
+        .compare_exchange(
+            false,
+            true,
+            std::sync::atomic::Ordering::AcqRel,
+            std::sync::atomic::Ordering::Acquire,
+        )
+        .is_err()
+    {
+        return Ok(SyncSummary {
+            plans_pulled: 0,
+            depots_pulled: 0,
+            carriers_pulled: 0,
+            claims_pulled: 0,
+            synced_at: Utc::now().to_rfc3339(),
+        });
+    }
+    let _sync_guard = GlobalSyncGuard;
     {
         let conn = state
             .db
@@ -403,35 +432,112 @@ pub async fn sync_global_state(
         )
     };
 
-    // Architects also propagate any locally imported managed_systems & colony_regions to the YTEC cloud
+    // Plan 99 M99.1 & M99.2: Load per-table push digests and pull watermarks so unchanged
+    // local batches emit zero HTTP POSTs and remote pulls transfer only rows changed since last sync.
+    let uid = session.user_id.clone();
+    let dkey = |tbl: &str| format!("sync_push_digest:{uid}:{tbl}");
+    let wkey = |tbl: &str| format!("sync_pull_watermark:{uid}:{tbl}");
+
+    let (
+        prev_regions_dig,
+        prev_managed_dig,
+        prev_bgs_dig,
+        prev_markets_dig,
+        prev_stations_dig,
+        prev_activity_dig,
+        wm_bgs,
+        wm_markets,
+        wm_stations,
+        wm_activity,
+        wm_profiles,
+        wm_comms,
+    ) = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        (
+            db::get_sync_cursor(&conn, &dkey("colony_regions")),
+            db::get_sync_cursor(&conn, &dkey("managed_systems")),
+            db::get_sync_cursor(&conn, &dkey("ytec_system_bgs_snapshots")),
+            db::get_sync_cursor(&conn, &dkey("ytec_station_markets")),
+            db::get_sync_cursor(&conn, &dkey("ytec_system_stations")),
+            db::get_sync_cursor(&conn, &dkey("ytec_pilot_activity_totals")),
+            db::get_sync_cursor(&conn, &wkey("ytec_system_bgs_snapshots")),
+            db::get_sync_cursor(&conn, &wkey("ytec_station_markets")),
+            db::get_sync_cursor(&conn, &wkey("ytec_system_stations")),
+            db::get_sync_cursor(&conn, &wkey("ytec_pilot_activity_totals")),
+            db::get_sync_cursor(&conn, &wkey("ytec_user_profiles")),
+            db::get_sync_cursor(&conn, &wkey("hip88323_comms_messages")),
+        )
+    };
+
+    let regions_dig = ytec_client::compute_sync_digest(
+        &serde_json::to_value(&colony_regions_local).unwrap_or_default(),
+    );
+    let managed_dig = ytec_client::compute_sync_digest(
+        &serde_json::to_value(&managed_systems_local).unwrap_or_default(),
+    );
+    let bgs_dig = ytec_client::compute_sync_digest(&serde_json::Value::Array(
+        local_bgs_push.clone(),
+    ));
+    let markets_dig = ytec_client::compute_sync_digest(&serde_json::Value::Array(
+        local_markets_push.clone(),
+    ));
+    let stations_dig = ytec_client::compute_sync_digest(&serde_json::Value::Array(
+        local_stations_push.clone(),
+    ));
+    let activity_dig = ytec_client::compute_sync_digest(&serde_json::Value::Array(
+        local_activity_push.clone(),
+    ));
+
+    let mut pushed_regions_ok = false;
+    let mut pushed_managed_ok = false;
+
+    // Architects propagate locally imported managed_systems & colony_regions only when changed
     if session.role == "architect" {
-        if !colony_regions_local.is_empty() {
-            let _ = ytec_client::push_colony_regions_batch(
+        if !colony_regions_local.is_empty()
+            && prev_regions_dig.as_deref() != Some(regions_dig.as_str())
+        {
+            pushed_regions_ok = ytec_client::push_colony_regions_batch(
                 &session,
                 &colony_regions_local,
                 session.cmdr_name.as_deref(),
             )
-            .await;
+            .await
+            .is_ok();
         }
-        if !managed_systems_local.is_empty() {
-            let _ = ytec_client::push_managed_systems_batch(
+        if !managed_systems_local.is_empty()
+            && prev_managed_dig.as_deref() != Some(managed_dig.as_str())
+        {
+            pushed_managed_ok = ytec_client::push_managed_systems_batch(
                 &session,
                 &managed_systems_local,
                 session.cmdr_name.as_deref(),
             )
-            .await;
+            .await
+            .is_ok();
         }
     }
 
-    // Stage 2 Collective Database push (BGS, atomic markets, observed stations, owner-partitioned totals)
-    ytec_client::push_ytec_collective_tables(
-        &session,
-        &local_bgs_push,
-        &local_markets_push,
-        &local_stations_push,
-        &local_activity_push,
-    )
-    .await;
+    // Stage 2 Collective Database push (strictly skip unchanged tables via SHA-256 digest)
+    let bgs_dirty = !local_bgs_push.is_empty() && prev_bgs_dig.as_deref() != Some(bgs_dig.as_str());
+    let markets_dirty =
+        !local_markets_push.is_empty() && prev_markets_dig.as_deref() != Some(markets_dig.as_str());
+    let stations_dirty = !local_stations_push.is_empty()
+        && prev_stations_dig.as_deref() != Some(stations_dig.as_str());
+    let activity_dirty = !local_activity_push.is_empty()
+        && prev_activity_dig.as_deref() != Some(activity_dig.as_str());
+
+    let (bgs_push_ok, markets_push_ok, stations_push_ok, activity_push_ok) =
+        ytec_client::push_ytec_collective_tables(
+            &session,
+            if bgs_dirty { &local_bgs_push } else { &[] },
+            if markets_dirty { &local_markets_push } else { &[] },
+            if stations_dirty { &local_stations_push } else { &[] },
+            if activity_dirty { &local_activity_push } else { &[] },
+        )
+        .await;
 
     let (plans, g_depots, g_carriers, g_claims) = ytec_client::sync_global_ytec(
         &session,
@@ -460,11 +566,17 @@ pub async fn sync_global_state(
         ytec_client::pull_colony_regions(&session),
         ytec_client::pull_managed_systems(&session),
         ytec_client::pull_squadron_registry(&session),
-        ytec_client::fetch_ytec_roster_profiles(&session),
+        ytec_client::fetch_ytec_roster_profiles_since(&session, wm_profiles.as_deref()),
         ytec_client::fetch_channel_key_envelopes(&session),
-        ytec_client::fetch_comms_messages(&session),
+        ytec_client::fetch_comms_messages_since(&session, wm_comms.as_deref()),
         ytec_client::pull_squadron_roleplay_tables(&session),
-        ytec_client::pull_ytec_collective_tables(&session),
+        ytec_client::pull_ytec_collective_tables_since(
+            &session,
+            wm_bgs.as_deref(),
+            wm_markets.as_deref(),
+            wm_stations.as_deref(),
+            wm_activity.as_deref(),
+        ),
     );
     let (summary, local_initiatives_for_push, cmdr_for_push) = {
         let conn = state
@@ -519,6 +631,55 @@ pub async fn sync_global_state(
             &g_collective.2,
             &g_collective.3,
         );
+        // Plan 99 M99.1 & M99.2: Persist push digests (only on confirmed success) and advance pull watermarks.
+        if pushed_regions_ok {
+            let _ = db::set_sync_cursor(&conn, &dkey("colony_regions"), &regions_dig);
+        }
+        if pushed_managed_ok {
+            let _ = db::set_sync_cursor(&conn, &dkey("managed_systems"), &managed_dig);
+        }
+        if bgs_dirty && bgs_push_ok {
+            let _ = db::set_sync_cursor(&conn, &dkey("ytec_system_bgs_snapshots"), &bgs_dig);
+        }
+        if markets_dirty && markets_push_ok {
+            let _ = db::set_sync_cursor(&conn, &dkey("ytec_station_markets"), &markets_dig);
+        }
+        if stations_dirty && stations_push_ok {
+            let _ = db::set_sync_cursor(&conn, &dkey("ytec_system_stations"), &stations_dig);
+        }
+        if activity_dirty && activity_push_ok {
+            let _ = db::set_sync_cursor(&conn, &dkey("ytec_pilot_activity_totals"), &activity_dig);
+        }
+        if let Some(next_wm) =
+            ytec_client::max_iso_watermark(&g_collective.0, "updated_at", wm_bgs.as_deref())
+        {
+            let _ = db::set_sync_cursor(&conn, &wkey("ytec_system_bgs_snapshots"), &next_wm);
+        }
+        if let Some(next_wm) =
+            ytec_client::max_iso_watermark(&g_collective.1, "updated_at", wm_markets.as_deref())
+        {
+            let _ = db::set_sync_cursor(&conn, &wkey("ytec_station_markets"), &next_wm);
+        }
+        if let Some(next_wm) =
+            ytec_client::max_iso_watermark(&g_collective.2, "updated_at", wm_stations.as_deref())
+        {
+            let _ = db::set_sync_cursor(&conn, &wkey("ytec_system_stations"), &next_wm);
+        }
+        if let Some(next_wm) =
+            ytec_client::max_iso_watermark(&g_collective.3, "updated_at", wm_activity.as_deref())
+        {
+            let _ = db::set_sync_cursor(&conn, &wkey("ytec_pilot_activity_totals"), &next_wm);
+        }
+        if let Some(next_wm) =
+            ytec_client::max_iso_watermark(&g_profiles, "updated_at", wm_profiles.as_deref())
+        {
+            let _ = db::set_sync_cursor(&conn, &wkey("ytec_user_profiles"), &next_wm);
+        }
+        if let Some(next_wm) =
+            ytec_client::max_iso_watermark(&g_comms, "created_at", wm_comms.as_deref())
+        {
+            let _ = db::set_sync_cursor(&conn, &wkey("hip88323_comms_messages"), &next_wm);
+        }
         let inits = db::list_squadron_initiatives(&conn).unwrap_or_default();
         let cmdr = session
             .cmdr_name

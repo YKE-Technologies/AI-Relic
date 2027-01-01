@@ -394,13 +394,25 @@ pub async fn sync_global_ytec(
 
 /// Pulls YTEC squadron member profiles & merges true roles (`architect`/`hauler`) from `ytec_members`.
 pub async fn fetch_ytec_roster_profiles(session: &YtecSession) -> Vec<Value> {
+    fetch_ytec_roster_profiles_since(session, None).await
+}
+
+pub async fn fetch_ytec_roster_profiles_since(
+    session: &YtecSession,
+    since_iso: Option<&str>,
+) -> Vec<Value> {
     if !session.approved {
         return Vec::new();
     }
     let client = crate::shared_http_client();
     let base = session.supabase_url.trim_end_matches('/');
+    let url = append_gt_watermark_param(
+        &format!("{base}/rest/v1/ytec_user_profiles?select=*"),
+        "updated_at",
+        since_iso,
+    );
     let Ok(resp) = client
-        .get(format!("{base}/rest/v1/ytec_user_profiles?select=*"))
+        .get(&url)
         .timeout(std::time::Duration::from_secs(12))
         .header("apikey", &session.anon_key)
         .bearer_auth(&session.access_token)
@@ -967,17 +979,163 @@ pub async fn delete_comms_message_remote(
     validate_remote_delete_representation(status.is_success(), status.as_u16(), &body, id)
 }
 
+/// Plan 95 M95.4: Fetches synced tactical reactions for a bounded set of message IDs.
+pub async fn fetch_comms_reactions_for_messages(
+    session: &YtecSession,
+    message_ids: &[String],
+) -> Result<Vec<db::CommsReactionRecord>, String> {
+    if !session.approved || message_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let clean: Vec<String> = message_ids
+        .iter()
+        .map(|s| s.trim().replace(['"', ',', '(', ')'], ""))
+        .filter(|s| !s.is_empty())
+        .take(200)
+        .collect();
+    if clean.is_empty() {
+        return Ok(Vec::new());
+    }
+    let in_list = clean
+        .iter()
+        .map(|id| format!("\"{id}\""))
+        .collect::<Vec<_>>()
+        .join(",");
+    let encoded_in: String = url::form_urlencoded::byte_serialize(in_list.as_bytes()).collect();
+    let client = crate::shared_http_client();
+    let base = session.supabase_url.trim_end_matches('/');
+    let url = format!(
+        "{base}/rest/v1/ytec_comms_reactions?select=message_id,user_id,cmdr_name,reaction_key,created_at&message_id=in.({encoded_in})&order=created_at.asc"
+    );
+    let resp = client
+        .get(&url)
+        .timeout(std::time::Duration::from_secs(8))
+        .header("apikey", &session.anon_key)
+        .bearer_auth(&session.access_token)
+        .send()
+        .await
+        .map_err(|e| format!("fetch comms reactions: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("fetch comms reactions HTTP {}", resp.status()));
+    }
+    let raw = resp.json::<Vec<Value>>().await.unwrap_or_default();
+    let mut out = Vec::with_capacity(raw.len());
+    for r in raw {
+        let Some(message_id) = r.get("message_id").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(user_id) = r.get("user_id").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(reaction_key) = r.get("reaction_key").and_then(Value::as_str) else {
+            continue;
+        };
+        out.push(db::CommsReactionRecord {
+            message_id: message_id.to_string(),
+            user_id: user_id.to_string(),
+            cmdr_name: r
+                .get("cmdr_name")
+                .and_then(Value::as_str)
+                .unwrap_or("Commander")
+                .to_string(),
+            reaction_key: reaction_key.to_string(),
+            created_at: r
+                .get("created_at")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+        });
+    }
+    Ok(out)
+}
+
+/// Plan 95 M95.4: Upserts a single tactical reaction for the signed-in commander.
+pub async fn push_comms_reaction(
+    session: &YtecSession,
+    rec: &db::CommsReactionRecord,
+) -> Result<(), String> {
+    if !session.approved {
+        return Ok(());
+    }
+    let client = crate::shared_http_client();
+    let base = session.supabase_url.trim_end_matches('/');
+    let payload = json!({
+        "message_id": rec.message_id,
+        "user_id": session.user_id,
+        "cmdr_name": rec.cmdr_name,
+        "reaction_key": rec.reaction_key,
+    });
+    let resp = client
+        .post(format!("{base}/rest/v1/ytec_comms_reactions"))
+        .timeout(std::time::Duration::from_secs(8))
+        .header("apikey", &session.anon_key)
+        .header("Prefer", "resolution=merge-duplicates")
+        .bearer_auth(&session.access_token)
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|e| format!("push comms reaction: {e}"))?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("push comms reaction HTTP {status}: {body}"));
+    }
+    Ok(())
+}
+
+/// Plan 95 M95.4: Removes the signed-in commander's tactical reaction from Supabase.
+pub async fn delete_comms_reaction_remote(
+    session: &YtecSession,
+    message_id: &str,
+    reaction_key: &str,
+) -> Result<(), String> {
+    if !session.approved {
+        return Ok(());
+    }
+    let client = crate::shared_http_client();
+    let base = session.supabase_url.trim_end_matches('/');
+    let enc_msg: String = url::form_urlencoded::byte_serialize(message_id.as_bytes()).collect();
+    let enc_uid: String = url::form_urlencoded::byte_serialize(session.user_id.as_bytes()).collect();
+    let enc_key: String = url::form_urlencoded::byte_serialize(reaction_key.as_bytes()).collect();
+    let resp = client
+        .delete(format!(
+            "{base}/rest/v1/ytec_comms_reactions?message_id=eq.{enc_msg}&user_id=eq.{enc_uid}&reaction_key=eq.{enc_key}"
+        ))
+        .timeout(std::time::Duration::from_secs(8))
+        .header("apikey", &session.anon_key)
+        .bearer_auth(&session.access_token)
+        .send()
+        .await
+        .map_err(|e| format!("delete comms reaction: {e}"))?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("delete comms reaction HTTP {status}: {body}"));
+    }
+    Ok(())
+}
+
 /// Fetches recent messages visible to this commander (channels, depot threads, and own E2EE DMs).
 pub async fn fetch_comms_messages(session: &YtecSession) -> Vec<Value> {
+    fetch_comms_messages_since(session, None).await
+}
+
+pub async fn fetch_comms_messages_since(
+    session: &YtecSession,
+    since_iso: Option<&str>,
+) -> Vec<Value> {
     if !session.approved {
         return Vec::new();
     }
     let client = crate::shared_http_client();
     let base = session.supabase_url.trim_end_matches('/');
+    let url = append_gt_watermark_param(
+        &format!("{base}/rest/v1/hip88323_comms_messages?select=*&order=created_at.desc&limit=250"),
+        "created_at",
+        since_iso,
+    );
     let Ok(resp) = client
-        .get(format!(
-            "{base}/rest/v1/hip88323_comms_messages?select=*&order=created_at.desc&limit=250"
-        ))
+        .get(&url)
         .timeout(std::time::Duration::from_secs(10))
         .header("apikey", &session.anon_key)
         .bearer_auth(&session.access_token)
@@ -1330,6 +1488,22 @@ pub fn merge_channel_key_envelopes_into_sqlite_with_identity(
 
 /// Publishes the commander's redacted kinematic anchor to `hip88323_pilot_presence`,
 /// or deletes their presence row when `privacy_mode == "off"`.
+static LAST_PRESENCE_PUSH: std::sync::OnceLock<
+    std::sync::Mutex<Option<(String, std::time::Instant)>>,
+> = std::sync::OnceLock::new();
+
+fn last_presence_push_lock(
+) -> &'static std::sync::Mutex<Option<(String, std::time::Instant)>> {
+    LAST_PRESENCE_PUSH.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+/// Clears cached kinematic presence digest on sign-out or account switch.
+pub fn reset_presence_push_cache() {
+    if let Ok(mut guard) = last_presence_push_lock().lock() {
+        *guard = None;
+    }
+}
+
 pub async fn publish_pilot_presence(
     session: &YtecSession,
     anchor: &crate::journal::status::PilotKinematicAnchor,
@@ -1341,11 +1515,20 @@ pub async fn publish_pilot_presence(
     let base = session.supabase_url.trim_end_matches('/');
 
     let Some(redacted) = crate::journal::status::redact_anchor_for_publish(anchor) else {
+        let off_key = format!("offline:{}", session.user_id);
+        if let Ok(guard) = last_presence_push_lock().lock() {
+            if let Some((ref prev_key, at)) = *guard {
+                if prev_key == &off_key && at.elapsed() < std::time::Duration::from_secs(300) {
+                    return Ok(());
+                }
+            }
+        }
         let resp = client
             .delete(format!(
                 "{base}/rest/v1/hip88323_pilot_presence?user_id=eq.{}",
                 session.user_id
             ))
+            .timeout(std::time::Duration::from_secs(8))
             .header("apikey", &session.anon_key)
             .bearer_auth(&session.access_token)
             .send()
@@ -1357,6 +1540,9 @@ pub async fn publish_pilot_presence(
             return Err(format!(
                 "Supabase write rejected (HTTP {status}): {body}"
             ));
+        }
+        if let Ok(mut guard) = last_presence_push_lock().lock() {
+            *guard = Some((off_key, std::time::Instant::now()));
         }
         return Ok(());
     };
@@ -1381,8 +1567,20 @@ pub async fn publish_pilot_presence(
         "updated_at": Utc::now().to_rfc3339(),
     });
 
+    // Plan 99 M99.4: skip redundant Postgres writes when kinematic state is unchanged
+    // within 180s (online/offline status already runs with zero DB writes on WebSocket Presence).
+    let digest = compute_sync_digest(&payload);
+    if let Ok(guard) = last_presence_push_lock().lock() {
+        if let Some((ref prev_digest, at)) = *guard {
+            if prev_digest == &digest && at.elapsed() < std::time::Duration::from_secs(180) {
+                return Ok(());
+            }
+        }
+    }
+
     let resp = client
         .post(format!("{base}/rest/v1/hip88323_pilot_presence"))
+        .timeout(std::time::Duration::from_secs(8))
         .header("apikey", &session.anon_key)
         .header("Prefer", "resolution=merge-duplicates")
         .bearer_auth(&session.access_token)
@@ -1396,6 +1594,9 @@ pub async fn publish_pilot_presence(
         return Err(format!(
             "Supabase write rejected (HTTP {status}): {body}"
         ));
+    }
+    if let Ok(mut guard) = last_presence_push_lock().lock() {
+        *guard = Some((digest, std::time::Instant::now()));
     }
     Ok(())
 }
@@ -2629,23 +2830,45 @@ pub async fn list_ytec_members_admin(
 
     // `public.ytec_members` columns: user_id, discord_user_id, cmdr_name, role, approved, created_at, squadron_id.
     // Profile display handles live on `public.ytec_user_profiles.handle`; fetch both concurrently.
+    let members_url = format!(
+        "{base}/rest/v1/ytec_members?select=user_id,discord_user_id,cmdr_name,role,approved,created_at&order=approved.asc,created_at.desc"
+    );
     let members_req = client
-        .get(format!(
-            "{base}/rest/v1/ytec_members?select=user_id,discord_user_id,cmdr_name,role,approved,created_at&order=approved.asc,created_at.desc"
-        ))
-        .timeout(std::time::Duration::from_secs(12))
+        .get(&members_url)
+        .timeout(std::time::Duration::from_secs(10))
         .header("apikey", &session.anon_key)
         .bearer_auth(&session.access_token)
         .send();
     let handles_req = client
         .get(format!("{base}/rest/v1/ytec_user_profiles?select=user_id,handle"))
-        .timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(8))
         .header("apikey", &session.anon_key)
         .bearer_auth(&session.access_token)
         .send();
 
     let (members_res, handles_res) = tokio::join!(members_req, handles_req);
-    let resp = members_res.map_err(|e| format!("fetch ytec_members: {e}"))?;
+    // Recover transparently if a stale pooled keep-alive socket was dropped by Cloudflare/NAT.
+    let resp = match members_res {
+        Ok(r) => r,
+        Err(_first_err) => client
+            .get(&members_url)
+            .timeout(std::time::Duration::from_secs(10))
+            .header("Connection", "close")
+            .header("apikey", &session.anon_key)
+            .bearer_auth(&session.access_token)
+            .send()
+            .await
+            .map_err(|e| {
+                let kind = if e.is_timeout() {
+                    "request timed out"
+                } else if e.is_connect() {
+                    "connection failed"
+                } else {
+                    "network error"
+                };
+                format!("fetch ytec_members ({kind}): {e}")
+            })?,
+    };
     if !resp.status().is_success() {
         let status = resp.status();
         let body = resp.text().await.unwrap_or_default();
@@ -3301,15 +3524,81 @@ pub fn build_local_pilot_activity_totals_for_push(
     out
 }
 
+fn strip_volatile_updated_at(v: &Value) -> Value {
+    match v {
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map
+                .keys()
+                .filter(|k| k.as_str() != "updated_at")
+                .collect();
+            keys.sort();
+            let mut out = serde_json::Map::new();
+            for k in keys {
+                out.insert(k.clone(), strip_volatile_updated_at(&map[k]));
+            }
+            Value::Object(out)
+        }
+        Value::Array(arr) => Value::Array(arr.iter().map(strip_volatile_updated_at).collect()),
+        other => other.clone(),
+    }
+}
+
+/// Plan 99 M99.1: Deterministic SHA-256 content digest ignoring volatile `updated_at`
+/// wall-clock fields so unchanged batches emit zero redundant HTTP POST writes.
+pub fn compute_sync_digest(val: &Value) -> String {
+    use sha2::{Digest, Sha256};
+    let canonical = strip_volatile_updated_at(val);
+    let bytes = serde_json::to_vec(&canonical).unwrap_or_default();
+    let hash = Sha256::digest(&bytes);
+    let mut hex = String::with_capacity(64);
+    for b in hash {
+        hex.push_str(&format!("{b:02x}"));
+    }
+    hex
+}
+
+/// Plan 99 M99.2: Appends `&{col}=gt.{encoded}` to a PostgREST query URL when a watermark exists.
+pub fn append_gt_watermark_param(base_url: &str, col: &str, watermark: Option<&str>) -> String {
+    let Some(wm) = watermark.map(str::trim).filter(|s| !s.is_empty()) else {
+        return base_url.to_string();
+    };
+    let sep = if base_url.contains('?') { '&' } else { '?' };
+    let encoded: String = url::form_urlencoded::byte_serialize(wm.as_bytes()).collect();
+    format!("{base_url}{sep}{col}=gt.{encoded}")
+}
+
+/// Plan 99 M99.2: Advances an RFC 3339 watermark to the newest timestamp observed in `rows`.
+pub fn max_iso_watermark(rows: &[Value], col: &str, existing: Option<&str>) -> Option<String> {
+    let mut best_str = existing.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    let mut best_ts = best_str
+        .as_deref()
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok());
+    for row in rows {
+        let Some(candidate) = row.get(col).and_then(Value::as_str).map(str::trim) else {
+            continue;
+        };
+        if candidate.is_empty() {
+            continue;
+        }
+        if let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(candidate) {
+            if best_ts.map(|b| parsed > b).unwrap_or(true) {
+                best_ts = Some(parsed);
+                best_str = Some(candidate.to_string());
+            }
+        }
+    }
+    best_str
+}
+
 pub async fn push_ytec_collective_tables(
     session: &YtecSession,
     bgs_rows: &[Value],
     market_rows: &[Value],
     station_rows: &[Value],
     activity_rows: &[Value],
-) {
+) -> (bool, bool, bool, bool) {
     if !session.approved || session.supabase_url.trim().is_empty() {
-        return;
+        return (false, false, false, false);
     }
     let client = crate::shared_http_client();
     let base = session.supabase_url.trim_end_matches('/').to_string();
@@ -3320,11 +3609,15 @@ pub async fn push_ytec_collective_tables(
         let apikey = session.anon_key.clone();
         let token = session.access_token.clone();
         async move {
+            if rows.is_empty() {
+                return true;
+            }
+            let mut all_ok = true;
             for chunk in rows.chunks(chunk_size) {
                 if chunk.is_empty() {
                     continue;
                 }
-                let _ = client
+                match client
                     .post(&url)
                     .timeout(std::time::Duration::from_secs(12))
                     .header("apikey", &apikey)
@@ -3332,8 +3625,15 @@ pub async fn push_ytec_collective_tables(
                     .header("Prefer", "resolution=merge-duplicates")
                     .json(chunk)
                     .send()
-                    .await;
+                    .await
+                {
+                    Ok(resp) if resp.status().is_success() => {}
+                    _ => {
+                        all_ok = false;
+                    }
+                }
             }
+            all_ok
         }
     };
 
@@ -3370,11 +3670,21 @@ pub async fn push_ytec_collective_tables(
         post_chunks("ytec_station_markets", markets_stamped, 10),
         post_chunks("ytec_system_stations", stations_stamped, 40),
         post_chunks("ytec_pilot_activity_totals", activity_rows.to_vec(), 10),
-    );
+    )
 }
 
 pub async fn pull_ytec_collective_tables(
     session: &YtecSession,
+) -> (Vec<Value>, Vec<Value>, Vec<Value>, Vec<Value>) {
+    pull_ytec_collective_tables_since(session, None, None, None, None).await
+}
+
+pub async fn pull_ytec_collective_tables_since(
+    session: &YtecSession,
+    bgs_since: Option<&str>,
+    markets_since: Option<&str>,
+    stations_since: Option<&str>,
+    activity_since: Option<&str>,
 ) -> (Vec<Value>, Vec<Value>, Vec<Value>, Vec<Value>) {
     if !session.approved || session.supabase_url.trim().is_empty() {
         return (Vec::new(), Vec::new(), Vec::new(), Vec::new());
@@ -3402,16 +3712,26 @@ pub async fn pull_ytec_collective_tables(
         }
     };
     tokio::join!(
-        fetch(format!(
-            "{base}/rest/v1/ytec_system_bgs_snapshots?select=*&order=journal_timestamp_utc.desc&limit=120"
+        fetch(append_gt_watermark_param(
+            &format!("{base}/rest/v1/ytec_system_bgs_snapshots?select=*&order=journal_timestamp_utc.desc&limit=120"),
+            "updated_at",
+            bgs_since,
         )),
-        fetch(format!(
-            "{base}/rest/v1/ytec_station_markets?select=*&order=journal_timestamp_utc.desc&limit=60"
+        fetch(append_gt_watermark_param(
+            &format!("{base}/rest/v1/ytec_station_markets?select=*&order=journal_timestamp_utc.desc&limit=60"),
+            "updated_at",
+            markets_since,
         )),
-        fetch(format!(
-            "{base}/rest/v1/ytec_system_stations?select=*&order=updated_at.desc&limit=250"
+        fetch(append_gt_watermark_param(
+            &format!("{base}/rest/v1/ytec_system_stations?select=*&order=updated_at.desc&limit=250"),
+            "updated_at",
+            stations_since,
         )),
-        fetch(format!("{base}/rest/v1/ytec_pilot_activity_totals?select=*")),
+        fetch(append_gt_watermark_param(
+            &format!("{base}/rest/v1/ytec_pilot_activity_totals?select=*"),
+            "updated_at",
+            activity_since,
+        )),
     )
 }
 
@@ -4100,5 +4420,49 @@ mod plan54_e2ee_comms_tests {
         assert_eq!(totals.mining_refined_tons, 1450);
         assert_eq!(totals.missions_completed, 39);
         assert_eq!(totals.trade_sold_tons, 8500);
+    }
+
+    #[test]
+    fn plan99_sync_digest_ignores_volatile_updated_at_and_detects_real_changes() {
+        let a = json!([{
+            "user_id": "uid-1",
+            "colony_tons": 12000,
+            "updated_at": "2027-01-01T10:00:00Z"
+        }]);
+        let b = json!([{
+            "colony_tons": 12000,
+            "user_id": "uid-1",
+            "updated_at": "2027-01-01T10:05:30Z"
+        }]);
+        let c = json!([{
+            "user_id": "uid-1",
+            "colony_tons": 12720,
+            "updated_at": "2027-01-01T10:05:30Z"
+        }]);
+        assert_eq!(compute_sync_digest(&a), compute_sync_digest(&b));
+        assert_ne!(compute_sync_digest(&a), compute_sync_digest(&c));
+    }
+
+    #[test]
+    fn plan99_watermark_query_and_max_iso_advance_cleanly() {
+        let base = "https://example.supabase.co/rest/v1/ytec_station_markets?select=*";
+        assert_eq!(append_gt_watermark_param(base, "updated_at", None), base);
+        let q = append_gt_watermark_param(base, "updated_at", Some("2027-01-01T12:00:00+00:00"));
+        assert!(q.contains("&updated_at=gt.2027-01-01T12%3A00%3A00%2B00%3A00"));
+
+        let rows = vec![
+            json!({ "updated_at": "2027-01-01T12:05:00Z" }),
+            json!({ "updated_at": "2027-01-01T12:15:30Z" }),
+            json!({ "updated_at": "2027-01-01T11:59:00Z" }),
+        ];
+        assert_eq!(
+            max_iso_watermark(&rows, "updated_at", Some("2027-01-01T12:00:00Z")).as_deref(),
+            Some("2027-01-01T12:15:30Z")
+        );
+        // Empty delta preserves existing watermark
+        assert_eq!(
+            max_iso_watermark(&[], "updated_at", Some("2027-01-01T12:15:30Z")).as_deref(),
+            Some("2027-01-01T12:15:30Z")
+        );
     }
 }

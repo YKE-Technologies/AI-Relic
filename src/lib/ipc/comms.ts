@@ -1,6 +1,8 @@
 import type {
   CommsAttachment,
   CommsMessageDto,
+  CommsReactionDto,
+  CommsReactionKey,
   CommsRoomBundle,
   CreateFlightLogInput,
   E2eeIdentityInfo,
@@ -162,6 +164,77 @@ export async function deleteCommsMessage(id: string): Promise<void> {
     return;
   }
   savePreviewComms(loadPreviewComms().filter((m) => m.id !== id));
+}
+
+const PREVIEW_REACTIONS_KEY = "relic.preview.comms.reactions.v1";
+
+function loadPreviewReactions(): CommsReactionDto[] {
+  try {
+    const raw = window.localStorage.getItem(PREVIEW_REACTIONS_KEY);
+    if (!raw) return [];
+    return JSON.parse(raw) as CommsReactionDto[];
+  } catch {
+    return [];
+  }
+}
+
+function savePreviewReactions(rows: CommsReactionDto[]): void {
+  try {
+    window.localStorage.setItem(PREVIEW_REACTIONS_KEY, JSON.stringify(rows.slice(-500)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function listCommsReactions(
+  messageIds: string[]
+): Promise<CommsReactionDto[]> {
+  if (messageIds.length === 0) return [];
+  if (isTauriRuntime()) {
+    return invoke<CommsReactionDto[]>("list_comms_reactions", { messageIds });
+  }
+  const set = new Set(messageIds);
+  return loadPreviewReactions().filter((r) => set.has(r.messageId));
+}
+
+export async function toggleCommsReaction(
+  messageId: string,
+  reactionKey: CommsReactionKey
+): Promise<CommsReactionDto[]> {
+  if (isTauriRuntime()) {
+    return invoke<CommsReactionDto[]>("toggle_comms_reaction", {
+      messageId,
+      reactionKey,
+    });
+  }
+  const all = loadPreviewReactions();
+  const exists = all.some(
+    (r) =>
+      r.messageId === messageId &&
+      r.userId === "local:default" &&
+      r.reactionKey === reactionKey
+  );
+  const next = exists
+    ? all.filter(
+        (r) =>
+          !(
+            r.messageId === messageId &&
+            r.userId === "local:default" &&
+            r.reactionKey === reactionKey
+          )
+      )
+    : [
+        ...all,
+        {
+          messageId,
+          userId: "local:default",
+          cmdrName: "YTEC Pilot",
+          reactionKey,
+          createdAt: new Date().toISOString(),
+        },
+      ];
+  savePreviewReactions(next);
+  return next.filter((r) => r.messageId === messageId);
 }
 
 export async function setVoiceWingUrl(

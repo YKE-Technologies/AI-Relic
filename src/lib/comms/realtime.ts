@@ -22,6 +22,11 @@ export interface OnlinePresenceMember {
   systemName: string | null;
   mode: string | null;
   onlineAt: string;
+  /** Plan 95 M95.1: Active voice channel room ID (null when not seated in voice). */
+  voiceRoomId?: string | null;
+  voiceMuted?: boolean;
+  voiceDeafened?: boolean;
+  voiceScreenSharing?: boolean;
 }
 
 export interface PresenceTrackInput {
@@ -30,6 +35,17 @@ export interface PresenceTrackInput {
   shipType?: string | null;
   systemName?: string | null;
   mode?: string | null;
+  voiceRoomId?: string | null;
+  voiceMuted?: boolean;
+  voiceDeafened?: boolean;
+  voiceScreenSharing?: boolean;
+}
+
+export interface VoicePresenceState {
+  voiceRoomId: string | null;
+  voiceMuted?: boolean;
+  voiceDeafened?: boolean;
+  voiceScreenSharing?: boolean;
 }
 
 export interface TypingIndicatorEvent {
@@ -51,6 +67,8 @@ export interface RealtimeConnectOptions {
   onOperationalChange?: (table: string) => void;
   /** Called when a remote comms row is deleted so rooms refresh cleanly. */
   onMessageDelete?: () => void;
+  /** Plan 95 M95.4: Called when a remote comms reaction is added or removed. */
+  onReactionChange?: () => void;
   /** Initial presence payload to track as soon as the Presence channel joins. */
   initialPresence?: PresenceTrackInput | null;
   /** Live CRDT presence roster updates (zero Postgres write load, instant disconnect cleanup). */
@@ -65,7 +83,7 @@ export interface RealtimeConnectOptions {
 
 export interface SocialGatewayHandle {
   disconnect: () => void;
-  trackPresence: (payload: PresenceTrackInput) => void;
+  trackPresence: (payload: PresenceTrackInput, force?: boolean) => void;
   sendTyping: (roomId: string, cmdrName: string) => void;
 }
 
@@ -73,6 +91,18 @@ const SOCIAL_FEED_TOPIC = "realtime:ytec-social-feed";
 const PRESENCE_HUB_TOPIC = "realtime:ytec-presence-hub";
 
 let activeGatewayHandle: SocialGatewayHandle | null = null;
+let latestBasePresence: PresenceTrackInput | null = null;
+let activeVoicePresence: {
+  voiceRoomId: string | null;
+  voiceMuted: boolean;
+  voiceDeafened: boolean;
+  voiceScreenSharing: boolean;
+} = {
+  voiceRoomId: null,
+  voiceMuted: false,
+  voiceDeafened: false,
+  voiceScreenSharing: false,
+};
 
 /** Broadcasts a throttled typing indicator over the active Social Gateway, if connected. */
 export function emitTypingIndicator(roomId: string, cmdrName: string): void {
@@ -80,8 +110,53 @@ export function emitTypingIndicator(roomId: string, cmdrName: string): void {
 }
 
 /** Updates the active commander's live Presence metadata over the active Social Gateway. */
-export function publishGatewayPresence(payload: PresenceTrackInput): void {
-  activeGatewayHandle?.trackPresence(payload);
+export function publishGatewayPresence(
+  payload: PresenceTrackInput,
+  force = false
+): void {
+  latestBasePresence = payload;
+  const merged: PresenceTrackInput = {
+    ...payload,
+    voiceRoomId:
+      payload.voiceRoomId !== undefined
+        ? payload.voiceRoomId
+        : activeVoicePresence.voiceRoomId,
+    voiceMuted:
+      payload.voiceMuted !== undefined
+        ? payload.voiceMuted
+        : activeVoicePresence.voiceMuted,
+    voiceDeafened:
+      payload.voiceDeafened !== undefined
+        ? payload.voiceDeafened
+        : activeVoicePresence.voiceDeafened,
+    voiceScreenSharing:
+      payload.voiceScreenSharing !== undefined
+        ? payload.voiceScreenSharing
+        : activeVoicePresence.voiceScreenSharing,
+  };
+  activeGatewayHandle?.trackPresence(merged, force);
+}
+
+/**
+ * Plan 95 M95.1: Immediately broadcasts Voice Wing occupancy & mute/deafen/screen-share
+ * state over the already-connected Presence CRDT channel (zero DB writes, bypasses 3.5s throttle).
+ */
+export function publishGatewayVoicePresence(voice: VoicePresenceState): void {
+  activeVoicePresence = {
+    voiceRoomId: voice.voiceRoomId ?? null,
+    voiceMuted: Boolean(voice.voiceMuted),
+    voiceDeafened: Boolean(voice.voiceDeafened),
+    voiceScreenSharing: Boolean(voice.voiceScreenSharing),
+  };
+  if (latestBasePresence) {
+    activeGatewayHandle?.trackPresence(
+      {
+        ...latestBasePresence,
+        ...activeVoicePresence,
+      },
+      true
+    );
+  }
 }
 
 /**
@@ -107,8 +182,19 @@ export function extractPresenceMembers(
     const metas = bucket?.metas;
     if (!Array.isArray(metas) || metas.length === 0) continue;
     const latest = metas[metas.length - 1] ?? {};
+    // If a commander is signed in on multiple devices and one device is seated in voice,
+    // surface the voice metadata from that active device so it isn't shadowed by an idle device.
+    const voiceMeta =
+      [...metas]
+        .reverse()
+        .find((m) => typeof m.voiceRoomId === "string" && m.voiceRoomId.trim().length > 0) ??
+      latest;
     const userId = String(latest.userId ?? key).trim();
     if (!userId) continue;
+    const rawVoiceRoom =
+      typeof voiceMeta.voiceRoomId === "string" && voiceMeta.voiceRoomId.trim()
+        ? voiceMeta.voiceRoomId.trim()
+        : null;
     members.push({
       userId,
       cmdrName: String(latest.cmdrName ?? "YTEC Pilot"),
@@ -132,6 +218,10 @@ export function extractPresenceMembers(
         typeof latest.onlineAt === "string" && latest.onlineAt
           ? latest.onlineAt
           : new Date().toISOString(),
+      voiceRoomId: rawVoiceRoom,
+      voiceMuted: rawVoiceRoom ? Boolean(voiceMeta.voiceMuted) : false,
+      voiceDeafened: rawVoiceRoom ? Boolean(voiceMeta.voiceDeafened) : false,
+      voiceScreenSharing: rawVoiceRoom ? Boolean(voiceMeta.voiceScreenSharing) : false,
     });
   }
   members.sort((a, b) => a.cmdrName.localeCompare(b.cmdrName));
@@ -215,7 +305,30 @@ export function connectSocialGateway(
   let presenceJoined = false;
   let currentUserId = "";
   let presenceState: Record<string, RawPresenceBucket> = {};
-  let latestPresence: PresenceTrackInput | null = options?.initialPresence ?? null;
+  let latestPresence: PresenceTrackInput | null = options?.initialPresence
+    ? {
+        ...options.initialPresence,
+        voiceRoomId:
+          options.initialPresence.voiceRoomId !== undefined
+            ? options.initialPresence.voiceRoomId
+            : activeVoicePresence.voiceRoomId,
+        voiceMuted:
+          options.initialPresence.voiceMuted !== undefined
+            ? options.initialPresence.voiceMuted
+            : activeVoicePresence.voiceMuted,
+        voiceDeafened:
+          options.initialPresence.voiceDeafened !== undefined
+            ? options.initialPresence.voiceDeafened
+            : activeVoicePresence.voiceDeafened,
+        voiceScreenSharing:
+          options.initialPresence.voiceScreenSharing !== undefined
+            ? options.initialPresence.voiceScreenSharing
+            : activeVoicePresence.voiceScreenSharing,
+      }
+    : null;
+  if (options?.initialPresence) {
+    latestBasePresence = options.initialPresence;
+  }
   let lastPresenceSentMs = 0;
   let lastPresenceFingerprint = "";
   const lastTypingSentByRoom = new Map<string, number>();
@@ -252,6 +365,10 @@ export function connectSocialGateway(
       latestPresence.shipType ?? null,
       latestPresence.systemName ?? null,
       latestPresence.mode ?? null,
+      latestPresence.voiceRoomId ?? null,
+      Boolean(latestPresence.voiceMuted),
+      Boolean(latestPresence.voiceDeafened),
+      Boolean(latestPresence.voiceScreenSharing),
     ]);
     if (!force && fp === lastPresenceFingerprint && now - lastPresenceSentMs < 30_000) {
       return;
@@ -275,6 +392,10 @@ export function connectSocialGateway(
             shipType: latestPresence.shipType ?? null,
             systemName: latestPresence.systemName ?? null,
             mode: latestPresence.mode ?? null,
+            voiceRoomId: latestPresence.voiceRoomId ?? null,
+            voiceMuted: Boolean(latestPresence.voiceMuted),
+            voiceDeafened: Boolean(latestPresence.voiceDeafened),
+            voiceScreenSharing: Boolean(latestPresence.voiceScreenSharing),
             onlineAt: new Date().toISOString(),
           },
         },
@@ -364,6 +485,7 @@ export function connectSocialGateway(
       const subscriptions: Array<{ event: string; schema: string; table: string }> = [
         { event: "INSERT", schema: "public", table: "hip88323_comms_messages" },
         { event: "DELETE", schema: "public", table: "hip88323_comms_messages" },
+        { event: "*", schema: "public", table: "ytec_comms_reactions" },
         { event: "INSERT", schema: "public", table: "ytec_channel_keys" },
         { event: "UPDATE", schema: "public", table: "ytec_channel_keys" },
         { event: "INSERT", schema: "public", table: "ytec_user_profiles" },
@@ -372,15 +494,9 @@ export function connectSocialGateway(
         { event: "*", schema: "public", table: "hip88323_plans" },
         { event: "*", schema: "public", table: "hip88323_carriers" },
         { event: "*", schema: "public", table: "hip88323_hauler_claims" },
-        { event: "*", schema: "public", table: "managed_systems" },
-        { event: "*", schema: "public", table: "colony_regions" },
         { event: "*", schema: "public", table: "ytec_squadron_initiatives" },
         { event: "*", schema: "public", table: "ytec_flight_logs" },
         { event: "*", schema: "public", table: "ytec_squadron_events" },
-        { event: "*", schema: "public", table: "ytec_system_bgs_snapshots" },
-        { event: "*", schema: "public", table: "ytec_station_markets" },
-        { event: "*", schema: "public", table: "ytec_system_stations" },
-        { event: "*", schema: "public", table: "ytec_pilot_activity_totals" },
       ];
       if (options?.subscribeMembers) {
         subscriptions.push(
@@ -563,21 +679,31 @@ export function connectSocialGateway(
           table === "hip88323_plans" ||
           table === "hip88323_carriers" ||
           table === "hip88323_hauler_claims" ||
-          table === "managed_systems" ||
-          table === "colony_regions" ||
           table === "ytec_squadron_initiatives" ||
           table === "ytec_flight_logs" ||
-          table === "ytec_squadron_events" ||
-          table === "ytec_system_bgs_snapshots" ||
-          table === "ytec_station_markets" ||
-          table === "ytec_system_stations" ||
-          table === "ytec_pilot_activity_totals"
+          table === "ytec_squadron_events"
         ) {
+          // Ignore self-echo rows written by this pilot so our own sync pushes
+          // never trigger an infinite Realtime -> syncGlobalState feedback loop.
+          const writerUid = String(
+            rec?.observer_user_id ?? rec?.user_id ?? rec?.author_user_id ?? ""
+          );
+          if (writerUid && writerUid === currentTicket.userId) {
+            return;
+          }
           options?.onOperationalChange?.(table);
           return;
         }
         if (table === "hip88323_comms_messages" && changeType === "DELETE") {
           options?.onMessageDelete?.();
+          return;
+        }
+        if (table === "ytec_comms_reactions") {
+          const reactorUid = String(rec?.user_id ?? "");
+          if (changeType !== "DELETE" && reactorUid && reactorUid === currentTicket.userId) {
+            return;
+          }
+          options?.onReactionChange?.();
           return;
         }
         if (!rec) return;
@@ -644,9 +770,9 @@ export function connectSocialGateway(
   void openSocket();
 
   const handle: SocialGatewayHandle = {
-    trackPresence: (payload) => {
+    trackPresence: (payload, force = false) => {
       latestPresence = payload;
-      sendPresenceTrackNow(false);
+      sendPresenceTrackNow(force);
     },
     sendTyping: (roomId, cmdrName) => {
       if (!ws || ws.readyState !== WebSocket.OPEN || !presenceJoined || !currentUserId) {

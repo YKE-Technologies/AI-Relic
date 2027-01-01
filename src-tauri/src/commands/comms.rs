@@ -1416,4 +1416,106 @@ pub fn set_voice_wing_url(
     Ok(clean)
 }
 
+/// Plan 95 M95.4: Lists synced tactical icon reactions for a bounded set of comms messages.
+#[tauri::command]
+pub async fn list_comms_reactions(
+    state: State<'_, AppState>,
+    message_ids: Vec<String>,
+) -> Result<Vec<db::CommsReactionRecord>, String> {
+    if message_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let local_only = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        db::is_local_only_mode(&conn)
+    };
+    if !local_only {
+        if let Some(sess) = discord_ytec::ensure_fresh_session().await {
+            if sess.approved {
+                if let Ok(remote) =
+                    ytec_client::fetch_comms_reactions_for_messages(&sess, &message_ids).await
+                {
+                    if let Ok(conn) = state.db.lock() {
+                        let _ = db::replace_comms_reactions_for_messages(
+                            &conn,
+                            &message_ids,
+                            &remote,
+                        );
+                    }
+                    return Ok(remote);
+                }
+            }
+        }
+    }
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    db::load_comms_reactions_for_messages(&conn, &message_ids)
+}
+
+/// Plan 95 M95.4: Toggles a tactical icon reaction on a message (optimistic local SQLite + remote Supabase sync).
+#[tauri::command]
+pub async fn toggle_comms_reaction(
+    state: State<'_, AppState>,
+    message_id: String,
+    reaction_key: String,
+) -> Result<Vec<db::CommsReactionRecord>, String> {
+    let msg_id = message_id.trim().to_string();
+    let key = reaction_key.trim().to_string();
+    if msg_id.is_empty() {
+        return Err("message_id is required".to_string());
+    }
+    if !db::is_valid_reaction_key(&key) {
+        return Err(format!("Unsupported reaction key: {key}"));
+    }
+
+    let session = discord_ytec::ensure_fresh_session().await;
+    let (added, rec, local_only) = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        let local_only = db::is_local_only_mode(&conn);
+        let pilot = db::load_pilot_state(&conn)?;
+        let profile = db::resolve_active_profile(&conn, session.as_ref(), &pilot)?;
+        let (added, rec) = db::toggle_local_comms_reaction(
+            &conn,
+            &msg_id,
+            &profile.user_id,
+            &profile.cmdr_name,
+            &key,
+        )?;
+        (added, rec, local_only)
+    };
+
+    if !local_only {
+        if let Some(ref sess) = session {
+            if sess.approved {
+                let remote_res = if added {
+                    ytec_client::push_comms_reaction(sess, &rec).await
+                } else {
+                    ytec_client::delete_comms_reaction_remote(sess, &msg_id, &key).await
+                };
+                if let Err(err) = remote_res {
+                    crate::diagnostics::log_line(
+                        "WARN",
+                        "comms.reactions",
+                        &format!("Remote reaction sync failed for {msg_id}/{key}: {err}"),
+                    );
+                }
+            }
+        }
+    }
+
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    db::load_comms_reactions_for_messages(&conn, &[msg_id])
+}
+
 

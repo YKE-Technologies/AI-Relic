@@ -6,7 +6,7 @@ export interface VoicePeerState {
   connected: boolean;
   connectionState: "connecting" | "connected" | "reconnecting" | "failed";
   muted: boolean;
-  volume: number; // 0.0 .. 1.5
+  volume: number; // 0.0 .. 2.0
   hasVideo: boolean;
 }
 
@@ -661,7 +661,7 @@ export class VoiceWingClient {
   setPeerVolume(userId: string, volume: number) {
     const p = this.peers.get(userId);
     if (!p) return;
-    p.volume = Math.max(0, Math.min(1.5, volume));
+    p.volume = Math.max(0, Math.min(2.0, volume));
     if (p.gainNode) {
       p.gainNode.gain.value = this.deafened ? 0 : p.volume;
     } else {

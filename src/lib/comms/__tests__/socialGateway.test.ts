@@ -98,4 +98,47 @@ describe("Multiplexed Realtime Social Gateway helpers", () => {
     expect(computeBackoffDelayMs(10, 0)).toBe(30000);
     expect(computeBackoffDelayMs(10, 1)).toBe(37500);
   });
+
+  it("extracts live voice occupancy fields and preserves active voice across multi-device metas (Plan 95 M95.1)", () => {
+    const state = {
+      "uid-dylan": {
+        metas: [
+          {
+            phx_ref: "desktop-ref",
+            userId: "uid-dylan",
+            cmdrName: "Dylan Duval",
+            voiceRoomId: "squadron-voice-wing",
+            voiceMuted: true,
+            voiceDeafened: false,
+            voiceScreenSharing: true,
+          },
+          {
+            phx_ref: "laptop-ref",
+            userId: "uid-dylan",
+            cmdrName: "Dylan Duval",
+            voiceRoomId: null,
+          },
+        ],
+      },
+      "uid-wing": {
+        metas: [
+          {
+            phx_ref: "wing-ref",
+            userId: "uid-wing",
+            cmdrName: "Wingmate",
+          },
+        ],
+      },
+    };
+
+    const members = extractPresenceMembers(state);
+    const dylan = members.find((m) => m.userId === "uid-dylan");
+    const wing = members.find((m) => m.userId === "uid-wing");
+    expect(dylan?.voiceRoomId).toBe("squadron-voice-wing");
+    expect(dylan?.voiceMuted).toBe(true);
+    expect(dylan?.voiceDeafened).toBe(false);
+    expect(dylan?.voiceScreenSharing).toBe(true);
+    expect(wing?.voiceRoomId).toBeNull();
+    expect(wing?.voiceMuted).toBe(false);
+  });
 });

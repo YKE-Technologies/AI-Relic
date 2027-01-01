@@ -259,6 +259,7 @@ pub async fn push_user_profile_to_supabase(
 
     let resp = client
         .post(format!("{}/rest/v1/ytec_user_profiles", session.supabase_url))
+        .timeout(std::time::Duration::from_secs(10))
         .header("apikey", &session.anon_key)
         .header("Prefer", "resolution=merge-duplicates")
         .bearer_auth(&session.access_token)

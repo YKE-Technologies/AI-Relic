@@ -243,6 +243,14 @@ describe("VoiceWingClient teardown & race safety", () => {
     expect(addIceCandidate).toHaveBeenCalledTimes(1);
     expect(addIceCandidate.mock.calls[0]?.[0]?.candidate).toContain("10.0.0.2");
 
+    // Plan 95 M95.2: per-peer volume clamps safely within 0.0 .. 2.0
+    client.setPeerVolume("peer-2", 1.75);
+    expect(snapshots[snapshots.length - 1]?.peers[0]?.volume).toBe(1.75);
+    client.setPeerVolume("peer-2", 5.0);
+    expect(snapshots[snapshots.length - 1]?.peers[0]?.volume).toBe(2.0);
+    client.setPeerVolume("peer-2", -0.5);
+    expect(snapshots[snapshots.length - 1]?.peers[0]?.volume).toBe(0);
+
     client.leave();
   });
 });

@@ -35,15 +35,19 @@ pub struct AppState {
     pub dev_mcp: ai_core::dev_mcp::DevMcpMutex,
 }
 
-/// Plan 52 F-09: shared pooled HTTP client to avoid 49 per-request TLS/DNS allocations.
+/// Plan 52 F-09: shared pooled HTTP client to avoid per-request TLS/DNS allocations.
+/// Keeps idle keep-alive sockets shorter than Cloudflare/Windows NAT idle teardown (15s)
+/// with TCP keepalive probes so half-open sockets are evicted instead of hanging until timeout.
 pub fn shared_http_client() -> &'static reqwest::Client {
     static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
             .user_agent("YTEC-AI-Relic/0.1")
-            .connect_timeout(std::time::Duration::from_secs(10))
-            .timeout(std::time::Duration::from_secs(30))
-            .pool_idle_timeout(std::time::Duration::from_secs(60))
+            .connect_timeout(std::time::Duration::from_secs(8))
+            .timeout(std::time::Duration::from_secs(20))
+            .pool_idle_timeout(std::time::Duration::from_secs(15))
+            .pool_max_idle_per_host(8)
+            .tcp_keepalive(Some(std::time::Duration::from_secs(15)))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new())
     })
@@ -535,6 +539,8 @@ pub fn run() {
             commands::send_channel_message,
             commands::send_encrypted_dm,
             commands::delete_comms_message,
+            commands::list_comms_reactions,
+            commands::toggle_comms_reaction,
             commands::retry_comms_outbox,
             commands::distribute_missing_channel_keys,
             commands::sync_comms_delta,

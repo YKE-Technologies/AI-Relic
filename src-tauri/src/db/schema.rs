@@ -239,6 +239,17 @@ pub fn initialize_schema_and_seed(conn: &Connection) -> Result<(), String> {
             updated_at TEXT NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS comms_reactions (
+            message_id TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            cmdr_name TEXT NOT NULL DEFAULT 'Commander',
+            reaction_key TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (message_id, user_id, reaction_key)
+        );
+        CREATE INDEX IF NOT EXISTS idx_comms_reactions_msg
+            ON comms_reactions (message_id);
+
         CREATE TABLE IF NOT EXISTS squadron_activity_totals (
             user_id TEXT NOT NULL,
             window_key TEXT NOT NULL,

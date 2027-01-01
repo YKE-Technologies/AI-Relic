@@ -1,6 +1,6 @@
 use super::load_pilot_state;
 use super::types::{
-    CommsMessageRecord, PilotActivityTotalsRow, SquadronChannelKeyRecord,
+    CommsMessageRecord, CommsReactionRecord, PilotActivityTotalsRow, SquadronChannelKeyRecord,
     SquadronCollectiveTotals, UserProfile, UserProfilePatch,
 };
 use crate::journal::models::PilotState;
@@ -779,6 +779,7 @@ pub fn clear_remote_social_cache_on_sign_out(conn: &Connection) -> Result<(), St
         r#"
         DELETE FROM comms_messages;
         DELETE FROM comms_outbox;
+        DELETE FROM comms_reactions;
         DELETE FROM squadron_channel_keys;
         DELETE FROM squadron_activity_totals;
         "#,
@@ -786,6 +787,28 @@ pub fn clear_remote_social_cache_on_sign_out(conn: &Connection) -> Result<(), St
     .map_err(|e| format!("clear remote social cache: {e}"))?;
     let _ = super::set_setting_str(conn, COMMS_TOMBSTONES_KEY, "[]");
     let _ = clear_channel_key_rewrap_pending(conn);
+    let _ = clear_all_sync_cursors(conn);
+    Ok(())
+}
+
+/// Plan 99 M99.1/M99.2: Read a per-user/per-table sync push digest or pull watermark.
+pub fn get_sync_cursor(conn: &Connection, key: &str) -> Option<String> {
+    super::get_setting_str(conn, key).filter(|s| !s.trim().is_empty())
+}
+
+/// Plan 99 M99.1/M99.2: Persist a per-user/per-table sync push digest or pull watermark.
+pub fn set_sync_cursor(conn: &Connection, key: &str, value: &str) -> Result<(), String> {
+    super::set_setting_str(conn, key, value)
+}
+
+/// Plan 99 M99.1/M99.2: Clear all push digests and pull watermarks on sign-out/account switch
+/// so the next login runs a clean initial baseline sync.
+pub fn clear_all_sync_cursors(conn: &Connection) -> Result<(), String> {
+    conn.execute(
+        "DELETE FROM app_settings WHERE key LIKE 'sync_push_digest:%' OR key LIKE 'sync_pull_watermark:%'",
+        [],
+    )
+    .map_err(|e| format!("clear sync cursors: {e}"))?;
     Ok(())
 }
 
@@ -975,6 +998,135 @@ pub fn load_squadron_channel_keys_for_user(
     rows.map_err(|e| format!("collect channel keys: {e}"))
 }
 
+pub const VALID_REACTION_KEYS: &[&str] = &[
+    "ack",
+    "salute",
+    "hauling",
+    "boost",
+    "alert",
+    "star",
+    "thumbs_up",
+    "caution",
+];
+
+pub fn is_valid_reaction_key(key: &str) -> bool {
+    VALID_REACTION_KEYS.contains(&key)
+}
+
+pub fn load_comms_reactions_for_messages(
+    conn: &Connection,
+    message_ids: &[String],
+) -> Result<Vec<CommsReactionRecord>, String> {
+    let clean: Vec<&str> = message_ids
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .take(250)
+        .collect();
+    if clean.is_empty() {
+        return Ok(Vec::new());
+    }
+    let placeholders: Vec<String> = (1..=clean.len()).map(|i| format!("?{i}")).collect();
+    let sql = format!(
+        "SELECT message_id, user_id, cmdr_name, reaction_key, created_at
+         FROM comms_reactions
+         WHERE message_id IN ({})
+         ORDER BY created_at ASC",
+        placeholders.join(", ")
+    );
+    let mut stmt = conn
+        .prepare(&sql)
+        .map_err(|e| format!("prepare comms reactions: {e}"))?;
+    let rows: SqlResult<Vec<CommsReactionRecord>> = stmt
+        .query_map(rusqlite::params_from_iter(clean.iter()), |r| {
+            Ok(CommsReactionRecord {
+                message_id: r.get(0)?,
+                user_id: r.get(1)?,
+                cmdr_name: r.get(2)?,
+                reaction_key: r.get(3)?,
+                created_at: r.get(4)?,
+            })
+        })
+        .map_err(|e| format!("query comms reactions: {e}"))?
+        .collect();
+    rows.map_err(|e| format!("collect comms reactions: {e}"))
+}
+
+/// Toggles a local reaction row. Returns `(added, record)`.
+pub fn toggle_local_comms_reaction(
+    conn: &Connection,
+    message_id: &str,
+    user_id: &str,
+    cmdr_name: &str,
+    reaction_key: &str,
+) -> Result<(bool, CommsReactionRecord), String> {
+    let exists: bool = conn
+        .query_row(
+            "SELECT 1 FROM comms_reactions WHERE message_id = ?1 AND user_id = ?2 AND reaction_key = ?3",
+            params![message_id, user_id, reaction_key],
+            |_| Ok(true),
+        )
+        .optional()
+        .map_err(|e| format!("check comms reaction: {e}"))?
+        .unwrap_or(false);
+    let now = Utc::now().to_rfc3339();
+    let rec = CommsReactionRecord {
+        message_id: message_id.to_string(),
+        user_id: user_id.to_string(),
+        cmdr_name: cmdr_name.to_string(),
+        reaction_key: reaction_key.to_string(),
+        created_at: now.clone(),
+    };
+    if exists {
+        conn.execute(
+            "DELETE FROM comms_reactions WHERE message_id = ?1 AND user_id = ?2 AND reaction_key = ?3",
+            params![message_id, user_id, reaction_key],
+        )
+        .map_err(|e| format!("delete local comms reaction: {e}"))?;
+        Ok((false, rec))
+    } else {
+        conn.execute(
+            "INSERT OR REPLACE INTO comms_reactions (message_id, user_id, cmdr_name, reaction_key, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![message_id, user_id, cmdr_name, reaction_key, now],
+        )
+        .map_err(|e| format!("insert local comms reaction: {e}"))?;
+        Ok((true, rec))
+    }
+}
+
+pub fn replace_comms_reactions_for_messages(
+    conn: &Connection,
+    message_ids: &[String],
+    rows: &[CommsReactionRecord],
+) -> Result<(), String> {
+    let clean: Vec<&str> = message_ids
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .take(250)
+        .collect();
+    if clean.is_empty() {
+        return Ok(());
+    }
+    let placeholders: Vec<String> = (1..=clean.len()).map(|i| format!("?{i}")).collect();
+    let del_sql = format!(
+        "DELETE FROM comms_reactions WHERE message_id IN ({})",
+        placeholders.join(", ")
+    );
+    conn.execute(&del_sql, rusqlite::params_from_iter(clean.iter()))
+        .map_err(|e| format!("clear cached comms reactions: {e}"))?;
+    for r in rows {
+        conn.execute(
+            "INSERT OR REPLACE INTO comms_reactions (message_id, user_id, cmdr_name, reaction_key, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![r.message_id, r.user_id, r.cmdr_name, r.reaction_key, r.created_at],
+        )
+        .map_err(|e| format!("upsert cached comms reaction: {e}"))?;
+    }
+    Ok(())
+}
+
 pub fn get_latest_channel_key_epoch(conn: &Connection) -> i64 {
     conn.query_row(
         "SELECT COALESCE(MAX(epoch), 0) FROM squadron_channel_keys",
@@ -1059,5 +1211,31 @@ mod social_audit_tests {
         clear_remote_social_cache_on_sign_out(&conn).unwrap();
         assert!(load_comms_outbox_entries(&conn).is_empty());
         assert!(load_comms_message_by_id(&conn, "dm-outbox-1").unwrap().is_none());
+    }
+
+    #[test]
+    fn comms_reactions_toggle_and_clear_on_sign_out() {
+        let conn = Connection::open_in_memory().unwrap();
+        initialize_schema_and_seed(&conn).unwrap();
+
+        let (added, _) =
+            toggle_local_comms_reaction(&conn, "msg-1", "u-1", "CMDR Dylan", "ack").unwrap();
+        assert!(added);
+        let list = load_comms_reactions_for_messages(&conn, &["msg-1".to_string()]).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].reaction_key, "ack");
+
+        let (added_again, _) =
+            toggle_local_comms_reaction(&conn, "msg-1", "u-1", "CMDR Dylan", "ack").unwrap();
+        assert!(!added_again);
+        assert!(load_comms_reactions_for_messages(&conn, &["msg-1".to_string()])
+            .unwrap()
+            .is_empty());
+
+        let _ = toggle_local_comms_reaction(&conn, "msg-1", "u-1", "CMDR Dylan", "salute").unwrap();
+        clear_remote_social_cache_on_sign_out(&conn).unwrap();
+        assert!(load_comms_reactions_for_messages(&conn, &["msg-1".to_string()])
+            .unwrap()
+            .is_empty());
     }
 }

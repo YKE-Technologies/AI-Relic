@@ -353,6 +353,16 @@ pub struct CommsMessageRecord {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CommsReactionRecord {
+    pub message_id: String,
+    pub user_id: String,
+    pub cmdr_name: String,
+    pub reaction_key: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SquadronChannelKeyRecord {
     pub epoch: i64,
     pub recipient_user_id: String,

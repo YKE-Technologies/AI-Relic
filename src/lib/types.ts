@@ -513,6 +513,24 @@ export interface CommsMessageDto {
   createdAt: string;
 }
 
+export type CommsReactionKey =
+  | "ack"
+  | "salute"
+  | "hauling"
+  | "boost"
+  | "alert"
+  | "star"
+  | "thumbs_up"
+  | "caution";
+
+export interface CommsReactionDto {
+  messageId: string;
+  userId: string;
+  cmdrName: string;
+  reactionKey: CommsReactionKey | string;
+  createdAt: string;
+}
+
 export interface CommsRoomBundle {
   messages: CommsMessageDto[];
   safetyNumber: string | null;

@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   BarChart2,
+  Check,
   Crosshair,
+  Flame,
   Hammer,
   Hash,
   Headphones,
@@ -14,17 +17,24 @@ import {
   MonitorOff,
   MonitorUp,
   Navigation,
+  Package,
   Paperclip,
   PhoneOff,
   Pin,
+  Plus,
   Radio,
   RefreshCw,
   Reply,
+  Rocket,
   Search,
   Send,
+  Shield,
   ShieldCheck,
   Ship,
+  Star,
+  ThumbsUp,
   Trash2,
+  Volume2,
   X,
 } from "lucide-react";
 import {
@@ -35,6 +45,7 @@ import {
   getRealtimeAuthTicket,
   getVoiceIceServers,
   listCommsMessages,
+  listCommsReactions,
   restoreE2eeIdentity,
   retryCommsOutbox,
   rotateSquadronChannelKey,
@@ -43,8 +54,12 @@ import {
   setVoiceWingUrl,
   syncCommsDelta,
   syncGlobalState,
+  toggleCommsReaction,
 } from "../../lib/ipc";
-import { emitTypingIndicator } from "../../lib/comms/realtime";
+import {
+  emitTypingIndicator,
+  publishGatewayVoicePresence,
+} from "../../lib/comms/realtime";
 import { inferDepotBuildType } from "../../lib/trailblazers/planner";
 import { extractJumpTag, labelForJumpView } from "../../lib/comms/shareCard";
 import {
@@ -56,6 +71,8 @@ import { logSilentError } from "../../lib/diagnostics/errorReporter";
 import type {
   CommsAttachment,
   CommsMessageDto,
+  CommsReactionDto,
+  CommsReactionKey,
   E2eeIdentityInfo,
   E2eeKeyBackupStatus,
 } from "../../lib/types";
@@ -84,7 +101,23 @@ function buildSquadronChannels(systemName: string) {
 type PickerMode = "none" | "body" | "depot" | "carrier" | "poll";
 type ForumFilter = "all" | "polls" | "beacons" | "telemetry" | "pinned";
 
-const TACTICAL_ACKS = ["COPY", "EN ROUTE", "DONE", "⚠"] as const;
+const SQUADRON_VOICE_ROOM_ID = "squadron-voice-wing";
+const MESSAGE_GROUP_WINDOW_MS = 5 * 60 * 1000;
+
+const TACTICAL_REACTIONS: ReadonlyArray<{
+  key: CommsReactionKey;
+  label: string;
+  Icon: typeof Check;
+}> = [
+  { key: "ack", label: "Acknowledged", Icon: Check },
+  { key: "salute", label: "Salute (o7)", Icon: Shield },
+  { key: "hauling", label: "Hauling / En Route", Icon: Package },
+  { key: "boost", label: "Launch / Full Send", Icon: Rocket },
+  { key: "alert", label: "Priority / Hot", Icon: Flame },
+  { key: "star", label: "Highlight", Icon: Star },
+  { key: "thumbs_up", label: "Agree", Icon: ThumbsUp },
+  { key: "caution", label: "Heads Up", Icon: AlertTriangle },
+];
 const VOTE_CONTROL_RE = /^\[VOTE:([^:\]]+):(\d+)\]$/;
 
 function parseVoteControl(text: string): { pollId: string; optionIdx: number } | null {
@@ -221,15 +254,13 @@ export function CommsPage() {
       return {};
     }
   });
-  const [acksByMsg, setAcksByMsg] = useState<Record<string, string[]>>(() => {
-    try {
-      return JSON.parse(
-        window.localStorage.getItem("airelic.comms.acks.v1") ?? "{}"
-      ) as Record<string, string[]>;
-    } catch {
-      return {};
-    }
-  });
+  const [reactionsByMsg, setReactionsByMsg] = useState<
+    Record<string, CommsReactionDto[]>
+  >({});
+  const [openReactionPickerMsgId, setOpenReactionPickerMsgId] = useState<string | null>(
+    null
+  );
+  const [openVolumePeerId, setOpenVolumePeerId] = useState<string | null>(null);
 
   const togglePin = (msgId: string) => {
     setPinnedIds((prev) => {
@@ -344,28 +375,173 @@ export function CommsPage() {
     setPickerMode("none");
   };
 
-  const toggleAck = (msgId: string, ack: string) => {
-    setAcksByMsg((prev) => {
+  const handleToggleReaction = async (
+    msgId: string,
+    reactionKey: CommsReactionKey
+  ) => {
+    const cmdrLabel = profile?.cmdrName ?? "YTEC Pilot";
+    // Optimistic toggle for instant tactile feedback
+    setReactionsByMsg((prev) => {
       const cur = prev[msgId] ?? [];
-      const next = cur.includes(ack) ? cur.filter((a) => a !== ack) : [...cur, ack];
-      const updated = { ...prev, [msgId]: next };
-      try {
-        window.localStorage.setItem("airelic.comms.acks.v1", JSON.stringify(updated));
-      } catch {
-        // ignore
-      }
-      return updated;
+      const exists = cur.some(
+        (r) => r.userId === myUserId && r.reactionKey === reactionKey
+      );
+      const next = exists
+        ? cur.filter(
+            (r) => !(r.userId === myUserId && r.reactionKey === reactionKey)
+          )
+        : [
+            ...cur,
+            {
+              messageId: msgId,
+              userId: myUserId,
+              cmdrName: cmdrLabel,
+              reactionKey,
+              createdAt: new Date().toISOString(),
+            },
+          ];
+      return { ...prev, [msgId]: next };
     });
+    setOpenReactionPickerMsgId(null);
+    try {
+      const updated = await toggleCommsReaction(msgId, reactionKey);
+      setReactionsByMsg((prev) => ({ ...prev, [msgId]: updated }));
+    } catch (e) {
+      logSilentError("comms:toggleCommsReaction", e);
+    }
   };
 
   useEffect(() => {
     const client = new VoiceWingClient(setVoiceSnap);
     voiceClientRef.current = client;
+    const onBeforeUnload = () => {
+      publishGatewayVoicePresence({ voiceRoomId: null });
+      client.leave();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
     return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      publishGatewayVoicePresence({ voiceRoomId: null });
       client.leave();
       voiceClientRef.current = null;
     };
   }, []);
+
+  // Plan 95 M95.1: Broadcast live voice occupancy over the persistent Presence CRDT hub
+  // so passive observers see seated pilots immediately before joining VC.
+  useEffect(() => {
+    const inVoice = voiceSnap.status === "connected";
+    publishGatewayVoicePresence({
+      voiceRoomId: inVoice ? SQUADRON_VOICE_ROOM_ID : null,
+      voiceMuted: inVoice ? voiceSnap.micMuted : false,
+      voiceDeafened: inVoice ? voiceSnap.deafened : false,
+      voiceScreenSharing: inVoice ? voiceSnap.screenSharing : false,
+    });
+  }, [
+    voiceSnap.status,
+    voiceSnap.micMuted,
+    voiceSnap.deafened,
+    voiceSnap.screenSharing,
+  ]);
+
+  // Plan 95 M95.1 + M95.2: Unified seated voice list merging Presence CRDT occupancy
+  // (visible to everyone immediately) with active WebRTC peer audio controls once joined.
+  const seatedVoiceMembers = useMemo(() => {
+    const byUser = new Map<
+      string,
+      {
+        userId: string;
+        cmdrName: string;
+        displayLabel: string;
+        avatarDataUrl: string | null;
+        isSelf: boolean;
+        muted: boolean;
+        deafened: boolean;
+        hasVideo: boolean;
+        connectionState: "passive" | "connecting" | "connected" | "reconnecting" | "failed";
+        volume: number | null;
+      }
+    >();
+
+    // 1. Passive Presence CRDT observers (zero DB writes, instant disconnect cleanup)
+    for (const member of Object.values(onlinePresenceByUserId)) {
+      if (member.voiceRoomId !== SQUADRON_VOICE_ROOM_ID) continue;
+      if (member.userId === myUserId && voiceSnap.status !== "connected") continue;
+      const prof = roster.find((r) => r.userId === member.userId);
+      const isSelf = member.userId === myUserId;
+      byUser.set(member.userId, {
+        userId: member.userId,
+        cmdrName: prof?.cmdrName ?? member.cmdrName,
+        displayLabel: prof?.handle
+          ? `@${prof.handle}`
+          : member.handle
+            ? `@${member.handle}`
+            : prof?.cmdrName ?? member.cmdrName,
+        avatarDataUrl: prof?.avatarDataUrl ?? null,
+        isSelf,
+        muted: Boolean(member.voiceMuted),
+        deafened: Boolean(member.voiceDeafened),
+        hasVideo: Boolean(member.voiceScreenSharing),
+        connectionState: isSelf ? "connected" : "passive",
+        volume: null,
+      });
+    }
+
+    // 2. Local Commander when connected
+    if (voiceSnap.status === "connected") {
+      byUser.set(myUserId, {
+        userId: myUserId,
+        cmdrName: profile?.cmdrName ?? "You",
+        displayLabel: profile?.handle
+          ? `@${profile.handle}`
+          : profile?.cmdrName ?? "You",
+        avatarDataUrl: profile?.avatarDataUrl ?? null,
+        isSelf: true,
+        muted: voiceSnap.micMuted,
+        deafened: voiceSnap.deafened,
+        hasVideo: voiceSnap.screenSharing,
+        connectionState: "connected",
+        volume: null,
+      });
+
+      // 3. Enrich with live WebRTC peer telemetry & volume controls once joined
+      for (const p of voiceSnap.peers) {
+        const existing = byUser.get(p.userId);
+        const prof = roster.find((r) => r.userId === p.userId);
+        byUser.set(p.userId, {
+          userId: p.userId,
+          cmdrName: prof?.cmdrName ?? p.cmdrName,
+          displayLabel:
+            existing?.displayLabel ??
+            (prof?.handle ? `@${prof.handle}` : p.cmdrName),
+          avatarDataUrl: prof?.avatarDataUrl ?? existing?.avatarDataUrl ?? null,
+          isSelf: false,
+          muted: p.muted || Boolean(existing?.muted),
+          deafened: Boolean(existing?.deafened),
+          hasVideo: p.hasVideo || Boolean(existing?.hasVideo),
+          connectionState: p.connectionState,
+          volume: p.volume,
+        });
+      }
+    }
+
+    return Array.from(byUser.values()).sort((a, b) => {
+      if (a.isSelf !== b.isSelf) return a.isSelf ? -1 : 1;
+      return a.cmdrName.localeCompare(b.cmdrName);
+    });
+  }, [
+    onlinePresenceByUserId,
+    roster,
+    myUserId,
+    profile?.cmdrName,
+    profile?.handle,
+    profile?.avatarDataUrl,
+    voiceSnap.status,
+    voiceSnap.micMuted,
+    voiceSnap.deafened,
+    voiceSnap.screenSharing,
+    voiceSnap.peers,
+  ]);
 
   const joinNativeVoiceDirect = async () => {
     const client = voiceClientRef.current;
@@ -475,6 +651,22 @@ export function CommsPage() {
       setChannelKeyEpoch(bundle.channelKeyEpoch ?? null);
       setChannelKeyFp(bundle.channelKeyFingerprint ?? null);
       setVoiceUrl(bundle.voiceWingUrl);
+      const ids = bundle.messages.map((m) => m.id);
+      if (ids.length > 0) {
+        void listCommsReactions(ids)
+          .then((rows) => {
+            if (seq !== loadRoomSeqRef.current) return;
+            const grouped: Record<string, CommsReactionDto[]> = {};
+            for (const r of rows) {
+              if (!grouped[r.messageId]) grouped[r.messageId] = [];
+              grouped[r.messageId].push(r);
+            }
+            setReactionsByMsg(grouped);
+          })
+          .catch((re) => logSilentError("comms:listCommsReactions", re));
+      } else {
+        setReactionsByMsg({});
+      }
     } catch (e) {
       if (seq !== loadRoomSeqRef.current) return;
       setErr(e instanceof Error ? e.message : String(e));
@@ -790,13 +982,13 @@ export function CommsPage() {
           })}
         </div>
 
-        {/* Voice Channels (Discord-style visible seated participants) */}
+        {/* Voice Channels (Discord-style passive + live seated participants, Plan 95 M95.1/M95.2) */}
         <div className="p-3 border-b border-hairline/80 space-y-1.5 font-mono-tabular">
           <div className="px-1.5 pb-0.5 text-micro uppercase tracking-[0.14em] text-ink-tertiary flex items-center justify-between gap-2">
             <span>Voice</span>
-            {voiceSnap.status === "connected" && (
+            {seatedVoiceMembers.length > 0 && (
               <span className="px-1.5 py-0.25 text-micro border border-status-complete/45 bg-status-complete/12 text-status-complete shrink-0 tracking-wider">
-                {voiceSnap.peers.length + 1} LIVE
+                {seatedVoiceMembers.length} LIVE
               </span>
             )}
           </div>
@@ -810,108 +1002,133 @@ export function CommsPage() {
             className={`w-full px-2 py-1.5 text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
               voiceSnap.status === "connected"
                 ? "bg-status-complete/15 text-ink border border-status-complete/45"
-                : "text-ink-secondary hover:bg-surface-hover hover:text-ink border border-transparent"
+                : seatedVoiceMembers.length > 0
+                  ? "bg-surface-panel text-ink border border-status-complete/30 hover:border-status-complete/60"
+                  : "text-ink-secondary hover:bg-surface-hover hover:text-ink border border-transparent"
             }`}
           >
             <span className="inline-flex items-center gap-2 min-w-0">
               <Headphones
                 className={`w-3.5 h-3.5 shrink-0 ${
-                  voiceSnap.status === "connected"
+                  voiceSnap.status === "connected" || seatedVoiceMembers.length > 0
                     ? "text-status-complete"
                     : "text-accent-hi"
                 }`}
               />
               <span className="truncate">Squadron Voice Wing</span>
             </span>
-            {voiceSnap.status === "connecting" && (
+            {voiceSnap.status === "connecting" ? (
               <span className="text-micro text-status-active">...</span>
-            )}
+            ) : voiceSnap.status !== "connected" && seatedVoiceMembers.length > 0 ? (
+              <span className="text-micro text-status-complete uppercase">Join</span>
+            ) : null}
           </button>
 
-          {/* Seated Voice Participants */}
-          {voiceSnap.status === "connected" && (
+          {/* Seated Voice Participants (visible passively before joining and enriched once joined) */}
+          {seatedVoiceMembers.length > 0 && (
             <div className="pl-2.5 ml-2 border-l border-hairline space-y-1 pt-0.5">
-              {/* Local Commander */}
-              <div className="flex items-center justify-between gap-1.5 px-2 py-1 bg-surface-panel border border-hairline/70 text-micro">
-                <span className="inline-flex items-center gap-2 min-w-0 text-ink">
-                  <span
-                    className={`relative w-5 h-5 rounded-full overflow-hidden border shrink-0 flex items-center justify-center bg-surface-canvas text-micro font-semibold ${
-                      voiceSnap.micMuted
-                        ? "border-status-critical"
-                        : "border-status-complete shadow-[0_0_6px_rgba(79,179,154,0.65)]"
-                    }`}
-                  >
-                    {profile?.avatarDataUrl ? (
-                      <img
-                        src={profile.avatarDataUrl}
-                        alt=""
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <span>
-                        {(profile?.cmdrName ?? "YT").slice(0, 2).toUpperCase()}
-                      </span>
-                    )}
-                  </span>
-                  <span className="truncate">
-                    {profile?.handle
-                      ? `@${profile.handle}`
-                      : profile?.cmdrName ?? "You"}
-                  </span>
-                </span>
-                <span className="inline-flex items-center gap-1 shrink-0 text-ink-secondary">
-                  {voiceSnap.screenSharing && (
-                    <span className="px-1 text-micro bg-status-critical/20 border border-status-critical/50 text-status-critical">
-                      LIVE
-                    </span>
-                  )}
-                  {voiceSnap.micMuted && (
-                    <MicOff className="w-3 h-3 text-status-warning" />
-                  )}
-                  {voiceSnap.deafened && (
-                    <HeadphoneOff className="w-3 h-3 text-status-warning" />
-                  )}
-                </span>
-              </div>
-
-              {/* Connected Remote Pilots */}
-              {voiceSnap.peers.map((p) => {
-                const peerProfile = roster.find((m) => m.userId === p.userId);
+              {seatedVoiceMembers.map((member) => {
+                const volOpen = openVolumePeerId === member.userId && member.volume !== null;
+                const connLabel =
+                  member.connectionState === "connecting"
+                    ? "Connecting"
+                    : member.connectionState === "reconnecting"
+                      ? "Reconnecting"
+                      : member.connectionState === "failed"
+                        ? "Failed"
+                        : null;
                 return (
                   <div
-                    key={p.userId}
-                    className="flex items-center justify-between gap-1.5 px-2 py-1 bg-surface-inset border border-hairline text-micro"
+                    key={member.userId}
+                    className={`px-2 py-1 border text-micro space-y-1 ${
+                      member.isSelf
+                        ? "bg-surface-panel border-hairline/70"
+                        : "bg-surface-inset border-hairline"
+                    }`}
                   >
-                    <span className="inline-flex items-center gap-2 min-w-0 text-ink">
-                      <span
-                        className={`relative w-5 h-5 rounded-full overflow-hidden border shrink-0 flex items-center justify-center bg-surface-canvas text-micro font-semibold ${
-                          p.muted
-                            ? "border-status-critical"
-                            : p.connected
-                              ? "border-status-complete"
-                              : "border-status-active"
-                        }`}
-                      >
-                        {peerProfile?.avatarDataUrl ? (
-                          <img
-                            src={peerProfile.avatarDataUrl}
-                            alt=""
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <span>{p.cmdrName.slice(0, 2).toUpperCase()}</span>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="inline-flex items-center gap-2 min-w-0 text-ink">
+                        <span
+                          className={`relative w-5 h-5 rounded-full overflow-hidden border shrink-0 flex items-center justify-center bg-surface-canvas text-micro font-semibold ${
+                            member.muted
+                              ? "border-status-critical"
+                              : member.connectionState === "connecting" ||
+                                  member.connectionState === "reconnecting"
+                                ? "border-status-active"
+                                : "border-status-complete shadow-[0_0_6px_rgba(79,179,154,0.55)]"
+                          }`}
+                        >
+                          {member.avatarDataUrl ? (
+                            <img
+                              src={member.avatarDataUrl}
+                              alt=""
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <span>{member.cmdrName.slice(0, 2).toUpperCase()}</span>
+                          )}
+                        </span>
+                        <span className="truncate">{member.displayLabel}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 shrink-0 text-ink-secondary">
+                        {connLabel && (
+                          <span className="px-1 text-micro border border-status-active/50 text-status-active">
+                            {connLabel}
+                          </span>
+                        )}
+                        {member.hasVideo && (
+                          <span className="px-1 text-micro bg-accent/20 border border-accent/50 text-accent-hi">
+                            LIVE
+                          </span>
+                        )}
+                        {member.muted && (
+                          <MicOff className="w-3 h-3 text-status-warning" />
+                        )}
+                        {member.deafened && (
+                          <HeadphoneOff className="w-3 h-3 text-status-warning" />
+                        )}
+                        {member.volume !== null && (
+                          <button
+                            type="button"
+                            title={`Peer volume (${Math.round(member.volume * 100)}%)`}
+                            onClick={() =>
+                              setOpenVolumePeerId((cur) =>
+                                cur === member.userId ? null : member.userId
+                              )
+                            }
+                            className={`p-0.5 cursor-pointer transition-colors ${
+                              volOpen
+                                ? "text-accent-hi"
+                                : "text-ink-tertiary hover:text-ink"
+                            }`}
+                          >
+                            <Volume2 className="w-3 h-3" />
+                          </button>
                         )}
                       </span>
-                      <span className="truncate">{p.cmdrName}</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1 shrink-0">
-                      {p.hasVideo && (
-                        <span className="px-1 text-micro bg-accent/20 border border-accent/50 text-accent-hi">
-                          LIVE
+                    </div>
+                    {volOpen && member.volume !== null && (
+                      <div className="flex items-center gap-2 pt-0.5 text-micro text-ink-tertiary">
+                        <input
+                          type="range"
+                          min={0}
+                          max={200}
+                          step={5}
+                          value={Math.round(member.volume * 100)}
+                          onChange={(e) =>
+                            voiceClientRef.current?.setPeerVolume(
+                              member.userId,
+                              Number(e.target.value) / 100
+                            )
+                          }
+                          aria-label={`Volume for ${member.cmdrName}`}
+                          className="flex-1 h-1 accent-accent cursor-pointer"
+                        />
+                        <span className="w-8 text-right tabular-nums">
+                          {Math.round(member.volume * 100)}%
                         </span>
-                      )}
-                      {p.muted && <MicOff className="w-3 h-3 text-status-warning" />}
-                    </span>
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -1072,7 +1289,7 @@ export function CommsPage() {
             </span>
             <span
               className={`text-micro ${
-                voiceSnap.status === "connected"
+                voiceSnap.status === "connected" || seatedVoiceMembers.length > 0
                   ? "text-status-complete"
                   : voiceSnap.status === "error"
                     ? "text-status-warning"
@@ -1080,8 +1297,10 @@ export function CommsPage() {
               }`}
             >
               {voiceSnap.status === "connected"
-                ? `LIVE · ${voiceSnap.peers.length + 1}`
-                : voiceSnap.status.toUpperCase()}
+                ? `LIVE · ${seatedVoiceMembers.length}`
+                : seatedVoiceMembers.length > 0
+                  ? `${seatedVoiceMembers.length} SEATED`
+                  : voiceSnap.status.toUpperCase()}
             </span>
           </div>
 
@@ -1749,92 +1968,249 @@ export function CommsPage() {
                 </div>
               );
             }
-            return visibleMessages.map((m) => {
+            return visibleMessages.map((m, idx) => {
               const isMine = m.senderId === myUserId;
-              const isPinned = (pinnedIds[activeCommsRoomId] ?? []).includes(m.id);
-              const msgAcks = acksByMsg[m.id] ?? [];
+              const isPinned = roomPins.includes(m.id);
+              const msgReactions = reactionsByMsg[m.id] ?? [];
+              const prev = idx > 0 ? visibleMessages[idx - 1] : null;
+              const prevPinned = prev ? roomPins.includes(prev.id) : false;
+              const curMs = Date.parse(m.createdAt);
+              const prevMs = prev ? Date.parse(prev.createdAt) : NaN;
+              const withinGroupWindow =
+                Number.isFinite(curMs) &&
+                Number.isFinite(prevMs) &&
+                curMs >= prevMs &&
+                curMs - prevMs <= MESSAGE_GROUP_WINDOW_MS;
+              const isGroupedContinuation =
+                Boolean(prev) &&
+                prev!.senderId === m.senderId &&
+                withinGroupWindow &&
+                !isPinned &&
+                !prevPinned &&
+                !m.attachment &&
+                !prev!.attachment &&
+                !m.text.startsWith("> ") &&
+                m.encrypted === prev!.encrypted &&
+                (!m.deliveryState || m.deliveryState === "sent") &&
+                (!prev!.deliveryState || prev!.deliveryState === "sent");
+
+              const lockTooltip = m.decryptionFailed
+                ? "Encrypted message could not be decrypted with your current key"
+                : isDmRoom
+                  ? "End-to-end encrypted direct message"
+                  : channelKeyEpoch
+                    ? `End-to-end encrypted · Key epoch #${channelKeyEpoch}`
+                    : "End-to-end encrypted";
+
+              // Aggregate reactions per canonical key preserving reactor CMDR list for tooltip
+              const reactionBuckets = TACTICAL_REACTIONS.map((def) => {
+                const matching = msgReactions.filter(
+                  (r) => r.reactionKey === def.key
+                );
+                return {
+                  ...def,
+                  count: matching.length,
+                  mine: matching.some((r) => r.userId === myUserId),
+                  cmdrs: matching.map((r) => r.cmdrName),
+                };
+              });
+              const activeBuckets = reactionBuckets.filter((b) => b.count > 0);
+              const pickerOpen = openReactionPickerMsgId === m.id;
+
               return (
                 <div
                   key={m.id}
-                  className={`group p-3 border font-mono-tabular ${
+                  className={`group border font-mono-tabular ${
+                    isGroupedContinuation
+                      ? "!mt-0 -mt-px border-t-hairline/35 px-3 py-1.5"
+                      : "p-3"
+                  } ${
                     m.encrypted
-                      ? "bg-surface-inset border-status-complete/30"
+                      ? "bg-surface-inset border-status-complete/25"
                       : isPinned
                         ? "bg-surface-panel border-accent/45"
                         : "bg-surface-panel border-hairline"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2 text-micro">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-ink font-semibold truncate">
-                        CMDR {m.senderCmdr}
-                      </span>
-                      {m.senderHandle && (
-                        <span className="text-accent-hi">
-                          @{m.senderHandle}
+                  {!isGroupedContinuation ? (
+                    <div className="flex items-center justify-between gap-2 text-micro">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-ink font-semibold truncate">
+                          CMDR {m.senderCmdr}
                         </span>
-                      )}
-                      {m.encrypted && (
-                        <span className="inline-flex items-center gap-0.5 px-1 border border-status-complete/40 text-status-complete text-micro">
-                          <Lock className="w-2.5 h-2.5" />
-                          <span>E2EE</span>
-                        </span>
-                      )}
-                      {isPinned && (
-                        <span className="inline-flex items-center gap-0.5 px-1 border border-accent/45 text-accent-hi text-micro">
-                          <Pin className="w-2.5 h-2.5" />
-                          <span>PIN</span>
-                        </span>
-                      )}
-                      {m.deliveryState && m.deliveryState !== "sent" && (
-                        <span
-                          title={m.deliveryError ?? "Queued for automatic delivery retry"}
-                          className={`inline-flex items-center gap-0.5 px-1 border text-micro uppercase ${
-                            m.deliveryState === "failed"
-                              ? "border-status-critical/55 text-status-warning"
-                              : "border-status-active/55 text-status-active"
-                          }`}
-                        >
-                          {m.deliveryState === "failed" ? "RETRY NEEDED" : "QUEUED"}
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5 text-ink-tertiary shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setReplyTo(m)}
-                        title="Reply with quote"
-                        className="opacity-0 group-hover:opacity-100 hover:text-accent-hi cursor-pointer transition-opacity"
-                      >
-                        <Reply className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => togglePin(m.id)}
-                        title={isPinned ? "Unpin message" : "Pin message"}
-                        className={`${
-                          isPinned
-                            ? "text-accent-hi"
-                            : "opacity-0 group-hover:opacity-100 hover:text-accent-hi"
-                        } cursor-pointer transition-opacity`}
-                      >
-                        <Pin className="w-3 h-3" />
-                      </button>
-                      <span>{formatShortTime(m.createdAt)}</span>
-                      {isMine && (
+                        {m.senderHandle && (
+                          <span className="text-accent-hi">
+                            @{m.senderHandle}
+                          </span>
+                        )}
+                        {m.encrypted && (
+                          <span
+                            title={lockTooltip}
+                            className={`inline-flex items-center shrink-0 ${
+                              m.decryptionFailed
+                                ? "text-status-warning"
+                                : "text-ink-tertiary hover:text-status-complete"
+                            }`}
+                          >
+                            <Lock className="w-2.5 h-2.5" />
+                          </span>
+                        )}
+                        {isPinned && (
+                          <span className="inline-flex items-center gap-0.5 px-1 border border-accent/45 text-accent-hi text-micro">
+                            <Pin className="w-2.5 h-2.5" />
+                            <span>PIN</span>
+                          </span>
+                        )}
+                        {m.deliveryState && m.deliveryState !== "sent" && (
+                          <span
+                            title={m.deliveryError ?? "Queued for automatic delivery retry"}
+                            className={`inline-flex items-center gap-0.5 px-1 border text-micro uppercase ${
+                              m.deliveryState === "failed"
+                                ? "border-status-critical/55 text-status-warning"
+                                : "border-status-active/55 text-status-active"
+                            }`}
+                          >
+                            {m.deliveryState === "failed" ? "RETRY NEEDED" : "QUEUED"}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 text-ink-tertiary shrink-0">
                         <button
                           type="button"
-                          title="Delete message"
-                          onClick={() => void handleDelete(m.id)}
-                          className="opacity-0 group-hover:opacity-100 text-ink-secondary hover:text-status-warning transition-opacity cursor-pointer"
+                          onClick={() =>
+                            setOpenReactionPickerMsgId((cur) =>
+                              cur === m.id ? null : m.id
+                            )
+                          }
+                          title="Add tactical reaction"
+                          className={`${
+                            pickerOpen
+                              ? "text-accent-hi"
+                              : "opacity-0 group-hover:opacity-100 hover:text-accent-hi"
+                          } cursor-pointer transition-opacity`}
                         >
-                          <Trash2 className="w-3 h-3" />
+                          <Plus className="w-3 h-3" />
                         </button>
-                      )}
+                        <button
+                          type="button"
+                          onClick={() => setReplyTo(m)}
+                          title="Reply with quote"
+                          className="opacity-0 group-hover:opacity-100 hover:text-accent-hi cursor-pointer transition-opacity"
+                        >
+                          <Reply className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => togglePin(m.id)}
+                          title={isPinned ? "Unpin message" : "Pin message"}
+                          className={`${
+                            isPinned
+                              ? "text-accent-hi"
+                              : "opacity-0 group-hover:opacity-100 hover:text-accent-hi"
+                          } cursor-pointer transition-opacity`}
+                        >
+                          <Pin className="w-3 h-3" />
+                        </button>
+                        <span>{formatShortTime(m.createdAt)}</span>
+                        {isMine && (
+                          <button
+                            type="button"
+                            title="Delete message"
+                            onClick={() => void handleDelete(m.id)}
+                            className="opacity-0 group-hover:opacity-100 text-ink-secondary hover:text-status-warning transition-opacity cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex-1 min-w-0">
+                        {m.text && (() => {
+                          const { cleanText, jumpView } = extractJumpTag(m.text);
+                          return (
+                            <div className="space-y-1.5">
+                              {cleanText.trim() && (
+                                <div
+                                  className={`text-xs font-sans leading-relaxed whitespace-pre-wrap ${
+                                    m.decryptionFailed
+                                      ? "text-status-warning italic"
+                                      : "text-ink"
+                                  }`}
+                                >
+                                  {cleanText.trim()}
+                                </div>
+                              )}
+                              {jumpView && (
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveView(jumpView)}
+                                  className="px-2.5 py-1 border border-accent/55 bg-accent/12 text-micro font-mono-tabular uppercase text-accent-hi hover:bg-accent/25 cursor-pointer"
+                                >
+                                  Open {labelForJumpView(jumpView, activeSystemName)} →
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })()}
+                      </div>
+                      <div className="flex items-center gap-1.5 text-micro text-ink-tertiary shrink-0 pt-0.5">
+                        {m.encrypted && m.decryptionFailed && (
+                          <span title={lockTooltip} className="text-status-warning">
+                            <Lock className="w-2.5 h-2.5" />
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenReactionPickerMsgId((cur) =>
+                              cur === m.id ? null : m.id
+                            )
+                          }
+                          title="Add tactical reaction"
+                          className={`${
+                            pickerOpen
+                              ? "text-accent-hi"
+                              : "opacity-0 group-hover:opacity-100 hover:text-accent-hi"
+                          } cursor-pointer transition-opacity`}
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setReplyTo(m)}
+                          title="Reply with quote"
+                          className="opacity-0 group-hover:opacity-100 hover:text-accent-hi cursor-pointer transition-opacity"
+                        >
+                          <Reply className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => togglePin(m.id)}
+                          title={isPinned ? "Unpin message" : "Pin message"}
+                          className="opacity-0 group-hover:opacity-100 hover:text-accent-hi cursor-pointer transition-opacity"
+                        >
+                          <Pin className="w-3 h-3" />
+                        </button>
+                        <span className="opacity-0 group-hover:opacity-100 transition-opacity">
+                          {formatShortTime(m.createdAt)}
+                        </span>
+                        {isMine && (
+                          <button
+                            type="button"
+                            title="Delete message"
+                            onClick={() => void handleDelete(m.id)}
+                            className="opacity-0 group-hover:opacity-100 text-ink-secondary hover:text-status-warning transition-opacity cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
 
-                  {m.text && (() => {
+                  {!isGroupedContinuation && m.text && (() => {
                     const { cleanText, jumpView } = extractJumpTag(m.text);
                     const lines = cleanText.split("\n");
                     const quoteLines: string[] = [];
@@ -2050,26 +2426,47 @@ export function CommsPage() {
                     </button>
                   )}
 
-                  {/* Tactical Acknowledgements */}
-                  <div className="mt-2 flex flex-wrap items-center gap-1 text-micro">
-                    {TACTICAL_ACKS.map((ack) => {
-                      const active = msgAcks.includes(ack);
-                      return (
+                  {/* Plan 95 M95.4: Synced Monochrome Tactical Icon Reactions */}
+                  {(activeBuckets.length > 0 || pickerOpen) && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1 text-micro">
+                      {activeBuckets.map(({ key, label, Icon, count, mine, cmdrs }) => (
                         <button
-                          key={ack}
+                          key={key}
                           type="button"
-                          onClick={() => toggleAck(m.id, ack)}
-                          className={`px-1.5 py-0.5 border cursor-pointer transition-all ${
-                            active
-                              ? "border-status-complete/60 bg-status-complete/15 text-status-complete"
-                              : "border-hairline bg-surface-canvas text-ink-tertiary opacity-0 group-hover:opacity-100 hover:text-ink"
+                          title={`${label} — ${cmdrs.join(", ")}`}
+                          onClick={() => void handleToggleReaction(m.id, key)}
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 border cursor-pointer transition-colors ${
+                            mine
+                              ? "border-accent/65 bg-accent/15 text-accent-hi"
+                              : "border-hairline bg-surface-canvas text-ink-secondary hover:border-line-strong hover:text-ink"
                           }`}
                         >
-                          {ack}
+                          <Icon className="w-3 h-3 shrink-0" />
+                          <span className="tabular-nums">{count}</span>
                         </button>
-                      );
-                    })}
-                  </div>
+                      ))}
+                      {pickerOpen && (
+                        <div className="inline-flex items-center gap-0.5 px-1 py-0.5 border border-line-strong bg-surface-canvas">
+                          {reactionBuckets.map(({ key, label, Icon, mine }) => (
+                            <button
+                              key={key}
+                              type="button"
+                              title={label}
+                              aria-label={label}
+                              onClick={() => void handleToggleReaction(m.id, key)}
+                              className={`p-1 cursor-pointer transition-colors ${
+                                mine
+                                  ? "bg-accent/20 text-accent-hi"
+                                  : "text-ink-secondary hover:bg-surface-hover hover:text-ink"
+                              }`}
+                            >
+                              <Icon className="w-3 h-3" />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             });
