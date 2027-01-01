@@ -41,7 +41,7 @@ shipped_modules:
   - src/lib/comms/realtime.ts
   - src/lib/comms/voiceWing.ts
 tags: [roadmap, moc, execution, hip88323, multi-system]
-updated: 2026-12-30
+updated: 2027-01-01
 ---
 
 # AI-Relic Execution Plan-Map
@@ -71,8 +71,9 @@ flowchart TD
   S13["Stage 13 (v1.6-v1.7): Galactic Map, Journal Suites & Hardening (Done)<br/>Plans 39-77"] --> S14
   S14["Stage 14 (v1.7-v1.8.1): Operational Overhaul, FinTech Trade & Theme v2 (Done)<br/>Plans 79-83, 85"] --> S15
   S15["Stage 15 (v1.8.2-v1.9): Release AI Isolation, Bridge v2 & YTEC Roleplay (Done)<br/>Plans 86, 87"] --> S16
-  S16["Stage 16 (Launch Gate): Squadron v1.0 Launch Readiness & Multi-User Polish<br/>Plan 88 (P0: NavRail, Zero-Friction Onboarding, Approvals, Shared Roleplay Sync, 2-Account QA)"] --> S17
-  S17["Post-Launch Backlog: Ergonomic UI v3, Discord Relay, Event Engine & Milky Way Atlas<br/>Plan 91 (P0 Ergonomics/Config) · Plan 89 (P1 Discord) · Plan 90 (P1 Events) · Plan 84 (P1 Atlas) · Plan 78 (Cloud Held)"]
+  S16["Stage 16 (Launch Gate): Squadron v1.0 Launch Readiness & Collective DB<br/>Plan 88 (P0 Launch Gate) + Collective Sync Stages 1-2 (Live)"] --> S17
+  S17["Stage 17 (v2.0.1-v2.1): Sync Hardening, Annotated UI Fixes, Social v2, QoL & Ergonomics<br/>Plan 99 (Phase 1 Done) · Plan 98 (Done) · Plan 95 (Done) · Plan 92 (Pillar 1 Done) · Plan 94 (P1 Terminology) · Plan 91 (P0 Reading/Themes)"] --> S18
+  S18["Stage 18 (v2.1-v2.2): Astrometric Ingest, Legacy Recovery, Archives, Community Ops & Atlas<br/>Plan 100 (P1 Astrometric Ingest) · Plan 101 (P2 YKE-Network Recovery) · Plan 93 (P1 Archive/Corps) · Plan 96 (P2 Bookmarks) · Plan 97 (P2 Donations) · Plan 89 · Plan 90 · Plan 84 · Plan 78"]
 ```
 
 ---
@@ -185,6 +186,25 @@ Before advancing from any roadmap stage to the next (or moving a plan from `plan
 **Linked Plans:** [[88-squadron-v1-launch-readiness-and-multi-user-polish]]
 **Outcome Target:** Close every pre-handoff blocker before distributing the Windows installer to YKE Technologies members: pinned NavRail with clean icons/labels, zero-friction Discord onboarding with in-app Architect Member Approvals, shared cloud sync for Initiatives/Chronicles/Events (`0015`), Day-1 fresh-pilot empty states, zero slow-IPC log spam, verified 2-account E2EE/Presence/Voice Wing QA, and a clean release distribution kit.
 
-## Post-Launch Backlog (`v1.9+`)
+## Stage 17 — Sync Hardening, Annotated UI Fixes, Social v2, Terminology & Ergonomic Reading (`v2.0.1`–`v2.1`)
+**Status:** `in-progress` (`plans/backlog/`)
+**Linked Plans:**
+- [[99-sync-bandwidth-hardening-and-self-hosted-backend-sovereignty]] (`P0`, **Phase 1 Done**): Fixed the Supabase Free Tier limit breach root cause (`~2.8M` blind row upserts + full `select=*` pulls) via SHA-256 push-digest suppression, incremental `updated_at` watermark delta pulls, Realtime table trimming (`0025` live), and 180s presence write dedupe; Phase 2 blueprint ready for future Self-Hosted Supabase (Docker + Cloudflare Tunnel) or native Rust `ytec-relay`.
+- [[98-annotated-ui-layout-audit-fixes-and-page-redesign]] (`P1`, **Done**): Direct fixes from `ui-captures/DEV_NOTES.md` and all 6 annotated captures: global full-width table layout fix (Hauling right-edge void), responsive multi-column Mission Board cards + Dismiss/Clear closed contracts, Dashboard & Profile structural de-boxing + dedicated NavRail Profile slot, moving Frontier cAPI setup from Carriers into Settings, making Mining dynamically active-system scoped, scraping the broken 3D Map Spacetime Filter, and stripping `"""` artifacts from Codex archive text.
+- [[95-social-and-voice-wing-fidelity-v2]] (`P1`): Fixes passive Voice Channel ghost-occupancy via `realtime:ytec-presence-hub` CRDT metadata, minimizes noisy per-message E2EE badges with 5-minute sender grouping, and adds tactical icon-based post reactions (`0022_comms_reactions.sql`).
+- [[92-cockpit-qol-and-navigation-ergonomics-pack]] (`P2`, Pillar 1 Done): Browser-style Mouse 4/5 + `Alt+Arrows` history and scroll memory (shipped), Zero-AI `Ctrl+P` Quick Jump Palette, 1-click `<CopyChip />`, Always-on-Top pin & window bounds, sticky tables, `--relic-elem-scale` proportional UI scaling, structured `<IconTooltip />` hover menus for iconized buttons, native folder pickers for local directories, and the annotated page/text decluttering pass.
+- [[94-canonical-terminology-name-normalization-and-faction-hierarchy]] (`P1`): Centralized Frontier Name Normalization Engine (`Modules / Ships / Engineering / Blueprints`), canonical Major Faction (Superpower) vs Minor Faction hierarchy, and replacing `"PILOT OPS"` with grounded cockpit terminology.
+- [[91-ergonomic-reading-monochrome-additive-design-system-and-appearance-config]] (`P0`, 6-pass reviewed): OKLCH + APCA-W3 monochrome base + additive chromatic/gradient engine, 12/13/14 px ergonomic reading scale, 14-archetype Element Standard, and universal `appearance.json` Theme Studio.
+
+## Stage 18 — Astrometric Ingest, Legacy Recovery, Intelligence Archives, Bookmarks, Donations, Community Ops & Milky Way Atlas (`v2.1`–`v2.2+`)
 **Status:** `planned` (`plans/backlog/`)
-**Linked Plans:** [[91-ergonomic-reading-monochrome-additive-design-system-and-appearance-config]] (P0 6-pass spec: APCA-W3 + OKLCH monochrome base + additive chromatic/gradient engine, 12/13/14px ergonomic reading scale, 14-archetype Element Standard, and universal `appearance.json` Theme Studio), [[89-ytec-discord-relay-galnet-and-ops-dispatch]] (P1 server-side Discord Relay replacing the dead GalNet bot + anti-noise edit-in-place Hauling/Carrier/Initiative boards and Trade/Engineering/BGS digests, rack-portable), [[90-dynamic-cross-domain-squadron-event-engine]] (P1 Dynamic Cross-Domain Event Engine spanning Hauling, Mining, Engineering, Trade, Expedition Waypoints, BGS, and Roleplay with live contextual banners and Chronicle AARs), [[84-galactic-map-rebuild-lifetime-flight-history-and-rte-engine]] (P1 YTEC Living Atlas & lifetime flight history engine, awaiting Open Decisions D1–D3), [[78-unified-corporation-contribution-rewards-promotions]] (cloud sharing phase on hold).
+**Linked Plans:**
+- [[100-routine-astrometric-ingest-and-galactic-anchor-catalog]] (`P1`): Callable, resumable Astrometric Ingest Routine populating AI-Relic's own Milky Way catalog (`galactic_systems` + unbounded `flight_history_jumps`) from local journals, curated Superpower HQs & Galactic Anchors (`Sol`, `Achenar`, `Alioth`, `Polaris`, `Shinrarta Dezhra`, `HIP 88323`, `Colonia`, `Sagittarius A*`, `Beagle Point`), and polite Local-Only-safe Spansh hydration.
+- [[101-yke-network-legacy-data-audit-and-recovery]] (`P2`): Read-only forensic audit and selective dataset recovery from `C:\Users\YTEC\Projects\.Dev\YKE-Network-main` (42 Galactic Regions, historical GalNet/CG archives, faction government descriptions, YTEC colony records, and Elite math/palette reference tables).
+- [[93-expanded-archive-galnet-entity-graph-and-corporations-map]] (`P1`): Expands Lore Archive into dedicated NavRail tabs (`GalNet`, `Codex`, `Field Logs`, `Corporations`, `Timeline`), adds `*Pilot's Federation ALERT*` classification + GalNet Entity Relationship Graph, and maps Elite's megacorporations (incorporation dates, subsidiaries, assets, military wings, executives, and GalNet accountability trails).
+- [[96-per-user-and-squadron-astrometric-bookmarks]] (`P2`): Local-first per-user & opt-in Squadron multi-scale Bookmarks across Galactic, 3D System, 2D Orrery, and Planetary maps (addressing Frontier's lack of Journal bookmark exports with superior surface-coord and category support).
+- [[97-faction-donation-mission-ledger]] (`P2`): Per-Minor-Faction Support & Donation mission ledger (`Mission_AltruismCredits` + commodity donations) with personal + privacy-guarded Global YTEC Collective totals (`0024_faction_donations.sql`).
+- [[89-ytec-discord-relay-galnet-and-ops-dispatch]] (`P1`): Server-side Discord Relay replacing the defunct GalNet bot plus edit-in-place Hauling/Carrier/Initiative boards and Trade/Engineering/BGS digests (rack-portable).
+- [[90-dynamic-cross-domain-squadron-event-engine]] (`P1`): Dynamic Cross-Domain Event Engine spanning Hauling, Mining, Engineering, Trade, Expedition Waypoints, BGS, and Roleplay with live contextual banners and Chronicle AARs.
+- [[84-galactic-map-rebuild-lifetime-flight-history-and-rte-engine]] (`P1`): YTEC Living Atlas & 60 FPS lifetime flight history engine (awaiting Open Decisions D1–D3).
+- [[78-unified-corporation-contribution-rewards-promotions]] (`P2`): Local phase complete; optional Supabase cloud sharing phase held pending sign-off.
