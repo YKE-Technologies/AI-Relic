@@ -27,6 +27,14 @@ import { FirstRunGuideCard } from "./components/shell/FirstRunGuideCard";
 import { diffSnapshotsForEvents } from "./lib/notifications/events";
 import { installSoundEngineListener } from "./lib/notifications/soundEngine";
 import { isTypingTarget, loadTabKeybinds, matchTabKeybind } from "./lib/keybinds";
+import {
+  buildPageScrollKey,
+  getPageScrollTop,
+  loadNavHistoryPrefs,
+  resolveMouseHistoryDirection,
+  savePageScrollTop,
+} from "./lib/shell/navigationHistory";
+import { peekPersistedSubTab, subscribeSubTabChanges } from "./lib/shell/subTabMemory";
 import { IS_AI_CORE_BUILD, IS_DEV_BRIDGE_BUILD } from "./lib/buildFlags";
 import { resolveAiEnabled } from "./lib/ai/zeroAiMode";
 import { AiGate } from "./components/ai/AiGate";
@@ -250,6 +258,50 @@ export function App() {
   const pushToastEvent = useToastStore((s) => s.pushEvent);
   const prevSnapshotRef = useRef<typeof snapshot>(null);
 
+  // Plan 92 Pillar 1: keep sub-tab navigation synced into browser-style history + restore per-page scroll position
+  const prevScrollKeyRef = useRef<string>(buildPageScrollKey("dashboard", null));
+  useEffect(() => {
+    return subscribeSubTabChanges((key, tab) => {
+      const st = useAppStore.getState();
+      if (st.activeView === key) {
+        st.recordSubTabHistory(st.activeView, tab);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    const prefs = loadNavHistoryPrefs();
+    const nextKey = buildPageScrollKey(activeView, peekPersistedSubTab(activeView));
+    const mainEl = document.querySelector<HTMLElement>("main.relic-main-canvas");
+    const findScrollHost = (): HTMLElement | null => {
+      if (!mainEl) return null;
+      const candidate = mainEl.querySelector<HTMLElement>(".overflow-y-auto");
+      return candidate ?? mainEl;
+    };
+    if (prefs.rememberScrollPosition) {
+      const prevHost = findScrollHost();
+      if (prevHost && prevScrollKeyRef.current !== nextKey) {
+        savePageScrollTop(prevScrollKeyRef.current, prevHost.scrollTop);
+      }
+      const savedTop = getPageScrollTop(nextKey);
+      const raf = window.requestAnimationFrame(() => {
+        const nextHost = findScrollHost();
+        if (nextHost && savedTop > 0) {
+          nextHost.scrollTop = savedTop;
+        }
+      });
+      prevScrollKeyRef.current = nextKey;
+      return () => {
+        window.cancelAnimationFrame(raf);
+        const host = findScrollHost();
+        if (host) {
+          savePageScrollTop(nextKey, host.scrollTop);
+        }
+      };
+    }
+    prevScrollKeyRef.current = nextKey;
+  }, [activeView]);
+
   // Plan 68: Keep document.title synced to the active system
   useEffect(() => {
     const sysName = snapshot?.systemName?.trim();
@@ -455,6 +507,29 @@ export function App() {
         }
       }
 
+      // Plan 92 Pillar 1: Alt+Left / Alt+Right browser-style navigation parity
+      if (
+        ev.altKey &&
+        !ev.ctrlKey &&
+        !ev.metaKey &&
+        !ev.shiftKey &&
+        !isTypingTarget(ev.target)
+      ) {
+        const navPrefs = loadNavHistoryPrefs();
+        if (navPrefs.altArrowEnabled) {
+          if (ev.key === "ArrowLeft") {
+            ev.preventDefault();
+            st.navigateBack();
+            return;
+          }
+          if (ev.key === "ArrowRight") {
+            ev.preventDefault();
+            st.navigateForward();
+            return;
+          }
+        }
+      }
+
       const matchedTab = matchTabKeybind(ev, loadTabKeybinds(), enabled);
       if (matchedTab) {
         ev.preventDefault();
@@ -462,6 +537,57 @@ export function App() {
       }
     };
     window.addEventListener("keydown", onKey);
+
+    // Plan 92 Pillar 1: Mouse 4 (Back, button 3) & Mouse 5 (Forward, button 4) navigation
+    // Intercepted in capture phase to prevent Chromium/WebView2 native back/forward reload.
+    let lastMouseNavAtMs = 0;
+    const isInsideThumbTester = (target: EventTarget | null): boolean => {
+      return (
+        target instanceof Element &&
+        Boolean(target.closest('[data-mouse-history-tester="true"]'))
+      );
+    };
+    const onMouseDownNav = (ev: MouseEvent) => {
+      if (ev.button !== 3 && ev.button !== 4) return;
+      if (isInsideThumbTester(ev.target)) return;
+      const navPrefs = loadNavHistoryPrefs();
+      if (!navPrefs.enabled) return;
+      // Suppress Chromium/WebView2 built-in browser back/forward navigation.
+      ev.preventDefault();
+      ev.stopPropagation();
+
+      if (document.querySelector('[data-capture-input="true"]')) return;
+      const st = useAppStore.getState();
+      // Ignore while non-Settings blocking modal dialogs (e.g. Sign-In / Annotator) are open.
+      if (st.signInModalOpen) return;
+      if (
+        !st.settingsOpen &&
+        document.querySelector('[aria-modal="true"], [role="dialog"]')
+      ) {
+        return;
+      }
+
+      const dir = resolveMouseHistoryDirection(ev.button, ev.buttons, navPrefs);
+      if (!dir) return;
+      const now = Date.now();
+      if (now - lastMouseNavAtMs < 80) return;
+      lastMouseNavAtMs = now;
+      if (dir === "back") {
+        st.navigateBack();
+      } else {
+        st.navigateForward();
+      }
+    };
+    const suppressMouseUpOrAux = (ev: MouseEvent) => {
+      if (ev.button !== 3 && ev.button !== 4) return;
+      if (isInsideThumbTester(ev.target)) return;
+      if (!loadNavHistoryPrefs().enabled) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+    };
+    window.addEventListener("mousedown", onMouseDownNav, true);
+    window.addEventListener("mouseup", suppressMouseUpOrAux, true);
+    window.addEventListener("auxclick", suppressMouseUpOrAux, true);
 
     // Periodic multi-commander kinematic presence heartbeat when signed into YTEC Supabase.
     // Runs every 45s while the Realtime Gateway is connected (instant online/offline lives on
@@ -486,6 +612,9 @@ export function App() {
     return () => {
       cancelled = true;
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mousedown", onMouseDownNav, true);
+      window.removeEventListener("mouseup", suppressMouseUpOrAux, true);
+      window.removeEventListener("auxclick", suppressMouseUpOrAux, true);
       window.clearInterval(presenceTimer);
       cleanupJournal();
       cleanupTelemetry();
@@ -665,8 +794,10 @@ function AppRealtimeAndWelcomeBridge() {
     const initAnchor = curState.liveTelemetry?.selfAnchor;
     let opSyncTimer: number | null = null;
     let opSyncInFlight = false;
-    const scheduleOperationalSync = (delayMs: number) => {
-      if (opSyncTimer !== null) return;
+    let lastOpSyncCompletedMs = 0;
+    const scheduleOperationalSync = (delayMs: number, ignoreCooldown = false) => {
+      if (opSyncTimer !== null || opSyncInFlight) return;
+      if (!ignoreCooldown && Date.now() - lastOpSyncCompletedMs < 8_000) return;
       opSyncTimer = window.setTimeout(() => {
         opSyncTimer = null;
         if (opSyncInFlight) return;
@@ -680,6 +811,7 @@ function AppRealtimeAndWelcomeBridge() {
           })
           .catch(() => {})
           .finally(() => {
+            lastOpSyncCompletedMs = Date.now();
             opSyncInFlight = false;
           });
       }, delayMs);
@@ -740,6 +872,9 @@ function AppRealtimeAndWelcomeBridge() {
             .then(() => bumpCommsRealtime())
             .catch(() => {});
         },
+        onReactionChange: () => {
+          bumpCommsRealtime();
+        },
         onMemberChange: () => {
           window.dispatchEvent(new CustomEvent("airelic:approvals-changed"));
         },
@@ -760,9 +895,16 @@ function AppRealtimeAndWelcomeBridge() {
       pruneExpiredTyping(Date.now());
     }, 2_000);
 
+    // Plan 99 M99.3: Gentle 5-minute delta poll covers bulk tables trimmed from Realtime
+    // (transfers ~0-2 KB when idle thanks to M99.1 push-digest skip + M99.2 watermark pulls).
+    const periodicDeltaTimer = window.setInterval(() => {
+      scheduleOperationalSync(250, true);
+    }, 5 * 60 * 1000);
+
     return () => {
       if (opSyncTimer !== null) window.clearTimeout(opSyncTimer);
       window.clearInterval(typingPruneTimer);
+      window.clearInterval(periodicDeltaTimer);
       gateway.disconnect();
     };
   }, [

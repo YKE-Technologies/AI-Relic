@@ -371,25 +371,25 @@ html[data-ui-palette]:not([data-ui-palette="fusion"]) .hud-grid-bg {
    Plan 30: Per-Display Density & Proportional Manifest Table Ergonomics
    ------------------------------------------------------------------------- */
 
-/* Proportional manifest table container: eliminates the wide empty chasm between
-   COMMODITY and DELIVERED while letting "full" layout opt back into edge-to-edge */
+/* Plan 30 + Plan 98 M98.1: Full-width manifest table container with balanced column shares
+   (eliminates both the middle chasm and the trailing right-hand dead void on wide viewports) */
 .relic-manifest-wrap {
   width: 100%;
-  max-width: 1120px;
+  max-width: none;
 }
 
 .relic-manifest-table .relic-col-commodity {
-  width: 28%;
-  max-width: 24rem;
+  width: 34%;
+  min-width: 16rem;
 }
 
 html[data-table-layout="proportional"] .relic-manifest-wrap {
-  max-width: 980px;
+  max-width: none;
 }
 
 html[data-table-layout="proportional"] .relic-manifest-table .relic-col-commodity {
-  width: 26%;
-  max-width: 20rem;
+  width: 32%;
+  min-width: 15rem;
 }
 
 html[data-table-layout="full"] .relic-manifest-wrap {
@@ -398,6 +398,7 @@ html[data-table-layout="full"] .relic-manifest-wrap {
 
 html[data-table-layout="full"] .relic-manifest-table .relic-col-commodity {
   width: auto;
+  min-width: 0;
   max-width: none;
 }
 

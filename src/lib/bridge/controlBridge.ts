@@ -82,7 +82,7 @@ export const KNOWN_PAGE_SUB_TABS: Readonly<Record<string, readonly string[]>> = 
   trade: ["desk", "book", "treasury", "macro"],
   squadron: ["initiatives", "chronicle", "charter", "contributions"],
   commodities: ["commodities", "modules", "ships"],
-  profile: ["loadout", "hangar", "security", "my_profile", "roster"],
+  profile: ["loadout", "career", "hangar", "kit_crew", "security", "my_profile", "roster"],
   // Plan 53 F4: the roster page only shows the roster; profile panes live on "profile".
   roster: ["roster"],
   archive: [

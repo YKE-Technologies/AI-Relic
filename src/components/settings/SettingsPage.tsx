@@ -55,6 +55,7 @@ import { ShipVoiceSettingsPanel } from "../ai/ShipVoiceSettingsPanel";
 import { KeybindsPanel } from "./KeybindsPanel";
 import { UiCustomizationPanel } from "./UiCustomizationPanel";
 import { SettingsOverviewPanel } from "./SettingsOverviewPanel";
+import { FrontierCapiPanel } from "./FrontierCapiPanel";
 import { YtecEmailAuthForm } from "../shell/YtecEmailAuthForm";
 
 function formatDistanceLs(ls: number | null): string {
@@ -689,6 +690,7 @@ export function SettingsPage() {
         </details>
       </section>
       )}
+      {!showingOverview && settingsTab === "cloud" && <FrontierCapiPanel />}
 
       {/* Local ED Journal Watcher & Live Pilot Telemetry */}
       {settingsTab === "general" && (

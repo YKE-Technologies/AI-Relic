@@ -62,11 +62,19 @@ import { usePersistedSubTab } from "../../lib/shell/subTabMemory";
 import { useAppStore } from "../../store/appStore";
 
 type ProfileSubTab = "my_profile" | "roster";
-type ProfileBridgeTab = "loadout" | "hangar" | "kit_crew" | "security" | "my_profile" | "roster";
+type ProfileBridgeTab =
+  | "loadout"
+  | "career"
+  | "hangar"
+  | "kit_crew"
+  | "security"
+  | "my_profile"
+  | "roster";
 // Plan 53 F4: each mode only accepts its own sub-tabs, so a bridge request can
 // never show the other page's content while activeView stays "profile"/"roster".
 const PROFILE_MODE_BRIDGE_TABS: readonly ProfileBridgeTab[] = [
   "loadout",
+  "career",
   "hangar",
   "kit_crew",
   "security",
@@ -229,8 +237,12 @@ export function ProfileRosterPage({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const rosterCollapse = useCollapsibleSet("roster.cards");
   const [profilePane, setProfilePane] = usePersistedSubTab<
-    "loadout" | "hangar" | "kit_crew" | "security"
-  >("profile", "loadout", ["loadout", "hangar", "kit_crew", "security"] as const);
+    "loadout" | "career" | "hangar" | "kit_crew" | "security"
+  >(
+    "profile",
+    "loadout",
+    ["loadout", "career", "hangar", "kit_crew", "security"] as const
+  );
 
   const bridgeView = mode === "roster" ? "roster" : "profile";
   const bridgeTabs: readonly ProfileBridgeTab[] =
@@ -456,11 +468,7 @@ export function ProfileRosterPage({
         </button>
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto bg-surface-canvas relic-page-pad space-y-5">
-        {subTab === "my_profile" && (
-          <CommanderDossierBanner profile={profile} />
-        )}
-
+      <div className="flex-1 min-h-0 overflow-y-auto bg-surface-canvas relic-page-pad space-y-4">
         {subTab === "my_profile" && (
           <div className="grid grid-cols-1 xl:grid-cols-[320px_minmax(0,1fr)] gap-4 items-start font-mono-tabular">
             {/* Left Column: Commander Dossier Rail (Identity + Telemetry + Direct Session Controls) */}
@@ -689,15 +697,15 @@ export function ProfileRosterPage({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setProfilePane("security")}
+                    onClick={() => setProfilePane("career")}
                     className={`px-3 py-2.5 border-b-2 inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                      profilePane === "security"
+                      profilePane === "career"
                         ? "border-b-accent text-ink"
                         : "border-b-transparent text-ink-secondary hover:text-ink"
                     }`}
                   >
-                    <Shield className="w-3.5 h-3.5" />
-                    <span>Account &amp; Security</span>
+                    <Target className="w-3.5 h-3.5" />
+                    <span>Career &amp; Stats</span>
                   </button>
                   <button
                     type="button"
@@ -722,6 +730,18 @@ export function ProfileRosterPage({
                   >
                     <Backpack className="w-3.5 h-3.5" />
                     <span>Kit &amp; Crew</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setProfilePane("security")}
+                    className={`px-3 py-2.5 border-b-2 inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      profilePane === "security"
+                        ? "border-b-accent text-ink"
+                        : "border-b-transparent text-ink-secondary hover:text-ink"
+                    }`}
+                  >
+                    <Shield className="w-3.5 h-3.5" />
+                    <span>Account &amp; Security</span>
                   </button>
                 </div>
 
@@ -758,9 +778,14 @@ export function ProfileRosterPage({
                 )}
               </div>
 
-              {/* Tab 1: Loadout, Wishlist & Telemetry Sharing */}
+              {/* Tab 1: Loadout, Service Dossier, Wishlist & Telemetry Sharing */}
               {profilePane === "loadout" && (
                 <div className="divide-y divide-hairline">
+                  {!editing && (
+                    <div className="p-4">
+                      <CommanderDossierBanner profile={profile} />
+                    </div>
+                  )}
                   {!editing ? (
                     <>
                       {/* Crisp Key-Value Ledger (No nested cards) */}
@@ -1293,15 +1318,16 @@ export function ProfileRosterPage({
                   </div>
                 </div>
               )}
+
+              {/* Tab: Career Telemetry & Lifetime Ranks (consolidated from stacked bottom bands) */}
+              {profilePane === "career" && (
+                <div className="p-4 space-y-4">
+                  <CareerTelemetryStrip profile={profile} />
+                  <CareerDashboardPanel />
+                </div>
+              )}
             </section>
           </div>
-        )}
-
-        {subTab === "my_profile" && (
-          <>
-            <CareerTelemetryStrip profile={profile} />
-            <CareerDashboardPanel />
-          </>
         )}
 
         {subTab === "roster" && (() => {

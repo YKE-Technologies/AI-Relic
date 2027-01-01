@@ -11,10 +11,8 @@ import {
   Hammer,
   Layers,
   LayoutDashboard,
-  MessageSquareLock,
   Newspaper,
   Orbit,
-  Pickaxe,
   Ship,
   Target,
   Users,
@@ -156,77 +154,170 @@ export function DashboardPage() {
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto bg-surface-canvas hud-grid-bg relic-page-pad">
-      <div className="max-w-[1680px] mx-auto w-full space-y-5">
-        {/* Command Overview Hero */}
-        <section className="bg-surface-panel/95 border border-hairline p-5 flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-1 min-w-0">
-            <div className="flex items-center gap-2 text-caption font-mono-tabular uppercase tracking-[0.16em] text-accent-hi">
-              <LayoutDashboard className="w-3.5 h-3.5" />
-              <span>YKE TECHNOLOGIES // {activeSystemName} COMMAND DASHBOARD</span>
+      <div className="max-w-[1680px] mx-auto w-full space-y-4">
+        {/* Plan 98 M98.3: Slim Command Header + Unified Operational Telemetry Bar */}
+        <section className="relic-panel relic-hud-frame overflow-hidden font-mono-tabular">
+          <div className="px-4 py-3 border-b border-hairline flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex items-center gap-2 text-micro uppercase tracking-[0.16em] text-accent-hi">
+                <LayoutDashboard className="w-3.5 h-3.5" />
+                <span>{activeSystemName} Command Overview</span>
+              </div>
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                <h1 className="text-lg font-display font-semibold text-ink tracking-wide">
+                  {profile?.cmdrName
+                    ? `CMDR ${profile.cmdrName}`
+                    : `${activeSystemName} Colony Operations`}
+                </h1>
+                <span className="text-caption text-ink-secondary">
+                  {pilot?.shipType ? pilot.shipType : "Telemetry Standby"}
+                  {pilot?.currentSystem ? ` · ${pilot.currentSystem}` : ""}
+                  {pilot ? ` · Hold ${pilot.cargoCount} t` : ""}
+                  {journalStatus?.watching ? ` · ${journalStatus.filesTracked} journals` : ""}
+                </span>
+              </div>
             </div>
-            <h1 className="text-xl font-display font-semibold text-ink tracking-wide">
-              {profile?.cmdrName
-                ? `Welcome back, CMDR ${profile.cmdrName}`
-                : `${activeSystemName} Colony Operations`}
-            </h1>
-            <p className="text-xs font-mono-tabular text-ink-secondary">
-              {pilot?.shipType ? `Active Vessel: ${pilot.shipType}` : "Telemetry Standby"}
-              {pilot?.currentSystem ? ` · System: ${pilot.currentSystem}` : ""}
-              {pilot ? ` · Hold: ${pilot.cargoCount} t` : ""}
-              {journalStatus?.watching ? ` · Watcher Live (${journalStatus.filesTracked} journals)` : ""}
-            </p>
+
+            <div className="flex items-center gap-2 text-micro">
+              <span
+                className={`px-2 py-0.5 border uppercase ${
+                  snapshot?.activeLayer === "global"
+                    ? "border-accent/55 bg-accent/12 text-accent-hi"
+                    : "border-hairline bg-surface-canvas text-ink-secondary"
+                }`}
+              >
+                {snapshot?.activeLayer === "global" ? "Global YTEC" : "Local Pilot"}
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveView("map3d")}
+                className="px-2.5 py-1 border border-accent/60 bg-accent/15 text-ink hover:bg-accent/25 uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Orbit className="w-3.5 h-3.5 text-accent-hi" />
+                <span>3D Map</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView("galaxy")}
+                className="px-2.5 py-1 border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink hover:border-accent uppercase inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Globe2 className="w-3.5 h-3.5 text-accent-hi" />
+                <span>Galaxy</span>
+              </button>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-caption">
-            <button
-              type="button"
-              onClick={() => setActiveView("map3d")}
-              className="px-3.5 py-2 border border-accent/65 bg-accent/18 text-ink hover:bg-accent/28 uppercase tracking-wider inline-flex items-center gap-2 cursor-pointer"
-            >
-              <Orbit className="w-4 h-4 text-accent-hi" />
-              <span>Launch 3D Map</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView("galaxy")}
-              className="px-3 py-2 border border-hairline bg-surface-canvas text-ink hover:border-accent uppercase inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Globe2 className="w-3.5 h-3.5 text-accent-hi" />
-              <span>Galactic Map</span>
-            </button>
+          {/* Unified 4-Column Operational KPI Strip (hairline-divided, zero box-in-box borders) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-hairline">
             <button
               type="button"
               onClick={() => setActiveView("hauling")}
-              className="px-3 py-2 border border-hairline bg-surface-canvas text-ink hover:border-accent uppercase inline-flex items-center gap-1.5 cursor-pointer"
+              className="text-left hover:bg-surface-hover/50 px-4 py-3 space-y-0.5 transition-colors cursor-pointer"
             >
-              <Hammer className="w-3.5 h-3.5 text-ink-secondary" />
-              <span>Hauling</span>
+              <div className="flex items-center justify-between text-micro uppercase text-ink-secondary">
+                <span>Active Construction</span>
+                <Hammer className="w-3.5 h-3.5 text-accent-hi" />
+              </div>
+              <div className="text-xl font-semibold text-ink">
+                {constructionCounts.activeDepots} Active Depot
+                {constructionCounts.activeDepots === 1 ? "" : "s"}
+              </div>
+              <div className="text-micro text-ink-secondary truncate">
+                {totalNetDeficit > 0
+                  ? `${totalNetDeficit.toLocaleString()} t net (${Math.ceil(totalNetDeficit / shipCap)} runs) · ${constructionCounts.plannedSlots} planned`
+                  : constructionCounts.summaryLine}
+              </div>
             </button>
+
             <button
               type="button"
-              onClick={() => setActiveView("planning")}
-              className="px-3 py-2 border border-hairline bg-surface-canvas text-ink hover:border-accent uppercase inline-flex items-center gap-1.5 cursor-pointer"
+              onClick={() => setActiveView("carriers")}
+              className="text-left hover:bg-surface-hover/50 px-4 py-3 space-y-0.5 transition-colors cursor-pointer"
             >
-              <Layers className="w-3.5 h-3.5 text-ink-secondary" />
-              <span>Planning</span>
+              <div className="flex items-center justify-between text-micro uppercase text-ink-secondary">
+                <span>Staged Fleet Carriers</span>
+                <Ship className="w-3.5 h-3.5 text-accent-hi" />
+              </div>
+              <div className="text-xl font-semibold text-accent-hi">
+                {hipCarriers.length} In System
+              </div>
+              <div className="text-micro text-ink-secondary">
+                {(snapshot?.carriers.length ?? 0)} tracked across squadron
+              </div>
             </button>
+
             <button
               type="button"
-              onClick={() => setActiveView("mining")}
-              className="px-3 py-2 border border-hairline bg-surface-canvas text-ink hover:border-accent uppercase inline-flex items-center gap-1.5 cursor-pointer"
+              onClick={() => setActiveView("factions")}
+              className="text-left hover:bg-surface-hover/50 px-4 py-3 space-y-0.5 transition-colors cursor-pointer"
             >
-              <Pickaxe className="w-3.5 h-3.5 text-ink-secondary" />
-              <span>Mining</span>
+              <div className="flex items-center justify-between text-micro uppercase text-ink-secondary">
+                <span>{activeSystemName} Control</span>
+                <Flag className="w-3.5 h-3.5 text-status-complete" />
+              </div>
+              <div className="text-xl font-semibold text-status-complete">
+                {ytecFaction
+                  ? `${(ytecFaction.influence * 100).toFixed(1)}%`
+                  : "Nominal"}
+              </div>
+              <div className="text-micro text-ink-secondary truncate">
+                {ytecFaction
+                  ? `${ytecFaction.name}${ytecFaction.activeStates.length > 0 ? ` · ${ytecFaction.activeStates[0]}` : ""}`
+                  : `${snapshot?.physicalBodyCount ?? 38} surveyed bodies`}
+              </div>
             </button>
+
             <button
               type="button"
-              onClick={() => setActiveView("comms")}
-              className="px-3 py-2 border border-hairline bg-surface-canvas text-ink hover:border-status-complete uppercase inline-flex items-center gap-1.5 cursor-pointer"
+              onClick={() => setActiveView("archive")}
+              className="text-left hover:bg-surface-hover/50 px-4 py-3 space-y-0.5 transition-colors cursor-pointer"
             >
-              <MessageSquareLock className="w-3.5 h-3.5 text-status-complete" />
-              <span>Comms</span>
+              <div className="flex items-center justify-between text-micro uppercase text-ink-secondary">
+                <span>Galactic Lore Archive</span>
+                <Layers className="w-3.5 h-3.5 text-status-active" />
+              </div>
+              <div className="text-xl font-semibold text-ink">
+                2026–3312
+              </div>
+              <div className="text-micro text-ink-secondary">
+                Timeline · GalNet · Beacons · Codex
+              </div>
             </button>
           </div>
+
+          {/* Stage 2 Collective Squadron Totals — integrated cleanly as a quiet footer band on Global */}
+          {snapshot?.activeLayer === "global" && snapshot.squadronTotals && (
+            <div className="px-4 py-2.5 border-t border-hairline bg-surface-canvas/65 flex flex-wrap items-center justify-between gap-3 text-micro">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span className="uppercase tracking-[0.14em] text-accent-hi font-semibold">
+                  YTEC Collective ({snapshot.squadronTotals.pilotCount} pilot
+                  {snapshot.squadronTotals.pilotCount === 1 ? "" : "s"})
+                </span>
+                <span className="text-ink-secondary">
+                  Colony <strong className="text-ink">{snapshot.squadronTotals.colonyTons.toLocaleString()} t</strong>
+                </span>
+                <span className="text-ink-secondary">
+                  Mining <strong className="text-ink">{snapshot.squadronTotals.miningRefinedTons.toLocaleString()} t</strong>
+                </span>
+                <span className="text-ink-secondary">
+                  Missions <strong className="text-status-complete">{snapshot.squadronTotals.missionsCompleted.toLocaleString()} done</strong>
+                </span>
+                <span className="text-ink-secondary">
+                  Trade <strong className="text-accent-hi">{(snapshot.squadronTotals.tradeBoughtTons + snapshot.squadronTotals.tradeSoldTons).toLocaleString()} t</strong>
+                </span>
+                <span className="text-ink-tertiary">
+                  {snapshot.stations.length} shared stations
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveView("roster")}
+                className="text-accent-hi hover:underline uppercase cursor-pointer shrink-0"
+              >
+                Roster Breakdown →
+              </button>
+            </div>
+          )}
         </section>
 
         {/* Plan 88 M88.4: Fresh-install Day-1 journal folder guidance */}
@@ -249,172 +340,6 @@ export function DashboardPage() {
             </button>
           </section>
         )}
-
-        {/* Stage 2: Global YTEC Collective Database Strip */}
-        {snapshot?.activeLayer === "global" && snapshot.squadronTotals && (
-          <section className="relic-panel relic-hud-frame border-accent/45 bg-accent/8 p-4 space-y-3 font-mono-tabular">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-caption uppercase tracking-[0.14em] text-accent-hi font-semibold">
-                <Globe2 className="w-3.5 h-3.5" />
-                <span>YTEC Collective Database // Global Squadron Totals</span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 text-micro text-ink-secondary">
-                <span>
-                  {snapshot.squadronTotals.pilotCount} reporting pilot
-                  {snapshot.squadronTotals.pilotCount === 1 ? "" : "s"}
-                </span>
-                <span>·</span>
-                <span>
-                  {snapshot.stations.length} shared station
-                  {snapshot.stations.length === 1 ? "" : "s"}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setActiveView("roster")}
-                  className="px-2 py-0.5 border border-accent/50 bg-surface-canvas text-accent-hi hover:bg-accent/15 uppercase cursor-pointer"
-                >
-                  Roster Breakdown
-                </button>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              <div className="border border-hairline bg-surface-canvas/85 p-2.5 space-y-0.5">
-                <div className="text-micro uppercase text-ink-secondary">Colony Hauled</div>
-                <div className="text-lg font-semibold text-ink">
-                  {snapshot.squadronTotals.colonyTons.toLocaleString()} t
-                </div>
-                <div className="text-micro text-ink-secondary">
-                  {snapshot.squadronTotals.colonyDeliveries.toLocaleString()} deliveries
-                </div>
-              </div>
-              <div className="border border-hairline bg-surface-canvas/85 p-2.5 space-y-0.5">
-                <div className="text-micro uppercase text-ink-secondary">Mining Output</div>
-                <div className="text-lg font-semibold text-ink">
-                  {snapshot.squadronTotals.miningRefinedTons.toLocaleString()} t
-                </div>
-                <div className="text-micro text-ink-secondary">
-                  {snapshot.squadronTotals.miningCoresCracked.toLocaleString()} cores ·{" "}
-                  {snapshot.squadronTotals.miningRawCollected.toLocaleString()} raw
-                </div>
-              </div>
-              <div className="border border-hairline bg-surface-canvas/85 p-2.5 space-y-0.5">
-                <div className="text-micro uppercase text-ink-secondary">Squadron Missions</div>
-                <div className="text-lg font-semibold text-status-complete">
-                  {snapshot.squadronTotals.missionsCompleted.toLocaleString()} done
-                </div>
-                <div className="text-micro text-ink-secondary">
-                  {snapshot.squadronTotals.missionsActive.toLocaleString()} active contracts
-                </div>
-              </div>
-              <div className="border border-hairline bg-surface-canvas/85 p-2.5 space-y-0.5">
-                <div className="text-micro uppercase text-ink-secondary">Trade Volume</div>
-                <div className="text-lg font-semibold text-accent-hi">
-                  {(
-                    snapshot.squadronTotals.tradeBoughtTons +
-                    snapshot.squadronTotals.tradeSoldTons
-                  ).toLocaleString()}{" "}
-                  t
-                </div>
-                <div className="text-micro text-ink-secondary">
-                  {snapshot.squadronTotals.tradeBoughtTons.toLocaleString()} bought ·{" "}
-                  {snapshot.squadronTotals.tradeSoldTons.toLocaleString()} sold
-                </div>
-              </div>
-            </div>
-            {snapshot.squadronTotals.byPilot.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-hairline/60 text-micro text-ink-secondary">
-                <span className="uppercase tracking-wider text-ink-tertiary mr-1">Pilots:</span>
-                {snapshot.squadronTotals.byPilot.slice(0, 8).map((row) => (
-                  <span
-                    key={row.userId}
-                    className="px-2 py-0.5 border border-hairline bg-surface-canvas/80 text-ink"
-                    title={`Colony: ${row.colonyTons.toLocaleString()} t | Mining: ${row.miningRefinedTons.toLocaleString()} t | Missions: ${row.missionsCompleted} | Trade: ${(row.tradeBoughtTons + row.tradeSoldTons).toLocaleString()} t`}
-                  >
-                    CMDR {row.cmdrName}: {row.colonyTons.toLocaleString()} t
-                  </span>
-                ))}
-              </div>
-            )}
-          </section>
-        )}
-
-        {/* 4-Column Operational KPI Strip */}
-        <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 font-mono-tabular">
-          <button
-            type="button"
-            onClick={() => setActiveView("hauling")}
-            className="text-left relic-panel relic-hud-frame hover:border-accent/70 p-4 space-y-1 transition-colors cursor-pointer"
-          >
-            <div className="flex items-center justify-between text-caption uppercase text-ink-secondary">
-              <span>Active Construction</span>
-              <Hammer className="w-3.5 h-3.5 text-accent-hi" />
-            </div>
-            <div className="text-2xl font-semibold text-ink">
-              {constructionCounts.activeDepots} Active Depot
-              {constructionCounts.activeDepots === 1 ? "" : "s"}
-            </div>
-            <div className="text-caption text-ink-secondary">
-              {totalNetDeficit > 0
-                ? `${totalNetDeficit.toLocaleString()} t net (${Math.ceil(totalNetDeficit / shipCap)} runs @ ${shipCap}t) · ${constructionCounts.plannedSlots} planned slot${constructionCounts.plannedSlots === 1 ? "" : "s"}`
-                : constructionCounts.summaryLine}
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveView("carriers")}
-            className="text-left relic-panel relic-hud-frame hover:border-accent/70 p-4 space-y-1 transition-colors cursor-pointer"
-          >
-            <div className="flex items-center justify-between text-caption uppercase text-ink-secondary">
-              <span>Staged Fleet Carriers</span>
-              <Ship className="w-3.5 h-3.5 text-accent-hi" />
-            </div>
-            <div className="text-2xl font-semibold text-accent-hi">
-              {hipCarriers.length} In System
-            </div>
-            <div className="text-caption text-ink-secondary">
-              {(snapshot?.carriers.length ?? 0)} tracked across squadron
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveView("factions")}
-            className="text-left relic-panel relic-hud-frame hover:border-accent/70 p-4 space-y-1 transition-colors cursor-pointer"
-          >
-            <div className="flex items-center justify-between text-caption uppercase text-ink-secondary">
-              <span>{activeSystemName} Control</span>
-              <Flag className="w-3.5 h-3.5 text-status-complete" />
-            </div>
-            <div className="text-2xl font-semibold text-status-complete">
-              {ytecFaction
-                ? `${(ytecFaction.influence * 100).toFixed(1)}%`
-                : "Nominal"}
-            </div>
-            <div className="text-caption text-ink-secondary truncate">
-              {ytecFaction
-                ? `${ytecFaction.name}${ytecFaction.activeStates.length > 0 ? ` · ${ytecFaction.activeStates[0]}` : ""}`
-                : `${snapshot?.physicalBodyCount ?? 38} surveyed bodies`}
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveView("archive")}
-            className="text-left relic-panel relic-hud-frame hover:border-accent/70 p-4 space-y-1 transition-colors cursor-pointer"
-          >
-            <div className="flex items-center justify-between text-caption uppercase text-ink-secondary">
-              <span>Galactic Lore Archive</span>
-              <Layers className="w-3.5 h-3.5 text-status-active" />
-            </div>
-            <div className="text-2xl font-semibold text-ink">
-              2026–3312
-            </div>
-            <div className="text-caption text-ink-secondary">
-              Timeline · GalNet · Beacons · Codex
-            </div>
-          </button>
-        </section>
 
         {/* Plan 87 M87.2: Active YKE Technologies Corporate Mandates Strip */}
         {topInitiatives.length > 0 && (

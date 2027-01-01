@@ -30,10 +30,12 @@ import {
   MessageSquareLock,
   Package,
   RefreshCw,
+  RotateCcw,
   Search,
   Share2,
   Swords,
   Users,
+  X,
 } from "lucide-react";
 import { applyPageSubTab } from "../../lib/bridge/controlBridge";
 import { useBridgeSubTab } from "../../lib/bridge/useBridgeSubTab";
@@ -72,6 +74,34 @@ import { MissionInfluencePanel } from "../bgs/MissionInfluencePanel";
 
 export type MissionsSubTab = "active" | "history" | "bgs";
 const MISSIONS_TABS: readonly MissionsSubTab[] = ["active", "history", "bgs"];
+const DISMISSED_MISSIONS_KEY = "airelic.missions.dismissed.v1";
+
+function loadDismissedMissionIds(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = window.localStorage.getItem(DISMISSED_MISSIONS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return new Set(parsed.filter((v): v is string => typeof v === "string"));
+    }
+  } catch {
+    // ignore malformed storage
+  }
+  return new Set();
+}
+
+function saveDismissedMissionIds(ids: ReadonlySet<string>): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      DISMISSED_MISSIONS_KEY,
+      JSON.stringify(Array.from(ids))
+    );
+  } catch {
+    // ignore quota errors
+  }
+}
 
 type ActiveSortKey = "expiry" | "reward" | "destination";
 type ActiveGroupMode = "flat" | "system" | "category";
@@ -164,6 +194,7 @@ function MissionCard({
   onFocusSystem,
   onRequestWingHelp,
   onSourceCommodity,
+  onDismissMission,
 }: {
   mission: MissionRecord;
   masterVisible: boolean;
@@ -179,6 +210,7 @@ function MissionCard({
     tons: number,
     mission: MissionRecord
   ) => void;
+  onDismissMission?: (missionId: string) => void;
 }) {
   const cls = classifyMission(mission);
   const exp = formatExpiryCountdown(mission.expiry, nowMs);
@@ -206,10 +238,12 @@ function MissionCard({
 
   return (
     <article
-      className={`bg-surface-canvas border p-3 space-y-2 font-mono-tabular transition-colors ${
+      className={`bg-surface-canvas border p-3 flex flex-col justify-between gap-2 font-mono-tabular transition-colors ${
         isFullyDelivered
           ? "border-status-complete/45 border-l-2 border-l-status-complete"
-          : "border-hairline"
+          : mission.status === "active"
+            ? "border-accent/40 border-l-2 border-l-accent"
+            : "border-hairline opacity-90 hover:opacity-100"
       }`}
     >
       {/* Top row: Non-wrapping 2-zone header (left title/meta, right icon-first actions) */}
@@ -378,6 +412,17 @@ function MissionCard({
           >
             {rowVisible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
           </button>
+          {mission.status !== "active" && onDismissMission && (
+            <button
+              type="button"
+              onClick={() => onDismissMission(mission.missionId)}
+              aria-label="Dismiss mission from board"
+              title="Dismiss closed contract from Mission Board (keeps BGS ledger intact)"
+              className="p-1.5 border border-hairline bg-surface-panel text-ink-tertiary hover:text-status-warning hover:border-status-critical/50 cursor-pointer transition-colors"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -569,6 +614,27 @@ export function MissionsPage() {
   const [activeGroup, setActiveGroup] = useState<ActiveGroupMode>("flat");
   const [wingOnly, setWingOnly] = useState<boolean>(false);
   const [categoryFilter, setCategoryFilter] = useState<MissionBoardCategory | "All">("All");
+  const [dismissedIds, setDismissedIds] = useState<Set<string>>(() =>
+    loadDismissedMissionIds()
+  );
+
+  const dismissMissionIds = useCallback((idsToHide: string[]) => {
+    if (idsToHide.length === 0) return;
+    setDismissedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of idsToHide) next.add(id);
+      saveDismissedMissionIds(next);
+      return next;
+    });
+  }, []);
+
+  const restoreDismissedMissions = useCallback(() => {
+    setDismissedIds(() => {
+      const next = new Set<string>();
+      saveDismissedMissionIds(next);
+      return next;
+    });
+  }, []);
 
   const [ledger, setLedger] = useState<MissionLedger | null>(null);
   const [loading, setLoading] = useState(true);
@@ -687,7 +753,7 @@ export function MissionsPage() {
     return Array.from(map.entries()).map(([label, items]) => ({ label, items }));
   }, [filteredActive, activeGroup]);
 
-  const historyMissions = useMemo(() => {
+  const allHistoryNonPassenger = useMemo(() => {
     const closed = (ledger?.missions ?? []).filter((m) => m.status !== "active");
     const nonPass = splitMissionsForTab(closed, "active");
     const q = historyQuery.trim().toLowerCase();
@@ -698,6 +764,16 @@ export function MissionsPage() {
         .includes(q)
     );
   }, [ledger?.missions, historyQuery]);
+
+  const hiddenHistoryCount = useMemo(
+    () => allHistoryNonPassenger.filter((m) => dismissedIds.has(m.missionId)).length,
+    [allHistoryNonPassenger, dismissedIds]
+  );
+
+  const historyMissions = useMemo(
+    () => allHistoryNonPassenger.filter((m) => !dismissedIds.has(m.missionId)),
+    [allHistoryNonPassenger, dismissedIds]
+  );
 
   const historyCounts = useMemo(() => {
     let complete = 0;
@@ -1256,23 +1332,25 @@ export function MissionsPage() {
                           {grp.label} ({grp.items.length})
                         </div>
                       )}
-                      {grp.items.map((m) => (
-                        <MissionCard
-                          key={m.missionId}
-                          mission={m}
-                          masterVisible={masterVisible}
-                          nowMs={nowMs}
-                          shipCargoMap={shipCargoMap}
-                          shipCargoCapacity={shipCargoCapacity}
-                          onToggleMissionVisible={(id, next) =>
-                            void handleToggleMission(id, next)
-                          }
-                          onOpenFaction={handleOpenFaction}
-                          onFocusSystem={handleFocusSystem}
-                          onRequestWingHelp={handleRequestWingHelp}
-                          onSourceCommodity={openMissionCardSourcing}
-                        />
-                      ))}
+                      <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-2.5">
+                        {grp.items.map((m) => (
+                          <MissionCard
+                            key={m.missionId}
+                            mission={m}
+                            masterVisible={masterVisible}
+                            nowMs={nowMs}
+                            shipCargoMap={shipCargoMap}
+                            shipCargoCapacity={shipCargoCapacity}
+                            onToggleMissionVisible={(id, next) =>
+                              void handleToggleMission(id, next)
+                            }
+                            onOpenFaction={handleOpenFaction}
+                            onFocusSystem={handleFocusSystem}
+                            onRequestWingHelp={handleRequestWingHelp}
+                            onSourceCommodity={openMissionCardSourcing}
+                          />
+                        ))}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1426,15 +1504,74 @@ export function MissionsPage() {
                       </option>
                     ))}
                   </select>
+
+                  {historyCounts.failed + historyCounts.abandoned > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        dismissMissionIds(
+                          historyMissions
+                            .filter((m) => m.status === "failed" || m.status === "abandoned")
+                            .map((m) => m.missionId)
+                        )
+                      }
+                      title="Hide failed and abandoned contracts from Mission History (preserves BGS ledger)"
+                      className="px-2 py-1 uppercase border border-status-critical/45 bg-status-critical/10 text-status-warning hover:bg-status-critical/20 cursor-pointer"
+                    >
+                      Clear Failed ({historyCounts.failed + historyCounts.abandoned})
+                    </button>
+                  )}
+
+                  {historyCounts.complete > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        dismissMissionIds(
+                          historyMissions
+                            .filter((m) => m.status === "complete")
+                            .map((m) => m.missionId)
+                        )
+                      }
+                      title="Hide completed contracts from Mission History (preserves BGS ledger)"
+                      className="px-2 py-1 uppercase border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink hover:border-line-strong cursor-pointer"
+                    >
+                      Clear Completed ({historyCounts.complete})
+                    </button>
+                  )}
+
+                  {(hiddenHistoryCount > 0 || dismissedIds.size > 0) && (
+                    <button
+                      type="button"
+                      onClick={restoreDismissedMissions}
+                      title="Show all dismissed closed contracts again"
+                      className="px-2 py-1 uppercase border border-accent/50 bg-accent/10 text-accent-hi hover:bg-accent/20 inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Restore ({hiddenHistoryCount || dismissedIds.size})</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
               {historyMissions.length === 0 ? (
-                <div className="text-xs text-ink-secondary bg-surface-canvas border border-hairline p-3">
-                  No missions in this period.
+                <div className="text-xs text-ink-secondary bg-surface-canvas border border-hairline p-3 flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    {hiddenHistoryCount > 0
+                      ? `All ${hiddenHistoryCount} closed contracts in this period are cleared from view.`
+                      : "No missions in this period."}
+                  </span>
+                  {hiddenHistoryCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={restoreDismissedMissions}
+                      className="px-2 py-1 text-micro font-mono-tabular uppercase border border-accent/50 bg-accent/10 text-accent-hi hover:bg-accent/20 cursor-pointer"
+                    >
+                      Restore Hidden ({hiddenHistoryCount})
+                    </button>
+                  )}
                 </div>
               ) : (
-                <div className="space-y-2.5">
+                <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-2.5">
                   {historyMissions.map((m) => (
                     <MissionCard
                       key={m.missionId}
@@ -1450,6 +1587,7 @@ export function MissionsPage() {
                       onFocusSystem={handleFocusSystem}
                       onRequestWingHelp={handleRequestWingHelp}
                       onSourceCommodity={openMissionCardSourcing}
+                      onDismissMission={(id) => dismissMissionIds([id])}
                     />
                   ))}
                 </div>

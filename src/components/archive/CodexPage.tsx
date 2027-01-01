@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { logSilentError } from "../../lib/diagnostics/errorReporter";
 import { listCodexEntries } from "../../lib/ipc";
+import { parseLoreBlocks } from "../../lib/archive/formatLoreText";
 import type { CodexEntry } from "../../lib/types";
 
 type CodexSortMode = "canonical" | "alpha" | "year_desc";
@@ -334,8 +335,30 @@ export function CodexPage() {
                   )}
                 </div>
 
-                <div className="p-6 text-body leading-7 text-ink whitespace-pre-wrap relic-prose">
-                  {active.body}
+                <div className="p-6 text-body leading-7 text-ink space-y-3.5 relic-prose">
+                  {parseLoreBlocks(active.body, "codex").map((blk, bi) =>
+                    blk.kind === "quote" ? (
+                      <blockquote
+                        key={bi}
+                        className="border-l-2 border-accent/55 bg-surface-canvas/70 px-4 py-3 space-y-1 text-ink-secondary italic"
+                      >
+                        {blk.lines.map((line, li) => (
+                          <p key={li} className="leading-relaxed">
+                            {line}
+                          </p>
+                        ))}
+                        {blk.attribution && (
+                          <footer className="pt-1 text-micro font-mono-tabular not-italic text-ink-tertiary">
+                            - {blk.attribution}
+                          </footer>
+                        )}
+                      </blockquote>
+                    ) : (
+                      <p key={bi} className="leading-relaxed">
+                        {blk.lines.join(" ")}
+                      </p>
+                    )
+                  )}
                 </div>
               </article>
             ) : (

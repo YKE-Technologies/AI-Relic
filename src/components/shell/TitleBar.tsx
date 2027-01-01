@@ -3,6 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Cloud,
   Headphones,
@@ -46,6 +47,15 @@ import {
   subscribeCopilotDrawer,
   toggleCopilotDrawer,
 } from "../../lib/shell/shellContext";
+import {
+  formatHistoryEntryLabel,
+  loadNavHistoryPrefs,
+  peekBackEntry,
+  peekForwardEntry,
+  subscribeNavHistoryPrefs,
+  type NavHistoryPrefs,
+} from "../../lib/shell/navigationHistory";
+import { resolveAiEnabled } from "../../lib/ai/zeroAiMode";
 import { useSyncExternalStore } from "react";
 import { NotificationBell } from "./NotificationBell";
 
@@ -61,6 +71,10 @@ export function TitleBar() {
   const setActiveLayer = useAppStore((s) => s.setActiveLayer);
   const activeView = useAppStore((s) => s.activeView);
   const setActiveView = useAppStore((s) => s.setActiveView);
+  const navHistory = useAppStore((s) => s.navHistory);
+  const navigateBack = useAppStore((s) => s.navigateBack);
+  const navigateForward = useAppStore((s) => s.navigateForward);
+  const aiCoreStatus = useAppStore((s) => s.aiCoreStatus);
   const liveTelemetry = useAppStore((s) => s.liveTelemetry);
   const commsUnreadCount = useAppStore((s) => s.commsUnreadCount);
   const commsDrawer = useAppStore((s) => s.commsDrawer);
@@ -99,6 +113,9 @@ export function TitleBar() {
   const [soundPrefs, setSoundPrefs] = useState<SoundEnginePrefs>(() =>
     loadSoundEnginePrefs()
   );
+  const [navPrefs, setNavPrefs] = useState<NavHistoryPrefs>(() =>
+    loadNavHistoryPrefs()
+  );
   const [galacticUtc, setGalacticUtc] = useState<string>(() =>
     formatGalacticUtc()
   );
@@ -110,6 +127,20 @@ export function TitleBar() {
       setSoundPrefs(loadSoundEnginePrefs())
     );
   }, []);
+
+  useEffect(() => {
+    return subscribeNavHistoryPrefs(() => setNavPrefs(loadNavHistoryPrefs()));
+  }, []);
+
+  const aiEnabled = resolveAiEnabled({ aiCoreStatus, snapshot });
+  const backTarget = peekBackEntry(
+    navHistory,
+    (e) => e.view !== "relic" || aiEnabled
+  );
+  const forwardTarget = peekForwardEntry(
+    navHistory,
+    (e) => e.view !== "relic" || aiEnabled
+  );
 
   const toggleMusicMute = () => {
     const cur = loadSoundEnginePrefs();
@@ -248,6 +279,39 @@ export function TitleBar() {
               </span>
             </>
           )}
+          {navPrefs.showTitleBarButtons && (
+            <div className="inline-flex items-center border border-hairline bg-surface-canvas/85 shrink-0">
+              <button
+                type="button"
+                disabled={!backTarget && !settingsOpen}
+                onClick={() => navigateBack()}
+                title={
+                  settingsOpen
+                    ? "Back: Close Settings (Mouse 4)"
+                    : backTarget
+                      ? `Back: ${formatHistoryEntryLabel(backTarget)} (Mouse 4)`
+                      : "No previous page"
+                }
+                className="w-6 h-6 inline-flex items-center justify-center text-ink-secondary hover:text-accent-hi hover:bg-surface-hover disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={!forwardTarget || settingsOpen}
+                onClick={() => navigateForward()}
+                title={
+                  forwardTarget
+                    ? `Forward: ${formatHistoryEntryLabel(forwardTarget)} (Mouse 5)`
+                    : "No forward page"
+                }
+                className="w-6 h-6 border-l border-hairline inline-flex items-center justify-center text-ink-secondary hover:text-accent-hi hover:bg-surface-hover disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
           <div ref={systemMenuRef} className="relative">
             <button
               type="button"

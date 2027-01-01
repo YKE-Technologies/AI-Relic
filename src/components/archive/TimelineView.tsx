@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { getLoreSourceRecord, listTimelineEvents } from "../../lib/ipc";
+import { parseLoreBlocks } from "../../lib/archive/formatLoreText";
 import type { CrossRefHit, TimelineEvent } from "../../lib/types";
 
 type SigFilter = "all" | "major_era" | "arc_milestone";
@@ -443,10 +444,30 @@ export function TimelineView() {
                             </span>
                           </button>
                           {open && (
-                            <div className="px-5 py-4 border-t border-hairline text-body-sm leading-6 text-ink whitespace-pre-wrap">
-                              {src.source === "beacon"
-                                ? src.body.replace(/\s*\/\s*/g, "\n\n")
-                                : src.body}
+                            <div className="px-5 py-4 border-t border-hairline text-body-sm leading-6 text-ink space-y-3">
+                              {parseLoreBlocks(src.body, src.source).map((blk, bi) =>
+                                blk.kind === "quote" ? (
+                                  <blockquote
+                                    key={bi}
+                                    className="border-l-2 border-accent/55 bg-surface-canvas/70 px-4 py-2.5 space-y-1 text-ink-secondary italic"
+                                  >
+                                    {blk.lines.map((line, li) => (
+                                      <p key={li} className="leading-relaxed">
+                                        {line}
+                                      </p>
+                                    ))}
+                                    {blk.attribution && (
+                                      <footer className="pt-1 text-micro font-mono-tabular not-italic text-ink-tertiary">
+                                        - {blk.attribution}
+                                      </footer>
+                                    )}
+                                  </blockquote>
+                                ) : (
+                                  <p key={bi} className="leading-relaxed">
+                                    {blk.lines.join(" ")}
+                                  </p>
+                                )
+                              )}
                             </div>
                           )}
                         </div>

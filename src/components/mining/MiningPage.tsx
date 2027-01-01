@@ -13,6 +13,7 @@ import {
   Wrench,
 } from "lucide-react";
 import {
+  adoptManagedSystem,
   getMiningSnapshot,
   resetMiningSession,
   type MiningSnapshot,
@@ -41,10 +42,16 @@ const MATERIAL_CATEGORIES = [
 
 export function MiningPage() {
   const snapshot = useAppStore((s) => s.snapshot);
-  const activeSystemName = snapshot?.systemName || "HIP 88323";
+  const activeSystemName = snapshot?.systemName || "Active System";
+  const activeSystemAddress = snapshot?.systemAddress ?? null;
+  const pilotSystemName = snapshot?.pilot.currentSystem ?? null;
+  const pilotSystemAddress = snapshot?.pilot.currentSystemAddress ?? null;
+  const managedSystems = snapshot?.managedSystems ?? [];
   const setActiveView = useAppStore((s) => s.setActiveView);
   const setSelectedBodyId = useAppStore((s) => s.setSelectedBodyId);
   const requestCameraFocus = useAppStore((s) => s.requestCameraFocus);
+  const switchManagedSystem = useAppStore((s) => s.switchManagedSystem);
+  const applyAdoptedSnapshot = useAppStore((s) => s.applyAdoptedSnapshot);
 
   const [subTab, setSubTab] = usePersistedSubTab<MiningSubTab>(
     "mining",
@@ -53,6 +60,8 @@ export function MiningPage() {
   );
   const [mining, setMining] = useState<MiningSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
+  const [switchingSystem, setSwitchingSystem] = useState(false);
+  const [systemSwitchErr, setSystemSwitchErr] = useState<string | null>(null);
 
   const [siteSearch, setSiteSearch] = useState("");
   const [onlyLowG, setOnlyLowG] = useState(false);
@@ -84,7 +93,46 @@ export function MiningPage() {
     await loadMining();
   };
 
-  // Cross-reference active HIP 88323 depot shortages
+  const pilotDiffersFromActive = Boolean(
+    pilotSystemName &&
+      pilotSystemName.trim().toLowerCase() !== activeSystemName.trim().toLowerCase()
+  );
+
+  const pilotManagedMatch = useMemo(() => {
+    if (!pilotSystemName) return null;
+    return (
+      managedSystems.find(
+        (m) =>
+          (pilotSystemAddress != null && m.systemAddress === pilotSystemAddress) ||
+          m.name.toLowerCase() === pilotSystemName.toLowerCase()
+      ) ?? null
+    );
+  }, [managedSystems, pilotSystemName, pilotSystemAddress]);
+
+  const handleFollowPilotSystem = async () => {
+    if (!pilotSystemName || switchingSystem) return;
+    setSwitchingSystem(true);
+    setSystemSwitchErr(null);
+    try {
+      if (pilotManagedMatch) {
+        await switchManagedSystem(pilotManagedMatch.systemAddress);
+      } else {
+        const adopted = await adoptManagedSystem(
+          pilotSystemName,
+          pilotSystemAddress ?? undefined
+        );
+        applyAdoptedSnapshot(adopted);
+      }
+    } catch (err) {
+      setSystemSwitchErr(
+        err instanceof Error ? err.message : `Could not load ${pilotSystemName}`
+      );
+    } finally {
+      setSwitchingSystem(false);
+    }
+  };
+
+  // Cross-reference active system depot shortages dynamically
   const depotNeededMap = useMemo(() => {
     const m = new Map<string, number>();
     for (const d of snapshot?.depots ?? []) {
@@ -166,7 +214,23 @@ export function MiningPage() {
             <div className="min-w-0">
               <h1 className="text-base font-display font-semibold text-ink flex items-center gap-2.5 flex-wrap">
                 <Pickaxe className="w-4 h-4 text-status-active shrink-0" />
-                <span>{activeSystemName} Mining &amp; Extraction</span>
+                <span>Mining &amp; Extraction</span>
+                <span className="px-2 py-0.5 text-micro font-mono-tabular uppercase border border-accent/45 bg-accent/10 text-accent-hi">
+                  {activeSystemName}
+                </span>
+                {pilotDiffersFromActive && pilotSystemName && (
+                  <button
+                    type="button"
+                    disabled={switchingSystem}
+                    onClick={() => void handleFollowPilotSystem()}
+                    title={`Switch Mining workspace to your current in-game system (${pilotSystemName})`}
+                    className="px-2 py-0.5 text-micro font-mono-tabular uppercase border border-status-active/60 bg-status-active/15 text-status-active hover:bg-status-active/25 cursor-pointer disabled:opacity-50"
+                  >
+                    {switchingSystem
+                      ? `Loading ${pilotSystemName}...`
+                      : `Ship in ${pilotSystemName} · Switch`}
+                  </button>
+                )}
                 {isRhinoActive && (
                   <span className="px-2 py-0.5 text-micro font-mono-tabular uppercase border border-status-complete/60 bg-status-complete/15 text-status-complete">
                     Rhino Surface Mode
@@ -175,8 +239,13 @@ export function MiningPage() {
                 )}
               </h1>
               <p className="text-xs text-ink-secondary mt-0.5">
-                Rhino planetary mining, ring extraction hotspots, and engineering materials linked to {activeSystemName} depots.
+                Live journal extraction telemetry, ring hotspots, and surface worlds across {pilotSystemName ? `${pilotSystemName} & ` : ""}{activeSystemName}.
               </p>
+              {systemSwitchErr && (
+                <div className="mt-1 text-micro font-mono-tabular text-status-warning">
+                  {systemSwitchErr}
+                </div>
+              )}
             </div>
 
             <div className="flex items-center gap-2 font-mono-tabular text-micro">
@@ -204,7 +273,7 @@ export function MiningPage() {
             {(
               [
                 { id: "active", label: "Active Run", Icon: Pickaxe },
-                { id: "sites", label: `${activeSystemName} Sites`, Icon: Compass },
+                { id: "sites", label: "Mining Sites", Icon: Compass },
                 { id: "materials", label: "Materials & Locker", Icon: Boxes },
               ] as const
             ).map(({ id, label, Icon }) => {
@@ -479,13 +548,43 @@ export function MiningPage() {
             <div className="space-y-4">
               {/* Ringed Worlds */}
               <section className="relic-panel relic-hud-frame p-4 space-y-3">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs font-mono-tabular uppercase tracking-[0.14em] text-ink">
                     {activeSystemName} Ring Systems ({ringedBodies.length})
                   </div>
-                  <span className="text-micro font-mono-tabular text-ink-secondary">
-                    DSS Ring Hotspots auto-captured via SAASignalsFound
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-micro">
+                    {managedSystems.length > 1 && (
+                      <select
+                        aria-label="Select system for mining sites"
+                        value={activeSystemAddress ?? ""}
+                        disabled={switchingSystem}
+                        onChange={(e) => {
+                          const addr = Number(e.target.value);
+                          if (Number.isFinite(addr) && addr > 0) {
+                            setSwitchingSystem(true);
+                            setSystemSwitchErr(null);
+                            void switchManagedSystem(addr)
+                              .catch((err) =>
+                                setSystemSwitchErr(
+                                  err instanceof Error ? err.message : String(err)
+                                )
+                              )
+                              .finally(() => setSwitchingSystem(false));
+                          }
+                        }}
+                        className="bg-surface-canvas border border-hairline px-2 py-1 text-ink cursor-pointer max-w-[200px]"
+                      >
+                        {managedSystems.map((sys) => (
+                          <option key={sys.systemAddress} value={sys.systemAddress}>
+                            {sys.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <span className="text-ink-secondary">
+                      DSS Ring Hotspots auto-captured via SAASignalsFound
+                    </span>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">

@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Ship,
-  KeyRound,
+  Settings,
   RefreshCw,
-  Unlink,
   Crosshair,
   Fuel,
   Package,
@@ -19,11 +18,8 @@ import { buildSquadronPresenceIndex } from "../../lib/social/presenceIndex";
 import { CommanderChip } from "../social/CommanderChip";
 import {
   getCarrierJumpSchedule,
-  linkFrontierCapi,
   refreshFrontierCarrier,
-  setFrontierClientId,
   subscribeCarrierJumpUpdates,
-  unlinkFrontierCapi,
 } from "../../lib/ipc";
 import type { CarrierJumpScheduleEntry } from "../../lib/types";
 import { CarrierJumpCountdown } from "./CarrierJumpCountdown";
@@ -50,8 +46,8 @@ export function CarrierStagingPage() {
   const epochUtcS = useAppStore((s) => s.epochUtcS);
   const liveTelemetry = useAppStore((s) => s.liveTelemetry);
   const openCommsDrawer = useAppStore((s) => s.openCommsDrawer);
+  const openSettingsTab = useAppStore((s) => s.openSettingsTab);
 
-  const [clientIdInput, setClientIdInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
@@ -198,10 +194,6 @@ export function CarrierStagingPage() {
   const manifestCats = useCollapsibleSet("carriers.manifestCats");
   const carrierIds = useMemo(() => carriers.map((c) => String(c.marketId)), [carriers]);
   const allCarriersMin = carrierCards.allCollapsed(carrierIds);
-  const [capiExpandedWhenLinked, setCapiExpandedWhenLinked] = useState(false);
-  const capiCollapsed = frontier?.linked
-    ? !capiExpandedWhenLinked
-    : sections.isCollapsed("capi_auth");
 
   const bodyNameFor = (bodyId: number | null) => {
     if (bodyId === null) return "Orbit (unassigned)";
@@ -210,58 +202,12 @@ export function CarrierStagingPage() {
     );
   };
 
-  const handleSaveClientId = async () => {
-    if (!clientIdInput.trim()) return;
-    setBusy(true);
-    setErrMsg(null);
-    try {
-      await setFrontierClientId(clientIdInput.trim());
-      setClientIdInput("");
-      setStatusMsg("Frontier Developer Client ID saved locally.");
-      await refreshJournalStatus();
-    } catch (e) {
-      setErrMsg(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleLinkFrontier = async () => {
-    setBusy(true);
-    setErrMsg(null);
-    setStatusMsg("Opening browser for Frontier OAuth2 PKCE login...");
-    try {
-      await linkFrontierCapi();
-      setStatusMsg("Frontier cAPI linked securely in Windows Credential Manager.");
-      await refreshJournalStatus();
-    } catch (e) {
-      setErrMsg(e instanceof Error ? e.message : String(e));
-      setStatusMsg(null);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleRefreshCapi = async () => {
     setBusy(true);
     setErrMsg(null);
     try {
       await refreshFrontierCarrier(true);
       setStatusMsg("Authoritative /fleetcarrier manifest refreshed from Frontier cAPI.");
-      await refreshJournalStatus();
-    } catch (e) {
-      setErrMsg(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleUnlink = async () => {
-    setBusy(true);
-    setErrMsg(null);
-    try {
-      await unlinkFrontierCapi();
-      setStatusMsg("Frontier cAPI credentials removed from Windows Credential Manager.");
       await refreshJournalStatus();
     } catch (e) {
       setErrMsg(e instanceof Error ? e.message : String(e));
@@ -285,15 +231,37 @@ export function CarrierStagingPage() {
               Live carrier manifests, standing Trailblazers backfill reserves, shopping loadouts, and 4D supercruise transit windows.
             </p>
           </div>
-          <span
-            className={`px-2 py-0.5 text-micro font-mono-tabular uppercase border ${
-              frontier?.linked
-                ? "border-status-complete/50 bg-status-complete/15 text-status-complete"
-                : "border-ink-secondary/40 bg-surface-elevated text-ink-secondary"
-            }`}
-          >
-            {frontier?.linked ? "cAPI LINKED" : "JOURNAL / MARKET.JSON"}
-          </span>
+          <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-micro">
+            {frontier?.linked ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleRefreshCapi()}
+                title="Pull authoritative /fleetcarrier manifest from Frontier cAPI"
+                className="px-2.5 py-1 border border-accent/60 bg-accent/15 text-accent-hi hover:bg-accent/25 uppercase inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+              >
+                <RefreshCw className={`w-3 h-3 ${busy ? "animate-spin" : ""}`} />
+                <span>
+                  {frontier.nextAllowedManualSecs > 0
+                    ? `cAPI Cooldown ${frontier.nextAllowedManualSecs}s`
+                    : "Pull /fleetcarrier"}
+                </span>
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => openSettingsTab("cloud")}
+              title="Configure Frontier cAPI OAuth2 PKCE settings"
+              className={`px-2 py-1 uppercase border inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                frontier?.linked
+                  ? "border-status-complete/50 bg-status-complete/15 text-status-complete hover:bg-status-complete/25"
+                  : "border-hairline bg-surface-elevated text-ink-secondary hover:text-accent-hi hover:border-accent/50"
+              }`}
+            >
+              <Settings className="w-3 h-3" />
+              <span>{frontier?.linked ? "cAPI Settings" : "Link Frontier cAPI"}</span>
+            </button>
+          </div>
         </div>
 
         <div className="flex items-center gap-1 font-mono-tabular text-caption uppercase tracking-wider">
@@ -327,120 +295,20 @@ export function CarrierStagingPage() {
 
       {carrierTab === "fleet" && (
       <>
-      {/* Frontier cAPI PKCE Link Bar */}
-      <section className="relic-panel relic-hud-frame p-3.5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() =>
-              frontier?.linked
-                ? setCapiExpandedWhenLinked((v) => !v)
-                : sections.toggle("capi_auth")
-            }
-            className="flex items-center gap-2 text-xs font-mono-tabular uppercase tracking-[0.14em] text-ink cursor-pointer"
-          >
-            {capiCollapsed ? (
-              <ChevronRight className="w-3.5 h-3.5 text-ink-secondary" />
-            ) : (
-              <ChevronDown className="w-3.5 h-3.5 text-ink-secondary" />
-            )}
-            <KeyRound className="w-3.5 h-3.5 text-accent" />
-            <span>Frontier cAPI OAuth2 PKCE (/fleetcarrier)</span>
-          </button>
-          <div className="flex items-center gap-2">
-            <span
-              className={`px-2 py-0.5 text-micro font-mono-tabular uppercase border ${
-                frontier?.linked
-                  ? "border-status-complete/50 bg-status-complete/15 text-status-complete"
-                  : "border-ink-secondary/40 bg-surface-elevated text-ink-secondary"
-              }`}
-            >
-              {frontier?.linked ? "LINKED (KEYRING)" : "FALLBACK: JOURNAL / MARKET.JSON"}
-            </span>
-            {frontier?.linked && (
-              <>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleRefreshCapi()}
-                  className="px-2.5 py-1 border border-accent/60 bg-accent/15 text-accent-hi hover:bg-accent/25 text-micro font-mono-tabular uppercase flex items-center gap-1 cursor-pointer disabled:opacity-40"
-                >
-                  <RefreshCw className={`w-3 h-3 ${busy ? "animate-spin" : ""}`} />
-                  <span>
-                    {frontier.nextAllowedManualSecs > 0
-                      ? `Cooldown ${frontier.nextAllowedManualSecs}s`
-                      : "Pull /fleetcarrier"}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleUnlink()}
-                  className="px-2 py-1 border border-status-critical/40 text-status-warning hover:bg-status-critical/15 text-micro font-mono-tabular uppercase flex items-center gap-1 cursor-pointer"
-                >
-                  <Unlink className="w-3 h-3" />
-                  <span>Unlink</span>
-                </button>
-              </>
-            )}
-          </div>
+      {(statusMsg || errMsg) && (
+        <div className="space-y-1.5 font-mono-tabular text-caption">
+          {statusMsg && (
+            <div className="p-2 border border-status-complete/40 bg-status-complete/10 text-status-complete">
+              {statusMsg}
+            </div>
+          )}
+          {errMsg && (
+            <div className="p-2 border border-status-critical/50 bg-status-critical/10 text-status-critical">
+              {errMsg}
+            </div>
+          )}
         </div>
-
-        {!capiCollapsed && (
-        <>
-        {!frontier?.linked && (
-          <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-caption">
-            <input
-              type="text"
-              value={clientIdInput}
-              onChange={(e) => setClientIdInput(e.target.value)}
-              placeholder={
-                frontier?.clientIdConfigured
-                  ? "Frontier Client ID saved (enter new to replace)..."
-                  : "Enter Frontier Developer Portal Client ID (PKCE, no secret)..."
-              }
-              className="flex-1 min-w-[260px] bg-surface-canvas border border-hairline px-2.5 py-1.5 text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-accent"
-            />
-            <button
-              type="button"
-              disabled={busy || !clientIdInput.trim()}
-              onClick={() => void handleSaveClientId()}
-              className="px-3 py-1.5 border border-line-strong bg-surface-elevated text-micro uppercase text-ink hover:border-accent cursor-pointer disabled:opacity-40"
-            >
-              Save ID
-            </button>
-            <button
-              type="button"
-              disabled={busy || !frontier?.clientIdConfigured}
-              onClick={() => void handleLinkFrontier()}
-              className="px-3 py-1.5 border border-accent/60 bg-accent/15 text-accent-hi hover:bg-accent/25 text-micro uppercase tracking-wider cursor-pointer disabled:opacity-40"
-            >
-              Link Frontier Auth
-            </button>
-          </div>
-        )}
-
-        <div className="text-micro font-mono-tabular text-ink-secondary">
-          Rate-limit guard: minimum 15-minute background cooldown and 60-second
-          manual debounce. Unlinked carriers automatically fall back to local{" "}
-          <code className="text-ink">CarrierLocation</code>,{" "}
-          <code className="text-ink">CarrierStats</code>, and{" "}
-          <code className="text-ink">Market.json</code>.
-        </div>
-
-        {statusMsg && (
-          <div className="p-2 border border-status-complete/40 bg-status-complete/10 text-caption font-mono-tabular text-status-complete">
-            {statusMsg}
-          </div>
-        )}
-        {errMsg && (
-          <div className="p-2 border border-status-critical/50 bg-status-critical/10 text-caption font-mono-tabular text-status-critical">
-            {errMsg}
-          </div>
-        )}
-        </>
-        )}
-      </section>
+      )}
 
       {/* Plan 80: Live Squadron Carrier Traffic Strip */}
       <div className="bg-surface-panel border border-hairline px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 font-mono-tabular">

@@ -8,7 +8,6 @@ import {
   GitCommitVertical,
   Grid3x3,
   Layers,
-  Magnet,
   Maximize2,
   Minimize2,
   Navigation,
@@ -136,9 +135,8 @@ export function Cartographic3DView({
   const setGridOpacity = useAppStore((s) => s.setGridOpacity);
   const requestCameraFocus = useAppStore((s) => s.requestCameraFocus);
 
-  const [showGravityWells, setShowGravityWells] = useState(false);
-  const showGravityWellsRef = useRef(showGravityWells);
-  showGravityWellsRef.current = showGravityWells;
+  // Plan 98 M98.5: Gravitational Spacetime Filter removed from 3D Map toolbar
+  const showGravityWellsRef = useRef(false);
 
   const bgsSummary = useMemo(
     () => summarizeSystemBgsStates(snapshot?.systemBgs),
@@ -2764,15 +2762,6 @@ export function Cartographic3DView({
                 onClick: () => setShowThermalVelocity(!showThermalVelocity),
               },
               {
-                id: "gravity",
-                label: "Toggle gravitational influence and Lagrange points",
-                title: "Warped Spacetime Gravity Wells & f64 Lagrange Points (L1–L5)",
-                icon: <Magnet className="w-3.5 h-3.5" />,
-                active: showGravityWells,
-                tone: "accent",
-                onClick: () => setShowGravityWells((v) => !v),
-              },
-              {
                 id: "labels",
                 label: "Toggle body labels",
                 title: "Body HUD Labels",
@@ -2853,23 +2842,6 @@ export function Cartographic3DView({
                   </span>
                 )}
               </button>
-            )}
-            {showGravityWells && (
-              <div className="shrink-0 flex items-center gap-2 px-2.5 py-1.5 bg-surface-panel/92 border border-accent-hi/45 text-micro font-mono-tabular">
-                <span className="text-accent-hi uppercase">Spacetime</span>
-                <span className="inline-flex items-center gap-1 text-accent-hi">
-                  <span className="w-2 h-2 bg-accent" />
-                  Fast
-                </span>
-                <span className="inline-flex items-center gap-1 text-status-active">
-                  <span className="w-2 h-2 bg-status-active" />
-                  Drag
-                </span>
-                <span className="inline-flex items-center gap-1 text-status-warning">
-                  <span className="w-2 h-2 bg-status-warning" />
-                  Well
-                </span>
-              </div>
             )}
             <div className="pointer-events-none hidden xl:block px-2.5 py-1.5 bg-surface-panel/85 border border-hairline text-micro font-mono-tabular text-ink-secondary whitespace-nowrap">
               {projectionMode === "compressed"

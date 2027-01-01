@@ -18,6 +18,13 @@ import {
 } from "../uiPrefs";
 import { FKEY_PRESET, loadTabKeybinds, saveTabKeybinds, type TabKeybindConfig } from "../keybinds";
 import {
+  DEFAULT_NAV_HISTORY_PREFS,
+  NAV_HISTORY_PREFS_KEY,
+  loadNavHistoryPrefs,
+  normalizeNavHistoryPrefs,
+  saveNavHistoryPrefs,
+} from "../shell/navigationHistory";
+import {
   DEFAULT_SHIP_VOICE_PREFS,
   SHIP_VOICE_PREFS_KEY,
   loadShipVoicePrefs,
@@ -450,6 +457,20 @@ export const CONFIG_REGISTRY: readonly ConfigPreferenceDescriptor[] = [
     aiGated: true,
   },
 
+  // ---- Keybinds & Navigation (localStorage) ----
+  {
+    id: "nav_mouse_history_prefs",
+    label: "Mouse 4 / Mouse 5 Navigation History",
+    description:
+      "Browser-style Back & Forward navigation using Mouse 4/5, Alt+Left/Right, scroll restoration, and optional TitleBar arrows.",
+    type: "object",
+    defaultValue: DEFAULT_NAV_HISTORY_PREFS,
+    scope: "device",
+    storage: "localStorage",
+    key: NAV_HISTORY_PREFS_KEY,
+    settingsTab: "keybinds",
+    aiGated: false,
+  },
   // ---- Diagnostics / Control Bridge (app_settings, per-account) ----
   {
     id: "control_bridge_enabled",
@@ -551,6 +572,8 @@ export function readLocalConfigValue(id: string, userId?: string): unknown {
       return loadStatusStripCollapsed();
     case "tab_keybinds":
       return loadTabKeybinds();
+    case "nav_mouse_history_prefs":
+      return loadNavHistoryPrefs();
     case "ship_voice_prefs":
       return loadShipVoicePrefs();
     case "sound_pack_prefs":
@@ -651,6 +674,10 @@ export function writeLocalConfigValue(
         : DEFAULT_TAB_KEYBINDS) as TabKeybindConfig;
       saveTabKeybinds(cfg);
       return loadTabKeybinds();
+    }
+    case "nav_mouse_history_prefs": {
+      const norm = normalizeNavHistoryPrefs(value);
+      return saveNavHistoryPrefs(norm);
     }
     case "ship_voice_prefs": {
       const norm = normalizeShipVoicePrefs(value);

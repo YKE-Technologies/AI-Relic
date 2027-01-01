@@ -33,6 +33,19 @@ import {
 } from "../lib/construction/plannedNamesStorage";
 import { IS_AI_CORE_BUILD } from "../lib/buildFlags";
 import { redirectViewForAiState, resolveAiEnabled } from "../lib/ai/zeroAiMode";
+import { applyPageSubTab } from "../lib/bridge/controlBridge";
+import {
+  createNavHistory,
+  loadNavHistoryPrefs,
+  pushNavHistory,
+  stepNavHistoryBack,
+  stepNavHistoryForward,
+  type NavHistoryState,
+} from "../lib/shell/navigationHistory";
+import {
+  peekPersistedSubTab,
+  setPersistedSubTab,
+} from "../lib/shell/subTabMemory";
 import {
   clearPersistedChatEntries,
   loadPersistedChatEntries,
@@ -178,6 +191,8 @@ interface AppStoreState {
   showPilots: boolean;
   followingOwnShip: boolean;
   activeView: NavSection;
+  /** Plan 92 Pillar 1: browser-style linear navigation history (Mouse 4 / Mouse 5 / Alt+Arrows). */
+  navHistory: NavHistoryState;
   activeLayer: DataLayer;
   selectedBodyId: number | null;
   compareBodyId: number;
@@ -289,6 +304,9 @@ interface AppStoreState {
   triggerJournalRescan: (fullReset?: boolean) => Promise<void>;
   updateJournalPath: (path: string) => Promise<void>;
   setActiveView: (view: NavSection) => void;
+  navigateBack: () => boolean;
+  navigateForward: () => boolean;
+  recordSubTabHistory: (view: NavSection, subTab: string) => void;
   setSettingsOpen: (open: boolean) => void;
   setSettingsTab: (
     tab: "appearance" | "audio" | "keybinds" | "general" | "cloud" | "ai" | "baseline" | "diagnostics"
@@ -438,6 +456,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   showPilots: true,
   followingOwnShip: false,
   activeView: "dashboard",
+  navHistory: createNavHistory("dashboard", null),
   activeLayer: "local",
   selectedBodyId: 1,
   compareBodyId: 3, // HIP 88323 B default pair comparison
@@ -1134,9 +1153,19 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       }
       const nextSourcingDrawer =
         target !== s.activeView ? null : s.sourcingDrawer;
+      const nextHistory = pushNavHistory(
+        s.navHistory,
+        {
+          view: target,
+          subTab: peekPersistedSubTab(target),
+          commsRoomId: target === "comms" ? s.activeCommsRoomId : null,
+        },
+        loadNavHistoryPrefs().scope
+      );
       if (target !== "comms") {
         return {
           activeView: target,
+          navHistory: nextHistory,
           settingsOpen: false,
           mapNav: nextMapNav,
           sourcingDrawer: nextSourcingDrawer,
@@ -1152,6 +1181,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       );
       return {
         activeView: target,
+        navHistory: nextHistory,
         settingsOpen: false,
         sourcingDrawer: nextSourcingDrawer,
         mapNav: nextMapNav,
@@ -1159,6 +1189,98 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
         commsUnreadCount: total,
       };
     });
+  },
+
+  recordSubTabHistory: (view, subTab) => {
+    set((s) => {
+      if (s.activeView !== view) return {};
+      const nextHistory = pushNavHistory(
+        s.navHistory,
+        {
+          view,
+          subTab,
+          commsRoomId: view === "comms" ? s.activeCommsRoomId : null,
+        },
+        loadNavHistoryPrefs().scope
+      );
+      if (nextHistory === s.navHistory) return {};
+      return { navHistory: nextHistory };
+    });
+  },
+
+  navigateBack: () => {
+    const cur = get();
+    if (cur.settingsOpen) {
+      set({ settingsOpen: false });
+      return true;
+    }
+    const aiEnabled = resolveAiEnabled({
+      aiCoreStatus: cur.aiCoreStatus,
+      snapshot: cur.snapshot,
+    });
+    const { nextState, target } = stepNavHistoryBack(
+      cur.navHistory,
+      (entry) => entry.view !== "relic" || aiEnabled
+    );
+    if (!target) return false;
+    const restoredView = redirectViewForAiState(target.view, aiEnabled);
+    if (target.subTab) {
+      setPersistedSubTab(restoredView, target.subTab, { silent: true });
+    }
+    set((s) => ({
+      activeView: restoredView,
+      navHistory: nextState,
+      settingsOpen: false,
+      sourcingDrawer: restoredView !== s.activeView ? null : s.sourcingDrawer,
+      ...(restoredView === "comms" && target.commsRoomId
+        ? { activeCommsRoomId: target.commsRoomId }
+        : {}),
+    }));
+    if (target.subTab) {
+      const subTab = target.subTab;
+      if (!applyPageSubTab(restoredView, subTab) && typeof window !== "undefined") {
+        window.requestAnimationFrame(() => {
+          applyPageSubTab(restoredView, subTab);
+        });
+      }
+    }
+    return true;
+  },
+
+  navigateForward: () => {
+    const cur = get();
+    if (cur.settingsOpen) return false;
+    const aiEnabled = resolveAiEnabled({
+      aiCoreStatus: cur.aiCoreStatus,
+      snapshot: cur.snapshot,
+    });
+    const { nextState, target } = stepNavHistoryForward(
+      cur.navHistory,
+      (entry) => entry.view !== "relic" || aiEnabled
+    );
+    if (!target) return false;
+    const restoredView = redirectViewForAiState(target.view, aiEnabled);
+    if (target.subTab) {
+      setPersistedSubTab(restoredView, target.subTab, { silent: true });
+    }
+    set((s) => ({
+      activeView: restoredView,
+      navHistory: nextState,
+      settingsOpen: false,
+      sourcingDrawer: restoredView !== s.activeView ? null : s.sourcingDrawer,
+      ...(restoredView === "comms" && target.commsRoomId
+        ? { activeCommsRoomId: target.commsRoomId }
+        : {}),
+    }));
+    if (target.subTab) {
+      const subTab = target.subTab;
+      if (!applyPageSubTab(restoredView, subTab) && typeof window !== "undefined") {
+        window.requestAnimationFrame(() => {
+          applyPageSubTab(restoredView, subTab);
+        });
+      }
+    }
+    return true;
   },
 
   incrementCommsUnread: (roomId) =>

@@ -18,6 +18,7 @@ import {
   MapPin,
   MessageSquareLock,
   Image,
+  User,
   Users,
   Shield,
   Cpu,
@@ -129,6 +130,7 @@ const SOCIAL_ITEMS: NavItem[] = [
   { id: "gallery", label: "Gallery", icon: Image },
   { id: "squadron", label: "Squadron", icon: Shield },
   { id: "roster", label: "Roster", icon: Users },
+  { id: "profile", label: "Profile", icon: User },
 ];
 
 export function NavRail() {
