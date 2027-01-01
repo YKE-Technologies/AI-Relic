@@ -1,13 +1,30 @@
 ---
 id: 93
-title: "Expanded Archive & Intelligence Category: Dedicated GalNet (PF Alerts & Entity Graph), Codex, Field Logs & Elite Corporations Map"
-status: planned
-target_version: v2.2
+title: "Expanded Lore Archive Category: Dedicated Pages, WikiDump Encyclopedia (Nadir-Trainable + CC BY-SA Attribution), GalNet PF Alerts/Entity Graph & Elite Corporations Map"
+status: completed
+target_version: v2.0.2
 priority: P1
-ai_connectivity: low
-depends_on: [16, 17, 51, 94]
-shipped_modules: []
-tags: [archive, lore, galnet, codex, beacons, corporations, graph, intelligence, navrail]
+ai_connectivity: medium
+depends_on: [16, 17, 51]
+shipped_modules:
+  - relic-lab/scripts/ingest_wiki_dump.py
+  - relic-lab/scripts/export_lore_seed.py
+  - src-tauri/resources/lore_seed.sqlite
+  - src-tauri/src/db/schema.rs
+  - src-tauri/src/db/mod.rs
+  - src-tauri/src/commands/archive.rs
+  - src-tauri/src/lib.rs
+  - data/corporations_catalog.json
+  - src/lib/archive/corporationsCatalog.ts
+  - src/lib/archive/galnetIntelligence.ts
+  - src/lib/ipc/archive.ts
+  - src/components/archive/WikiEncyclopediaPage.tsx
+  - src/components/archive/CorporationsPage.tsx
+  - src/components/archive/GalnetPage.tsx
+  - src/components/archive/LoreArchivePage.tsx
+  - src/components/shell/NavRail.tsx
+  - src/App.tsx
+tags: [archive, lore, wiki, nadir, galnet, codex, beacons, corporations, graph, intelligence, navrail]
 updated: 2027-01-01
 ---
 
@@ -29,13 +46,23 @@ At the same time, Elite Dangerous's overarching story is shaped by megacorporati
 ## 2. Core Architecture & Features
 
 ### 2.1 NavRail Category Expansion (`NavRail.tsx` & `types.ts`)
-Expand the existing `ARCHIVE` category into distinct, clean top-level tabs (keeping `NavSection` IDs backwards-compatible with Plan 53 `ControlBridge` and Plan 70 Field Manual):
-- **GalNet** (`galnet`): Live + cached GalNet Intelligence Desk with sub-tabs (`Feed`, `PF Alerts`, `Entity Graph`, `Saved`).
-- **Codex** (`codex`): Galactic Codex discoveries, regional biological/geological/anomalous entries, and personal commander confirmation tracking.
-- **Field Logs** (`beacons`): Dedicated Listening Posts, Tourist Beacons, Generation Ships, INRA/Azimuth/California Nebula logs, and commander field notes.
-- **Corporations** (`corporations`, new `NavSection`): Corporate Intelligence Dossier & Relationship Map.
-- **Lore Timeline** (`archive`): Chronological `2026-3312` timeline and NPC Encounter Registry (or dedicated sub-tabs `Timeline | NPC Registry`).
-- **Commodities** (`commodities`): Remains cleanly accessible (or moves to Economy/Market if consolidated in Plan 94).
+Replace the cramped 2-item `Archive` group (which previously hid 8 sub-tabs inside `LoreArchivePage.tsx`) with a dedicated, **collapsed-by-default** `Lore Archive` NavRail category (auto-expanding whenever an archive route is active), while moving `Commodities` into `Pilot Ops` and `Field Manual` into `Trailblazers`:
+- **Cross-Ref Search** (`archive`): Unified cross-reference search across all archive tables (Codex, GalNet, Beacons, Field Logs, CGs, Registry, Wiki Encyclopedia).
+- **Timeline** (`timeline`): Chronological `2026-3312` galactic lore timeline.
+- **GalNet** (`galnet`): Live + cached GalNet Intelligence Desk with `Feed | PF Alerts | Entity Graph` sub-tabs.
+- **Codex** (`codex`): Galactic Codex discoveries and commander confirmation tracking.
+- **Tourist Beacons** (`beacons`): Dedicated searchable Tourist Beacon browser.
+- **Field Logs** (`field_logs`): Listening Posts, Generation Ships, INRA/Azimuth/California Nebula logs.
+- **Encyclopedia** (`wiki`): Cleaned Elite Dangerous WikiDump corpus (`wiki_articles` + `wiki_links`) with clickable `[[wikilink]]` jumps, extracted `<ref>` sources, and per-article **CC BY-SA 3.0** contributor attribution.
+- **Corporations** (`corporations`): Corporate Intelligence Dossier, Hierarchy Network, and GalNet Paper Trail Map.
+- **NPC Registry** (`npc_encounters`): Global NPC ship encounter dossiers & killer cross-references.
+
+### 2.4 WikiDump Ingestion & Dual-Channel Nadir Training Pipeline (`relic-lab/scripts/ingest_wiki_dump.py`)
+- Reads `elite_dangerous_vault` (2,799 Markdown pages; strictly excludes 1.55 GB `Attachments/` images) and parses per-article YAML frontmatter (`title`, `source`, `tags`, `contributors`).
+- Cleans MediaWiki residue (`![[...]]`, `<gallery>`, `{{templates}}`, converts `{| ... |}` pipe tables to Markdown, extracts `<ref>` footnotes to `references_json`, and records `[[wikilink]]` edges in `wiki_links`).
+- Classifies pages into **Tier A (`lore`)**, **Tier B (`reference`)**, and **Tier C (`excluded`: stubs, disambiguations, GUI/Modding/Development/CQC)**.
+- Hydrates `wiki_articles` + `wiki_links` into `src-tauri/resources/lore_seed.sqlite` and auto-hydrates both fresh and existing `%APPDATA%\YTEC\AI-Relic\relic.db` installs on startup (`hydrate_lore_seed_if_empty` + `lore_fts`).
+- Exports `relic-lab/work/wiki_corpus_attributed.jsonl` (Zone 1 diegetically cleaned chunks for Nadir RAG/SFT/DPO with `Ref: WIKI-ARCHIVE/<slug>#<section>` IDs plus out-of-character `provenance` metadata carrying `source_url`, `contributors`, `license: "CC BY-SA 3.0"`, and external `<ref>` links) and `relic-lab/work/WIKI_DUMP_ATTRIBUTION.md`.
 
 ### 2.2 GalNet Intelligence Upgrade (`GalnetPage.tsx` + `src-tauri/src/db/`)
 1. **Pilot's Federation ALERT Distinction:**

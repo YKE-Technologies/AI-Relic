@@ -431,6 +431,31 @@ pub fn initialize_schema_and_seed(conn: &Connection) -> Result<(), String> {
             canonical TEXT NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS wiki_articles (
+            slug TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            category TEXT NOT NULL,
+            tier TEXT NOT NULL DEFAULT 'lore',
+            summary TEXT NOT NULL DEFAULT '',
+            body TEXT NOT NULL,
+            tags_json TEXT NOT NULL DEFAULT '[]',
+            contributors_json TEXT NOT NULL DEFAULT '[]',
+            references_json TEXT NOT NULL DEFAULT '[]',
+            source_url TEXT NOT NULL,
+            license TEXT NOT NULL DEFAULT 'CC BY-SA 3.0',
+            word_count INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_wiki_articles_cat
+            ON wiki_articles (category, title);
+
+        CREATE TABLE IF NOT EXISTS wiki_links (
+            from_slug TEXT NOT NULL,
+            to_slug TEXT NOT NULL,
+            PRIMARY KEY (from_slug, to_slug)
+        );
+        CREATE INDEX IF NOT EXISTS idx_wiki_links_to
+            ON wiki_links (to_slug);
+
         CREATE TABLE IF NOT EXISTS ytec_systems (
             system_address INTEGER PRIMARY KEY,
             name TEXT NOT NULL,

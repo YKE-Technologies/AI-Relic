@@ -16,8 +16,8 @@ afterEach(() => {
 });
 
 describe("Plan 53 Local Control Bridge frontend rules (M53.2)", () => {
-  it("accepts all 29 NavSection IDs and rejects unknown view IDs", () => {
-    expect(VALID_NAV_SECTIONS).toHaveLength(29);
+  it("accepts all 35 NavSection IDs and rejects unknown view IDs", () => {
+    expect(VALID_NAV_SECTIONS).toHaveLength(35);
     for (const view of VALID_NAV_SECTIONS) {
       const res = validateNavigateRequest({ view }, true);
       expect(res.ok).toBe(true);

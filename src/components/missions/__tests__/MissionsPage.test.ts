@@ -80,14 +80,16 @@ describe("Plan 76: Dedicated Missions Tab", () => {
     expect(missionsSrc).toContain("No active missions.");
     expect(missionsSrc).toContain("No missions in this period.");
 
-    // Plan 81: Missions & Passengers live in Pilot Ops; Trailblazers holds Construction & Carriers; Archive holds Lore Archive & Commodities
+    // Plan 81 + Plan 93: Pilot Ops holds Missions, Passengers, Trade, Commodities, Mining, Engineering;
+    // Lore Archive is its own dedicated NavRail category with Encyclopedia, GalNet, Corporations, etc.
     expect(navRailSrc).toContain('label: "Trailblazers"');
     expect(navRailSrc).toContain('label: "Pilot Ops"');
     expect(navRailSrc).toContain('{ id: "missions", label: "Missions"');
     expect(navRailSrc).toContain('{ id: "passengers", label: "Passengers"');
-    const archiveIdx = navRailSrc.indexOf('label: "Archive"');
-    const commIdx = navRailSrc.indexOf('{ id: "commodities", label: "Commodities"');
-    expect(archiveIdx).toBeGreaterThan(-1);
-    expect(commIdx).toBeGreaterThan(archiveIdx);
+    expect(navRailSrc).toContain('{ id: "commodities", label: "Commodities"');
+    const loreArchiveIdx = navRailSrc.indexOf('label: "Lore Archive"');
+    const wikiIdx = navRailSrc.indexOf('{ id: "wiki", label: "Encyclopedia"');
+    expect(loreArchiveIdx).toBeGreaterThan(-1);
+    expect(wikiIdx).toBeGreaterThan(loreArchiveIdx);
   });
 });

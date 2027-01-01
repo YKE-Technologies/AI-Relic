@@ -122,8 +122,8 @@ fn locate_lore_seed_path() -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.is_file())
 }
 
-/// Hydrates fresh installs with the bundled offline lore seed (`lore_seed.sqlite`)
-/// whenever Codex, Beacons, or Timeline tables are empty, then rebuilds `lore_fts`.
+/// Hydrates fresh or upgraded installs with the bundled offline lore seed (`lore_seed.sqlite`)
+/// whenever Codex, Beacons, Timeline, or Wiki Encyclopedia tables are empty, then rebuilds `lore_fts`.
 pub fn hydrate_lore_seed_if_empty(conn: &Connection) {
     let codex_cnt: i64 = conn
         .query_row("SELECT COUNT(*) FROM codex_entries", [], |r| r.get(0))
@@ -134,7 +134,10 @@ pub fn hydrate_lore_seed_if_empty(conn: &Connection) {
     let timeline_cnt: i64 = conn
         .query_row("SELECT COUNT(*) FROM timeline_events", [], |r| r.get(0))
         .unwrap_or(0);
-    if codex_cnt > 0 && beacon_cnt > 0 && timeline_cnt > 0 {
+    let wiki_cnt: i64 = conn
+        .query_row("SELECT COUNT(*) FROM wiki_articles", [], |r| r.get(0))
+        .unwrap_or(0);
+    if codex_cnt > 0 && beacon_cnt > 0 && timeline_cnt > 0 && wiki_cnt > 0 {
         return;
     }
 
@@ -158,6 +161,24 @@ pub fn hydrate_lore_seed_if_empty(conn: &Connection) {
         INSERT OR IGNORE INTO field_logs SELECT * FROM lore_seed.field_logs;
         INSERT OR IGNORE INTO community_goals SELECT * FROM lore_seed.community_goals;
         INSERT OR IGNORE INTO entity_aliases SELECT * FROM lore_seed.entity_aliases;
+    ";
+    let _ = conn.execute_batch(copy_sql);
+
+    let seed_has_wiki: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM lore_seed.sqlite_master WHERE type='table' AND name='wiki_articles')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(false);
+    if seed_has_wiki {
+        let _ = conn.execute_batch(
+            "INSERT OR IGNORE INTO wiki_articles SELECT * FROM lore_seed.wiki_articles;
+             INSERT OR IGNORE INTO wiki_links SELECT * FROM lore_seed.wiki_links;",
+        );
+    }
+
+    let fts_sql = "
         DROP TABLE IF EXISTS lore_fts;
         CREATE VIRTUAL TABLE lore_fts USING fts5(
             ref_id UNINDEXED,
@@ -187,8 +208,10 @@ pub fn hydrate_lore_seed_if_empty(conn: &Connection) {
                CASE WHEN date_label = '' THEN 'Part ' || part_num ELSE date_label END, body FROM field_logs;
         INSERT INTO lore_fts (ref_id, source, title, subtitle, date_or_meta, body)
         SELECT 'cg:' || cg_id, 'cg', title, 'Community Goal // ' || date_label, outcome, body FROM community_goals;
+        INSERT INTO lore_fts (ref_id, source, title, subtitle, date_or_meta, body)
+        SELECT 'wiki:' || slug, 'wiki', title, category || ' // ' || tier, license, body FROM wiki_articles;
     ";
-    let _ = conn.execute_batch(copy_sql);
+    let _ = conn.execute_batch(fts_sql);
     let _ = conn.execute_batch("DETACH DATABASE lore_seed;");
 }
 
@@ -2913,6 +2936,7 @@ pub struct CrossRefSearchResult {
     pub field_log_count: usize,
     pub cg_count: usize,
     pub registry_count: usize,
+    pub wiki_count: usize,
     pub resolved_alias: Option<String>,
     pub hits: Vec<CrossRefHit>,
 }
@@ -2953,6 +2977,7 @@ pub fn search_lore_crossref(
     let mut field_log_count = 0usize;
     let mut cg_count = 0usize;
     let mut registry_count = 0usize;
+    let mut wiki_count = 0usize;
 
     if has_fts && !q_low.is_empty() {
         // Safe FTS5 phrase match (+ OR alias phrase if resolved)
@@ -2961,7 +2986,7 @@ pub fn search_lore_crossref(
             Some(al) if !al.eq_ignore_ascii_case(raw_q) => format!("{} OR {}", esc(raw_q), esc(al)),
             _ => esc(raw_q),
         };
-        let total_cap = (cap * 6).min(450);
+        let total_cap = (cap * 7).min(500);
         if let Ok(mut stmt) = conn.prepare(
             "SELECT ref_id, source, title, subtitle, date_or_meta, body
              FROM lore_fts
@@ -2995,6 +3020,7 @@ pub fn search_lore_crossref(
                         "field_log" => field_log_count += 1,
                         "cg" => cg_count += 1,
                         "registry" => registry_count += 1,
+                        "wiki" => wiki_count += 1,
                         _ => {}
                     }
                     hits.push(h);
@@ -3009,6 +3035,7 @@ pub fn search_lore_crossref(
             field_log_count,
             cg_count,
             registry_count,
+            wiki_count,
             resolved_alias,
             hits,
         });
@@ -3053,9 +3080,245 @@ pub fn search_lore_crossref(
         field_log_count,
         cg_count,
         registry_count,
+        wiki_count,
         resolved_alias,
         hits,
     })
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WikiArticleSummary {
+    pub slug: String,
+    pub title: String,
+    pub category: String,
+    pub tier: String,
+    pub summary: String,
+    pub source_url: String,
+    pub license: String,
+    pub word_count: i64,
+    pub contributor_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WikiCategoryCount {
+    pub category: String,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WikiIndexBundle {
+    pub total_articles: i64,
+    pub lore_count: i64,
+    pub reference_count: i64,
+    pub categories: Vec<WikiCategoryCount>,
+    pub articles: Vec<WikiArticleSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WikiReferenceLink {
+    pub label: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WikiLinkedArticle {
+    pub slug: String,
+    pub title: String,
+    pub category: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WikiArticleDetail {
+    pub slug: String,
+    pub title: String,
+    pub category: String,
+    pub tier: String,
+    pub summary: String,
+    pub body: String,
+    pub tags: Vec<String>,
+    pub contributors: Vec<String>,
+    pub references: Vec<WikiReferenceLink>,
+    pub source_url: String,
+    pub license: String,
+    pub word_count: i64,
+    pub outbound_links: Vec<WikiLinkedArticle>,
+    pub inbound_links: Vec<WikiLinkedArticle>,
+}
+
+pub fn list_wiki_articles(
+    conn: &Connection,
+    query: Option<&str>,
+    category: Option<&str>,
+    tier: Option<&str>,
+    limit: usize,
+) -> Result<WikiIndexBundle, String> {
+    let total_articles: i64 = conn
+        .query_row("SELECT COUNT(*) FROM wiki_articles", [], |r| r.get(0))
+        .unwrap_or(0);
+    let lore_count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM wiki_articles WHERE tier = 'lore'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    let reference_count = (total_articles - lore_count).max(0);
+
+    let mut categories = Vec::new();
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT category, COUNT(*) AS cnt FROM wiki_articles GROUP BY category ORDER BY cnt DESC, category ASC",
+    ) {
+        if let Ok(rows) = stmt.query_map([], |r| {
+            Ok(WikiCategoryCount {
+                category: r.get(0)?,
+                count: r.get(1)?,
+            })
+        }) {
+            categories = rows.flatten().collect();
+        }
+    }
+
+    let q_clean = query.unwrap_or("").trim().to_lowercase();
+    let cat_clean = category.unwrap_or("").trim();
+    let tier_clean = tier.unwrap_or("").trim();
+    let cap = limit.clamp(10, 500) as i64;
+    let like = format!("%{q_clean}%");
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT slug, title, category, tier, summary, source_url, license, word_count, contributors_json
+             FROM wiki_articles
+             WHERE (?1 = '' OR LOWER(title) LIKE ?2 OR LOWER(summary) LIKE ?2 OR LOWER(tags_json) LIKE ?2)
+               AND (?3 = '' OR category = ?3)
+               AND (?4 = '' OR tier = ?4)
+             ORDER BY
+               CASE WHEN ?1 != '' AND LOWER(title) = ?1 THEN 0
+                    WHEN ?1 != '' AND LOWER(title) LIKE (?1 || '%') THEN 1
+                    WHEN ?1 != '' AND LOWER(title) LIKE ?2 THEN 2
+                    ELSE 3 END,
+               word_count DESC,
+               title COLLATE NOCASE ASC
+             LIMIT ?5",
+        )
+        .map_err(|e| format!("prepare list_wiki_articles: {e}"))?;
+
+    let articles = stmt
+        .query_map(params![&q_clean, &like, cat_clean, tier_clean, cap], |r| {
+            let contribs_raw: String = r.get(8)?;
+            let contributor_count = serde_json::from_str::<Vec<String>>(&contribs_raw)
+                .map(|v| v.len())
+                .unwrap_or(0);
+            Ok(WikiArticleSummary {
+                slug: r.get(0)?,
+                title: r.get(1)?,
+                category: r.get(2)?,
+                tier: r.get(3)?,
+                summary: r.get(4)?,
+                source_url: r.get(5)?,
+                license: r.get(6)?,
+                word_count: r.get(7)?,
+                contributor_count,
+            })
+        })
+        .map_err(|e| format!("query list_wiki_articles: {e}"))?
+        .filter_map(Result::ok)
+        .collect();
+
+    Ok(WikiIndexBundle {
+        total_articles,
+        lore_count,
+        reference_count,
+        categories,
+        articles,
+    })
+}
+
+pub fn get_wiki_article(conn: &Connection, slug: &str) -> Result<Option<WikiArticleDetail>, String> {
+    let clean = slug.trim().to_lowercase();
+    if clean.is_empty() {
+        return Ok(None);
+    }
+    let row = conn
+        .query_row(
+            "SELECT slug, title, category, tier, summary, body, tags_json, contributors_json,
+                    references_json, source_url, license, word_count
+             FROM wiki_articles
+             WHERE slug = ?1",
+            params![&clean],
+            |r| {
+                let tags_raw: String = r.get(6)?;
+                let contribs_raw: String = r.get(7)?;
+                let refs_raw: String = r.get(8)?;
+                Ok(WikiArticleDetail {
+                    slug: r.get(0)?,
+                    title: r.get(1)?,
+                    category: r.get(2)?,
+                    tier: r.get(3)?,
+                    summary: r.get(4)?,
+                    body: r.get(5)?,
+                    tags: serde_json::from_str(&tags_raw).unwrap_or_default(),
+                    contributors: serde_json::from_str(&contribs_raw).unwrap_or_default(),
+                    references: serde_json::from_str(&refs_raw).unwrap_or_default(),
+                    source_url: r.get(9)?,
+                    license: r.get(10)?,
+                    word_count: r.get(11)?,
+                    outbound_links: Vec::new(),
+                    inbound_links: Vec::new(),
+                })
+            },
+        )
+        .optional()
+        .map_err(|e| format!("get_wiki_article: {e}"))?;
+
+    let Some(mut detail) = row else {
+        return Ok(None);
+    };
+
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT w.slug, w.title, w.category
+         FROM wiki_links l
+         JOIN wiki_articles w ON w.slug = l.to_slug
+         WHERE l.from_slug = ?1
+         ORDER BY w.title COLLATE NOCASE ASC
+         LIMIT 40",
+    ) {
+        if let Ok(rows) = stmt.query_map(params![&detail.slug], |r| {
+            Ok(WikiLinkedArticle {
+                slug: r.get(0)?,
+                title: r.get(1)?,
+                category: r.get(2)?,
+            })
+        }) {
+            detail.outbound_links = rows.flatten().collect();
+        }
+    }
+
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT w.slug, w.title, w.category
+         FROM wiki_links l
+         JOIN wiki_articles w ON w.slug = l.from_slug
+         WHERE l.to_slug = ?1
+         ORDER BY w.title COLLATE NOCASE ASC
+         LIMIT 40",
+    ) {
+        if let Ok(rows) = stmt.query_map(params![&detail.slug], |r| {
+            Ok(WikiLinkedArticle {
+                slug: r.get(0)?,
+                title: r.get(1)?,
+                category: r.get(2)?,
+            })
+        }) {
+            detail.inbound_links = rows.flatten().collect();
+        }
+    }
+
+    Ok(Some(detail))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -3555,6 +3818,30 @@ pub fn load_lore_source_by_ref(conn: &Connection, source_ref: &str) -> Result<Op
                         title,
                         subtitle: format!("GalNet Dispatch // {gdate}"),
                         date_or_meta: gdate,
+                        body,
+                        title_match: true,
+                    })
+                },
+            );
+            Ok(res.ok())
+        }
+        "wiki" => {
+            let res = conn.query_row(
+                "SELECT slug, title, category, tier, license, body FROM wiki_articles WHERE slug = ?1",
+                params![raw_id],
+                |r| {
+                    let slug: String = r.get(0)?;
+                    let title: String = r.get(1)?;
+                    let cat: String = r.get(2)?;
+                    let tier: String = r.get(3)?;
+                    let lic: String = r.get(4)?;
+                    let body: String = r.get(5)?;
+                    Ok(CrossRefHit {
+                        id: format!("wiki:{slug}"),
+                        source: "wiki".to_string(),
+                        title,
+                        subtitle: format!("{cat} // {tier}"),
+                        date_or_meta: lic,
                         body,
                         title_match: true,
                     })

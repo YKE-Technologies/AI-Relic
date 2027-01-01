@@ -14,6 +14,7 @@ export type NavSection =
   | "planning"
   | "hauling"
   | "construction"
+  | "field_manual"
   | "mining"
   | "engineering"
   | "commodities"
@@ -21,10 +22,15 @@ export type NavSection =
   | "factions"
   | "territory"
   | "economy"
-  | "galnet"
-  | "beacons"
-  | "codex"
   | "archive"
+  | "timeline"
+  | "galnet"
+  | "codex"
+  | "beacons"
+  | "field_logs"
+  | "wiki"
+  | "corporations"
+  | "npc_encounters"
   | "relic"
   | "comms"
   | "gallery"
@@ -911,7 +917,7 @@ export interface CodexEntry {
 
 export interface CrossRefHit {
   id: string;
-  source: "codex" | "galnet" | "beacon" | "field_log" | "cg" | "registry";
+  source: "codex" | "galnet" | "beacon" | "field_log" | "cg" | "registry" | "wiki";
   title: string;
   subtitle: string;
   dateOrMeta: string;
@@ -927,8 +933,62 @@ export interface CrossRefSearchResult {
   fieldLogCount: number;
   cgCount: number;
   registryCount: number;
+  wikiCount?: number;
   resolvedAlias?: string | null;
   hits: CrossRefHit[];
+}
+
+export interface WikiArticleSummary {
+  slug: string;
+  title: string;
+  category: string;
+  tier: "lore" | "reference" | string;
+  summary: string;
+  sourceUrl: string;
+  license: string;
+  wordCount: number;
+  contributorCount: number;
+}
+
+export interface WikiCategoryCount {
+  category: string;
+  count: number;
+}
+
+export interface WikiIndexBundle {
+  totalArticles: number;
+  loreCount: number;
+  referenceCount: number;
+  categories: WikiCategoryCount[];
+  articles: WikiArticleSummary[];
+}
+
+export interface WikiReferenceLink {
+  label: string;
+  url: string;
+}
+
+export interface WikiLinkedArticle {
+  slug: string;
+  title: string;
+  category: string;
+}
+
+export interface WikiArticleDetail {
+  slug: string;
+  title: string;
+  category: string;
+  tier: "lore" | "reference" | string;
+  summary: string;
+  body: string;
+  tags: string[];
+  contributors: string[];
+  references: WikiReferenceLink[];
+  sourceUrl: string;
+  license: string;
+  wordCount: number;
+  outboundLinks: WikiLinkedArticle[];
+  inboundLinks: WikiLinkedArticle[];
 }
 
 export interface FieldLogEntry {

@@ -4,6 +4,8 @@ import type {
   NpcEncounterFilter,
   NpcRegistryPrefs,
   NpcSyncResult,
+  WikiArticleDetail,
+  WikiIndexBundle,
 } from "../types";
 import { invoke, isTauriRuntime } from "./client";
 export async function listTouristBeacons(
@@ -49,9 +51,42 @@ export async function searchLoreCrossRef(
     fieldLogCount: 0,
     cgCount: 0,
     registryCount: 0,
+    wikiCount: 0,
     resolvedAlias: null,
     hits: [],
   };
+}
+
+export async function listWikiArticles(opts?: {
+  query?: string | null;
+  category?: string | null;
+  tier?: string | null;
+  limit?: number;
+}): Promise<WikiIndexBundle> {
+  if (isTauriRuntime()) {
+    return invoke<WikiIndexBundle>("list_wiki_articles", {
+      query: opts?.query ?? null,
+      category: opts?.category ?? null,
+      tier: opts?.tier ?? null,
+      limit: opts?.limit ?? 150,
+    });
+  }
+  return {
+    totalArticles: 0,
+    loreCount: 0,
+    referenceCount: 0,
+    categories: [],
+    articles: [],
+  };
+}
+
+export async function getWikiArticle(
+  slug: string
+): Promise<WikiArticleDetail | null> {
+  if (isTauriRuntime()) {
+    return invoke<WikiArticleDetail | null>("get_wiki_article", { slug });
+  }
+  return null;
 }
 
 export async function listFieldLogs(): Promise<

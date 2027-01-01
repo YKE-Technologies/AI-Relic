@@ -67,6 +67,7 @@ const ARCHIVE_TABS: readonly ArchiveSubTab[] = [
 ];
 type SourceFilter =
   | "all"
+  | "wiki"
   | "codex"
   | "galnet"
   | "beacon"
@@ -129,6 +130,12 @@ function sourceBadge(src: CrossRefHit["source"]): {
         label: "REGISTRY",
         color: "text-accent-hi",
         border: "border-accent-hi/50 bg-accent-hi/12",
+      };
+    case "wiki":
+      return {
+        label: "WIKI",
+        color: "text-status-complete",
+        border: "border-status-complete/50 bg-status-complete/12",
       };
   }
 }
@@ -196,6 +203,7 @@ export function LoreArchivePage() {
   const crossModalPeers = useMemo(() => {
     if (!active || !result) return [];
     const bySource: Record<string, CrossRefHit[]> = {
+      wiki: [],
       codex: [],
       galnet: [],
       beacon: [],
@@ -211,6 +219,7 @@ export function LoreArchivePage() {
       }
     }
     return [
+      ...bySource.wiki,
       ...bySource.codex,
       ...bySource.field_log,
       ...bySource.beacon,
@@ -221,6 +230,7 @@ export function LoreArchivePage() {
   }, [active, result]);
 
   const totalMatches =
+    (result?.wikiCount ?? 0) +
     (result?.codexCount ?? 0) +
     (result?.galnetCount ?? 0) +
     (result?.beaconCount ?? 0) +
@@ -325,6 +335,7 @@ export function LoreArchivePage() {
             {(
               [
                 ["all", "All", totalMatches, Layers],
+                ["wiki", "Encyclopedia", result?.wikiCount ?? 0, BookOpen],
                 ["codex", "Codex", result?.codexCount ?? 0, BookOpen],
                 ["field_log", "Field Logs", result?.fieldLogCount ?? 0, FileText],
                 ["beacon", "Beacons", result?.beaconCount ?? 0, Radio],

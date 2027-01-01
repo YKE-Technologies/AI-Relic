@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef } from "react";
 import {
   adaptWindowToDisplay,
   distributeMissingChannelKeys,
@@ -29,6 +29,7 @@ import {
 } from "./components/shell/WelcomeSignInModal";
 import { FirstRunGuideCard } from "./components/shell/FirstRunGuideCard";
 import { diffSnapshotsForEvents } from "./lib/notifications/events";
+import { evaluateConstructionPlan } from "./lib/trailblazers/planner";
 import { installSoundEngineListener } from "./lib/notifications/soundEngine";
 import { isTypingTarget, loadTabKeybinds, matchTabKeybind } from "./lib/keybinds";
 import {
@@ -158,6 +159,36 @@ const CodexPage = lazy(() =>
 const LoreArchivePage = lazy(() =>
   import("./components/archive/LoreArchivePage").then((m) => ({
     default: m.LoreArchivePage,
+  }))
+);
+const TimelineView = lazy(() =>
+  import("./components/archive/TimelineView").then((m) => ({
+    default: m.TimelineView,
+  }))
+);
+const FieldLogsView = lazy(() =>
+  import("./components/archive/FieldLogsView").then((m) => ({
+    default: m.FieldLogsView,
+  }))
+);
+const WikiEncyclopediaPage = lazy(() =>
+  import("./components/archive/WikiEncyclopediaPage").then((m) => ({
+    default: m.WikiEncyclopediaPage,
+  }))
+);
+const CorporationsPage = lazy(() =>
+  import("./components/archive/CorporationsPage").then((m) => ({
+    default: m.CorporationsPage,
+  }))
+);
+const NpcEncountersTab = lazy(() =>
+  import("./components/archive/NpcEncountersTab").then((m) => ({
+    default: m.NpcEncountersTab,
+  }))
+);
+const FieldManualTab = lazy(() =>
+  import("./components/construction/FieldManualTab").then((m) => ({
+    default: m.FieldManualTab,
   }))
 );
 const CommsPage = lazy(() =>
@@ -731,6 +762,12 @@ export function App() {
                 {activeView === "galnet" && <GalnetPage />}
                 {activeView === "beacons" && <TouristBeaconsPage />}
                 {activeView === "codex" && <CodexPage />}
+                {activeView === "timeline" && <TimelineView />}
+                {activeView === "field_logs" && <FieldLogsView />}
+                {activeView === "wiki" && <WikiEncyclopediaPage />}
+                {activeView === "corporations" && <CorporationsPage />}
+                {activeView === "npc_encounters" && <NpcEncountersTab />}
+                {activeView === "field_manual" && <FieldManualRoute />}
                 {activeView === "archive" && <LoreArchivePage />}
                 {activeView === "relic" && IS_AI_CORE_BUILD && RelicChatPage && (
                   <AiGate>
@@ -777,6 +814,26 @@ export function App() {
 }
 
 export default App;
+
+function FieldManualRoute() {
+  const catalog = useAppStore((s) => s.catalog);
+  const snapshot = useAppStore((s) => s.snapshot);
+  const ledger = useMemo(() => {
+    if (!catalog) return null;
+    return evaluateConstructionPlan(
+      snapshot?.plans ?? [],
+      catalog,
+      snapshot?.bodies ?? []
+    );
+  }, [snapshot?.plans, snapshot?.bodies, catalog]);
+  return (
+    <div className="flex-1 min-h-0 overflow-y-auto bg-surface-canvas relic-page-pad">
+      <div className="max-w-[1680px] mx-auto w-full">
+        <FieldManualTab catalog={catalog} ledger={ledger} />
+      </div>
+    </div>
+  );
+}
 
 /**
  * Keeps Supabase Realtime Comms push live for approved YTEC members (updating unread

@@ -582,6 +582,8 @@ pub fn run() {
             commands::list_timeline_events,
             commands::get_lore_source_record,
             commands::list_field_logs,
+            commands::list_wiki_articles,
+            commands::get_wiki_article,
             commands::list_ytec_territory,
             commands::sync_ytec_territory,
             commands::get_squadron_overview,

@@ -1,18 +1,26 @@
 import { useEffect, useState, type ComponentType } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
+  BookOpen,
   Briefcase,
   ChevronDown,
   ChevronRight,
   ClipboardList,
+  Clock,
+  FileText,
+  Library,
+  Newspaper,
   Orbit,
   Globe2,
   Compass,
   Pickaxe,
   Package,
+  Radar,
+  Radio,
   Ship,
   Flag,
   Building2,
+  Landmark,
   Layers,
   LayoutDashboard,
   MapPin,
@@ -90,6 +98,7 @@ const PRIMARY_GROUPS: NavGroup[] = [
       { id: "planning", label: "Planning", icon: Compass },
       { id: "hauling", label: "Hauling", icon: Truck },
       { id: "carriers", label: "Carriers", icon: Ship },
+      { id: "field_manual", label: "Field Manual", icon: FileText },
     ],
   },
   {
@@ -98,6 +107,7 @@ const PRIMARY_GROUPS: NavGroup[] = [
       { id: "missions", label: "Missions", icon: ClipboardList },
       { id: "passengers", label: "Passengers", icon: Briefcase },
       { id: "trade", label: "Trade", icon: TrendingUp },
+      { id: "commodities", label: "Commodities", icon: Package },
       { id: "mining", label: "Mining", icon: Pickaxe },
       { id: "engineering", label: "Engineering", icon: Wrench },
     ],
@@ -111,10 +121,17 @@ const PRIMARY_GROUPS: NavGroup[] = [
     ],
   },
   {
-    label: "Archive",
+    label: "Lore Archive",
     items: [
-      { id: "archive", label: "Lore Archive", icon: Layers },
-      { id: "commodities", label: "Commodities", icon: Package },
+      { id: "archive", label: "Cross-Ref Search", icon: Layers },
+      { id: "wiki", label: "Encyclopedia", icon: Library },
+      { id: "galnet", label: "GalNet", icon: Newspaper },
+      { id: "corporations", label: "Corporations", icon: Landmark },
+      { id: "timeline", label: "Timeline", icon: Clock },
+      { id: "codex", label: "Codex", icon: BookOpen },
+      { id: "beacons", label: "Beacons", icon: Radio },
+      { id: "field_logs", label: "Field Logs", icon: FileText },
+      { id: "npc_encounters", label: "NPC Registry", icon: Radar },
     ],
   },
 ];
@@ -163,7 +180,23 @@ export function NavRail() {
   const [uiPrefs, setUiPrefs] = useState<AccountUiPrefs>(() =>
     loadAccountUiPrefs(userId)
   );
-  const groupCollapse = useCollapsibleSet("navrail.groups");
+  const groupCollapse = useCollapsibleSet("navrail.groups", ["Lore Archive"]);
+  const LORE_ARCHIVE_VIEWS = new Set<NavSection>([
+    "archive",
+    "wiki",
+    "galnet",
+    "corporations",
+    "timeline",
+    "codex",
+    "beacons",
+    "field_logs",
+    "npc_encounters",
+  ]);
+  useEffect(() => {
+    if (LORE_ARCHIVE_VIEWS.has(activeView) && groupCollapse.isCollapsed("Lore Archive")) {
+      groupCollapse.toggle("Lore Archive");
+    }
+  }, [activeView]);
   const [compactViewport, setCompactViewport] = useState(
     () => typeof window !== "undefined" && window.innerWidth < 1024
   );

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AlertTriangle,
   ChevronLeft,
   ChevronRight,
+  Network,
   Newspaper,
   RefreshCw,
   Search,
@@ -12,7 +14,15 @@ import {
   syncLiveGalnet,
   type GalnetArticle,
 } from "../../lib/ipc";
+import { CORPORATIONS_CATALOG } from "../../lib/archive/corporationsCatalog";
+import {
+  buildGalnetEntityGraph,
+  parseGalnetAlert,
+  type GalnetEntityKind,
+} from "../../lib/archive/galnetIntelligence";
 import { useAppStore } from "../../store/appStore";
+
+type GalnetTab = "feed" | "pf_alerts" | "entity_graph";
 
 function extractYear(galnetDate: string): string {
   const parts = galnetDate.trim().split(/\s+/);
@@ -20,10 +30,25 @@ function extractYear(galnetDate: string): string {
   return /^\d{4}$/.test(last) ? last : "Other";
 }
 
+function kindColorClass(kind: GalnetEntityKind): string {
+  switch (kind) {
+    case "superpower":
+      return "text-accent-hi border-accent/50 bg-accent/15";
+    case "corporation":
+      return "text-status-active border-status-active/50 bg-status-active/15";
+    case "person":
+      return "text-status-complete border-status-complete/50 bg-status-complete/15";
+    case "system":
+      return "text-ink border-line-strong bg-surface-elevated";
+  }
+}
+
 export function GalnetPage() {
   const localOnlyMode = useAppStore((s) => s.snapshot?.localOnlyMode ?? false);
   const [articles, setArticles] = useState<GalnetArticle[]>([]);
+  const [tab, setTab] = useState<GalnetTab>("feed");
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [activeYear, setActiveYear] = useState<string>("ALL");
   const [syncing, setSyncing] = useState(false);
@@ -70,32 +95,52 @@ export function GalnetPage() {
     });
   }, [loadCached, localOnlyMode]);
 
+  const enrichedArticles = useMemo(
+    () =>
+      articles.map((a) => ({
+        ...a,
+        ...parseGalnetAlert(a.title, a.body),
+      })),
+    [articles]
+  );
+
+  const pfAlertCount = useMemo(
+    () => enrichedArticles.filter((a) => a.isPfAlert).length,
+    [enrichedArticles]
+  );
+
   const yearOptions = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const a of articles) {
+    const sourcePool =
+      tab === "pf_alerts"
+        ? enrichedArticles.filter((a) => a.isPfAlert)
+        : enrichedArticles;
+    for (const a of sourcePool) {
       const yr = extractYear(a.galnetDate);
       counts.set(yr, (counts.get(yr) ?? 0) + 1);
     }
     const sorted = Array.from(counts.entries()).sort((a, b) =>
       b[0].localeCompare(a[0])
     );
-    return [["ALL", articles.length] as const, ...sorted];
-  }, [articles]);
+    return [["ALL", sourcePool.length] as const, ...sorted];
+  }, [enrichedArticles, tab]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return articles.filter((a) => {
+    return enrichedArticles.filter((a) => {
+      if (tab === "pf_alerts" && !a.isPfAlert) return false;
       if (activeYear !== "ALL" && extractYear(a.galnetDate) !== activeYear) {
         return false;
       }
       if (!q) return true;
       return (
+        a.cleanTitle.toLowerCase().includes(q) ||
         a.title.toLowerCase().includes(q) ||
         a.body.toLowerCase().includes(q) ||
         a.galnetDate.toLowerCase().includes(q)
       );
     });
-  }, [articles, query, activeYear]);
+  }, [enrichedArticles, tab, query, activeYear]);
 
   const activeIdx = useMemo(() => {
     if (filtered.length === 0) return -1;
@@ -115,6 +160,38 @@ export function GalnetPage() {
       .slice(0, 6);
   }, [filtered, active, activeIdx]);
 
+  const entityGraph = useMemo(
+    () =>
+      tab === "entity_graph"
+        ? buildGalnetEntityGraph(articles, CORPORATIONS_CATALOG)
+        : { nodes: [], edges: [] },
+    [tab, articles]
+  );
+
+  const activeNode = useMemo(
+    () =>
+      entityGraph.nodes.find((n) => n.id === selectedNodeId) ??
+      entityGraph.nodes[0] ??
+      null,
+    [entityGraph.nodes, selectedNodeId]
+  );
+
+  const activeNodeNeighbors = useMemo(() => {
+    if (!activeNode) return new Set<string>();
+    const set = new Set<string>([activeNode.id]);
+    for (const e of entityGraph.edges) {
+      if (e.source === activeNode.id) set.add(e.target);
+      if (e.target === activeNode.id) set.add(e.source);
+    }
+    return set;
+  }, [activeNode, entityGraph.edges]);
+
+  const activeNodeArticles = useMemo(() => {
+    if (!activeNode) return [];
+    const uidSet = new Set(activeNode.articleUids);
+    return enrichedArticles.filter((a) => uidSet.has(a.uid)).slice(0, 25);
+  }, [activeNode, enrichedArticles]);
+
   const stepDispatch = (delta: number) => {
     if (filtered.length === 0) return;
     const next = (activeIdx + delta + filtered.length) % filtered.length;
@@ -129,44 +206,87 @@ export function GalnetPage() {
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-surface-canvas">
-      {/* Page Header + Year Filter Strip */}
+      {/* Page Header + Sub-Tab & Year Filter Strip */}
       <header className="border-b border-hairline bg-surface-panel/95 px-5 py-3 shrink-0 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <h1 className="text-base font-display font-semibold text-ink flex items-center gap-2.5">
               <Newspaper className="w-4 h-4 text-accent-hi shrink-0" />
-              <span>GalNet News Feed</span>
+              <span>GalNet Intelligence</span>
               <span className="text-micro font-mono-tabular uppercase tracking-[0.14em] text-ink-tertiary">
                 · {filtered.length} / {articles.length} dispatches
               </span>
             </h1>
             <p className="text-xs text-ink-secondary mt-0.5">
-              Chronological galactic news archive (3301–3312) synced locally from Frontier GalNet.
+              Chronological GalNet archive (3301 to 3312) with Pilot&apos;s Federation Alert priority classification and entity association graph.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-xs">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-ink-tertiary absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search title, date, or dispatch..."
-                className="w-56 sm:w-72 pl-8 pr-2.5 py-1.5 bg-surface-canvas border border-hairline text-xs text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-accent"
-              />
+            <div className="flex items-center border border-hairline bg-surface-canvas">
+              <button
+                type="button"
+                onClick={() => setTab("feed")}
+                className={`px-2.5 py-1.5 text-micro uppercase inline-flex items-center gap-1.5 cursor-pointer ${
+                  tab === "feed"
+                    ? "bg-accent/18 text-accent-hi"
+                    : "text-ink-secondary hover:text-ink"
+                }`}
+              >
+                <Newspaper className="w-3 h-3" />
+                <span>Feed</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab("pf_alerts")}
+                className={`px-2.5 py-1.5 text-micro uppercase inline-flex items-center gap-1.5 cursor-pointer ${
+                  tab === "pf_alerts"
+                    ? "bg-status-critical/18 text-status-critical"
+                    : "text-ink-secondary hover:text-ink"
+                }`}
+              >
+                <AlertTriangle className="w-3 h-3" />
+                <span>PF Alerts ({pfAlertCount})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab("entity_graph")}
+                className={`px-2.5 py-1.5 text-micro uppercase inline-flex items-center gap-1.5 cursor-pointer ${
+                  tab === "entity_graph"
+                    ? "bg-accent/18 text-accent-hi"
+                    : "text-ink-secondary hover:text-ink"
+                }`}
+              >
+                <Network className="w-3 h-3" />
+                <span>Entity Graph</span>
+              </button>
             </div>
 
-            <button
-              type="button"
-              onClick={pickRandom}
-              disabled={filtered.length === 0}
-              title="Jump to a random dispatch in the current filter"
-              className="px-2.5 py-1.5 border border-hairline bg-surface-canvas text-micro uppercase text-ink-secondary hover:text-accent-hi hover:border-accent inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
-            >
-              <Shuffle className="w-3 h-3" />
-              <span>Random</span>
-            </button>
+            {tab !== "entity_graph" && (
+              <>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-ink-tertiary absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Search title, date, or dispatch..."
+                    className="w-52 sm:w-64 pl-8 pr-2.5 py-1.5 bg-surface-canvas border border-hairline text-xs text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-accent"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={pickRandom}
+                  disabled={filtered.length === 0}
+                  title="Jump to a random dispatch in the current filter"
+                  className="px-2.5 py-1.5 border border-hairline bg-surface-canvas text-micro uppercase text-ink-secondary hover:text-accent-hi hover:border-accent inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                >
+                  <Shuffle className="w-3 h-3" />
+                  <span>Random</span>
+                </button>
+              </>
+            )}
 
             <button
               type="button"
@@ -181,182 +301,288 @@ export function GalnetPage() {
         </div>
 
         {/* One-Click Year Filter Pills */}
-        <div className="flex flex-wrap items-center gap-1.5 font-mono-tabular text-micro uppercase">
-          {yearOptions.map(([yr, count]) => {
-            const isActive = activeYear === yr;
-            return (
-              <button
-                key={yr}
-                type="button"
-                onClick={() => setActiveYear(yr)}
-                className={`px-2 py-0.5 border transition-colors cursor-pointer ${
-                  isActive
-                    ? "border-accent bg-accent/18 text-ink"
-                    : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink hover:border-line-strong"
-                }`}
-              >
-                <span>{yr}</span>
-                <span className="ml-1.5 text-ink-tertiary">{count}</span>
-              </button>
-            );
-          })}
-          {statusNote && (
-            <span className="ml-auto text-micro text-status-complete normal-case">
-              {statusNote}
-            </span>
-          )}
-        </div>
-      </header>
-
-      {/* Full-Width 3-Column Master / Reader / Telemetry Rail */}
-      <div className="flex-1 min-h-0 flex overflow-hidden">
-        {/* Left Dispatch List */}
-        <aside className="w-72 sm:w-80 xl:w-96 border-r border-hairline bg-surface-inset/90 overflow-y-auto shrink-0 divide-y divide-hairline">
-          {filtered.length === 0 ? (
-            <div className="p-5 text-xs font-mono-tabular text-ink-tertiary">
-              {articles.length === 0
-                ? "No GalNet dispatches cached yet. Click Sync Live."
-                : "No dispatches match your current filter."}
-            </div>
-          ) : (
-            filtered.map((a) => {
-              const isSelected = active?.uid === a.uid;
+        {tab !== "entity_graph" && (
+          <div className="flex flex-wrap items-center gap-1.5 font-mono-tabular text-micro uppercase">
+            {yearOptions.map(([yr, count]) => {
+              const isActive = activeYear === yr;
               return (
                 <button
-                  key={a.uid}
+                  key={yr}
                   type="button"
-                  onClick={() => setSelectedUid(a.uid)}
-                  className={`w-full text-left px-4 py-2.5 transition-colors cursor-pointer ${
-                    isSelected
-                      ? "bg-accent/14 border-l-2 border-accent"
-                      : "hover:bg-surface-panel/70 border-l-2 border-transparent"
+                  onClick={() => setActiveYear(yr)}
+                  className={`px-2 py-0.5 border transition-colors cursor-pointer ${
+                    isActive
+                      ? "border-accent bg-accent/18 text-ink"
+                      : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink hover:border-line-strong"
                   }`}
                 >
-                  <div className="text-micro font-mono-tabular uppercase text-accent-hi">
-                    {a.galnetDate}
-                  </div>
-                  <div className="text-xs font-medium text-ink mt-0.5 line-clamp-2">
-                    {a.title}
-                  </div>
+                  <span>{yr}</span>
+                  <span className="ml-1.5 text-ink-tertiary">{count}</span>
                 </button>
               );
-            })
-          )}
-        </aside>
+            })}
+            {statusNote && (
+              <span className="ml-auto text-micro text-status-complete normal-case">
+                {statusNote}
+              </span>
+            )}
+          </div>
+        )}
+      </header>
 
-        {/* Center + Right Full-Bleed Dossier Stage */}
-        <div className="flex-1 min-w-0 flex flex-col xl:flex-row overflow-y-auto xl:overflow-hidden hud-grid-bg">
-          {/* Primary Transmission Panel (Dynamic Height) */}
-          <section className="flex-1 min-w-0 xl:overflow-y-auto p-5 lg:p-6">
-            {active ? (
-              <article className="flex flex-col bg-surface-panel/92 border border-line-strong shadow-[0_12px_36px_rgba(0,0,0,0.45)]">
-                <div className="px-5 py-3 border-b border-hairline bg-surface-elevated/90 flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-micro uppercase tracking-[0.16em]">
-                  <span className="text-accent-hi inline-flex items-center gap-1.5">
-                    <Newspaper className="w-3.5 h-3.5" />
-                    <span>GALNET TRANSMISSION // {active.galnetDate}</span>
-                  </span>
+      {/* Entity Relationship Graph Tab (Plan 93 M93.3) */}
+      {tab === "entity_graph" ? (
+        <div className="flex-1 min-h-0 flex overflow-hidden">
+          <div className="flex-1 min-w-0 p-5 overflow-auto flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-micro font-mono-tabular uppercase text-ink-secondary">
+              <span>
+                {entityGraph.nodes.length} entities · {entityGraph.edges.length} co-occurrence &amp; corporate links
+              </span>
+              <div className="flex items-center gap-2">
+                <span className="px-1.5 py-0.5 border border-accent/50 text-accent-hi">Superpower</span>
+                <span className="px-1.5 py-0.5 border border-status-active/50 text-status-active">Corporation</span>
+                <span className="px-1.5 py-0.5 border border-status-complete/50 text-status-complete">Figure</span>
+                <span className="px-1.5 py-0.5 border border-line-strong text-ink">System</span>
+              </div>
+            </div>
 
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => stepDispatch(-1)}
-                      title="Newer dispatch"
-                      className="p-1 border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink hover:border-accent cursor-pointer"
-                    >
-                      <ChevronLeft className="w-3.5 h-3.5" />
-                    </button>
-                    <span className="text-micro text-ink-tertiary px-1">
-                      {activeIdx + 1}/{filtered.length}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => stepDispatch(1)}
-                      title="Older dispatch"
-                      className="p-1 border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink hover:border-accent cursor-pointer"
-                    >
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="px-6 py-5 border-b border-hairline/80">
-                  <h2 className="text-xl font-display font-semibold text-ink tracking-wide leading-snug">
-                    {active.title}
-                  </h2>
-                </div>
-
-                <div className="p-6 text-body leading-7 text-ink whitespace-pre-wrap relic-prose">
-                  {active.body}
-                </div>
-              </article>
+            {entityGraph.nodes.length === 0 ? (
+              <div className="text-xs font-mono-tabular text-ink-tertiary">
+                Sync GalNet dispatches to populate the entity association network.
+              </div>
             ) : (
-              <div className="p-6 border border-hairline bg-surface-panel/90 text-xs font-mono-tabular text-ink-secondary">
-                Select a GalNet dispatch from the list to read its transmission.
+              <div className="flex flex-wrap gap-2">
+                {entityGraph.nodes.map((node) => {
+                  const selected = activeNode?.id === node.id;
+                  const connected = activeNodeNeighbors.has(node.id);
+                  return (
+                    <button
+                      key={node.id}
+                      type="button"
+                      onClick={() => setSelectedNodeId(node.id)}
+                      className={`px-2.5 py-1.5 border text-xs font-mono-tabular cursor-pointer transition-all inline-flex items-center gap-2 ${kindColorClass(
+                        node.kind
+                      )} ${
+                        selected
+                          ? "ring-1 ring-accent"
+                          : connected
+                            ? "opacity-100"
+                            : "opacity-45 hover:opacity-90"
+                      }`}
+                    >
+                      <span>{node.label}</span>
+                      <span className="text-micro opacity-75 tabular-nums">
+                        {node.articleCount}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             )}
-          </section>
+          </div>
 
-          {/* Right Context & Adjacent Dispatches Rail */}
-          <aside className="xl:w-80 2xl:w-96 border-t xl:border-t-0 xl:border-l border-hairline bg-surface-inset/90 p-4 space-y-4 shrink-0 xl:overflow-y-auto font-mono-tabular">
-            {active && (
+          <aside className="w-80 xl:w-96 border-l border-hairline bg-surface-inset overflow-y-auto p-4 space-y-4 shrink-0 font-mono-tabular">
+            {activeNode && (
               <>
-                <div className="border border-hairline bg-surface-panel p-3.5 space-y-2 text-caption">
-                  <div className="text-micro uppercase tracking-[0.14em] text-ink">
-                    Dispatch Telemetry
+                <div className="border-b border-hairline pb-3 space-y-1">
+                  <div className="text-micro uppercase text-accent-hi">
+                    {activeNode.kind}
                   </div>
-                  <div className="flex justify-between gap-2 text-ink-secondary">
-                    <span>Galactic Date</span>
-                    <span className="text-accent-hi">{active.galnetDate}</span>
+                  <div className="text-sm font-display font-semibold text-ink">
+                    {activeNode.label}
                   </div>
-                  <div className="flex justify-between gap-2 text-ink-secondary">
-                    <span>Year Bucket</span>
-                    <span className="text-ink">
-                      {extractYear(active.galnetDate)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-2 text-ink-secondary">
-                    <span>Length</span>
-                    <span className="text-ink">
-                      {active.body.trim().split(/\s+/).length} words
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-2 text-ink-secondary">
-                    <span>Archive Position</span>
-                    <span className="text-ink">
-                      #{activeIdx + 1} of {filtered.length}
-                    </span>
+                  <div className="text-micro text-ink-tertiary">
+                    {activeNode.articleCount} linked GalNet dispatches
                   </div>
                 </div>
 
-                {adjacentDispatches.length > 0 && (
-                  <div className="border border-hairline bg-surface-panel p-3.5 space-y-2">
-                    <div className="text-micro uppercase tracking-[0.14em] text-ink-secondary">
-                      Adjacent Dispatches
+                <div className="space-y-1.5">
+                  <div className="text-micro uppercase text-ink-secondary">
+                    Linked Dispatches
+                  </div>
+                  {activeNodeArticles.length === 0 ? (
+                    <div className="text-micro text-ink-tertiary">
+                      Structural entity link (no cached dispatches yet).
                     </div>
-                    <div className="space-y-1.5">
-                      {adjacentDispatches.map((a) => (
+                  ) : (
+                    <div className="divide-y divide-hairline/60">
+                      {activeNodeArticles.map((a) => (
                         <button
                           key={a.uid}
                           type="button"
-                          onClick={() => setSelectedUid(a.uid)}
-                          className="w-full text-left p-2 border border-hairline bg-surface-canvas hover:border-accent cursor-pointer"
+                          onClick={() => {
+                            setSelectedUid(a.uid);
+                            setTab("feed");
+                          }}
+                          className="w-full text-left py-2 hover:text-accent-hi cursor-pointer"
                         >
-                          <div className="text-micro text-accent-hi">
+                          <div className="text-micro text-ink-tertiary">
                             {a.galnetDate}
+                            {a.isPfAlert ? " · PF ALERT" : ""}
                           </div>
                           <div className="text-caption text-ink line-clamp-2 mt-0.5">
-                            {a.title}
+                            {a.cleanTitle}
                           </div>
                         </button>
                       ))}
                     </div>
-                  </div>
-                )}
+                  )}
+                </div>
               </>
             )}
           </aside>
         </div>
-      </div>
+      ) : (
+        /* Feed & PF Alerts Split Reader */
+        <div className="flex-1 min-h-0 flex overflow-hidden">
+          <aside className="w-72 sm:w-80 xl:w-96 border-r border-hairline bg-surface-inset/90 overflow-y-auto shrink-0 divide-y divide-hairline">
+            {filtered.length === 0 ? (
+              <div className="p-5 text-xs font-mono-tabular text-ink-tertiary">
+                {articles.length === 0
+                  ? "No GalNet dispatches cached yet. Click Sync Live."
+                  : "No dispatches match your current filter."}
+              </div>
+            ) : (
+              filtered.map((a) => {
+                const isSelected = active?.uid === a.uid;
+                return (
+                  <button
+                    key={a.uid}
+                    type="button"
+                    onClick={() => setSelectedUid(a.uid)}
+                    className={`w-full text-left px-4 py-2.5 transition-colors cursor-pointer ${
+                      isSelected
+                        ? "bg-accent/14 border-l-2 border-accent"
+                        : "hover:bg-surface-panel/70 border-l-2 border-transparent"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-micro font-mono-tabular uppercase">
+                      <span className="text-accent-hi">{a.galnetDate}</span>
+                      {a.isPfAlert && (
+                        <span className="px-1 border border-status-critical/55 bg-status-critical/12 text-status-critical">
+                          PF ALERT
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs font-medium text-ink mt-0.5 line-clamp-2">
+                      {a.cleanTitle}
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </aside>
+
+          <div className="flex-1 min-w-0 flex flex-col xl:flex-row overflow-y-auto xl:overflow-hidden">
+            <section className="flex-1 min-w-0 xl:overflow-y-auto px-6 lg:px-10 py-6">
+              {active ? (
+                <article className="max-w-3xl space-y-4">
+                  <div className="pb-3 border-b border-hairline flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-micro uppercase tracking-[0.14em]">
+                    <span className="inline-flex items-center gap-2 text-accent-hi">
+                      {active.isPfAlert ? (
+                        <span className="px-1.5 py-0.5 border border-status-critical/60 bg-status-critical/15 text-status-critical inline-flex items-center gap-1">
+                          <AlertTriangle className="w-3 h-3" />
+                          <span>Pilot&apos;s Federation Alert</span>
+                        </span>
+                      ) : (
+                        <Newspaper className="w-3.5 h-3.5" />
+                      )}
+                      <span>{active.galnetDate}</span>
+                    </span>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => stepDispatch(-1)}
+                        title="Newer dispatch"
+                        className="p-1 border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink hover:border-accent cursor-pointer"
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="text-micro text-ink-tertiary px-1">
+                        {activeIdx + 1}/{filtered.length}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => stepDispatch(1)}
+                        title="Older dispatch"
+                        className="p-1 border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink hover:border-accent cursor-pointer"
+                      >
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <h2 className="text-2xl font-display font-semibold text-ink tracking-tight leading-snug">
+                    {active.cleanTitle}
+                  </h2>
+
+                  <div className="text-body leading-7 text-ink whitespace-pre-wrap relic-prose">
+                    {active.body}
+                  </div>
+                </article>
+              ) : (
+                <div className="text-xs font-mono-tabular text-ink-secondary">
+                  Select a GalNet dispatch from the list to read its transmission.
+                </div>
+              )}
+            </section>
+
+            <aside className="xl:w-72 border-t xl:border-t-0 xl:border-l border-hairline bg-surface-inset p-4 space-y-4 shrink-0 xl:overflow-y-auto font-mono-tabular">
+              {active && (
+                <>
+                  <div className="space-y-1.5 text-caption pb-3 border-b border-hairline">
+                    <div className="text-micro uppercase tracking-[0.14em] text-ink-secondary">
+                      Dispatch Metadata
+                    </div>
+                    <div className="flex justify-between gap-2 text-ink-secondary">
+                      <span>Date</span>
+                      <span className="text-accent-hi">{active.galnetDate}</span>
+                    </div>
+                    <div className="flex justify-between gap-2 text-ink-secondary">
+                      <span>Classification</span>
+                      <span className={active.isPfAlert ? "text-status-critical" : "text-ink"}>
+                        {active.isPfAlert ? "PF Alert" : "Standard"}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2 text-ink-secondary">
+                      <span>Length</span>
+                      <span className="text-ink">
+                        {active.body.trim().split(/\s+/).length} words
+                      </span>
+                    </div>
+                  </div>
+
+                  {adjacentDispatches.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-micro uppercase tracking-[0.14em] text-ink-secondary">
+                        Adjacent Dispatches
+                      </div>
+                      <div className="divide-y divide-hairline/60">
+                        {adjacentDispatches.map((a) => (
+                          <button
+                            key={a.uid}
+                            type="button"
+                            onClick={() => setSelectedUid(a.uid)}
+                            className="w-full text-left py-2 hover:text-accent-hi cursor-pointer"
+                          >
+                            <div className="text-micro text-accent-hi">
+                              {a.galnetDate}
+                            </div>
+                            <div className="text-caption text-ink line-clamp-2 mt-0.5">
+                              {a.cleanTitle}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </aside>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,0 +1,486 @@
+[
+  {
+    "id": "yke-technologies",
+    "name": "YKE Technologies",
+    "kind": "squadron_corp",
+    "majorFactionAlignment": "Independent",
+    "hqSystem": "HIP 88323",
+    "hqStation": "HIP 88323 Primary Colony Hub",
+    "incorporationYear": 3311,
+    "parentCorpId": null,
+    "subsidiaryIds": ["xenological-protection-agency"],
+    "executives": [
+      { "name": "YTEC Directorate", "title": "Founding Architects", "status": "active", "notes": "Stewards HIP 88323 and overseen Trailblazers infrastructure." }
+    ],
+    "assetsAndIncome": {
+      "estimatedScale": "regional",
+      "revenueSummary": "Cooperative corporate colony logistics, Trailblazers construction, regional commodity trade, and refit services.",
+      "keyAssets": ["HIP 88323 Two-Light Accord Colony Network", "Squadron Fleet Carrier Wing", "Independent Astrometry Archives"]
+    },
+    "militaryCapabilities": {
+      "rating": "security_detail",
+      "summary": "Defensive patrol wing operating under the Peace is Paramount charter; strictly non-aggressive deterrence.",
+      "notableForces": ["YTEC Escort & Patrol Wing", "XPA Xenological Containment Response"]
+    },
+    "governanceProfile": {
+      "ethicsTag": "transparent",
+      "accountabilityNotes": "Built as a deliberate counter-example to opaque megacorps: corruption is a leadership choice, not an inevitability of corporate structure."
+    },
+    "linkedGalnetKeywords": ["HIP 88323", "Trailblazers"],
+    "linkedSystemNames": ["HIP 88323", "HIP 88536"]
+  },
+  {
+    "id": "sirius-corporation",
+    "name": "Sirius Corporation",
+    "kind": "megacorp",
+    "majorFactionAlignment": "Independent",
+    "hqSystem": "Sirius",
+    "hqStation": "Patterson Enterprise",
+    "incorporationYear": 2339,
+    "parentCorpId": null,
+    "subsidiaryIds": ["sirius-atmos", "sirius-navy"],
+    "executives": [
+      { "name": "Li Yong-Rui", "title": "Chief Executive Officer", "status": "active", "notes": "Directs galactic trade network, FSD licensing, and Powerplay expansion." }
+    ],
+    "assetsAndIncome": {
+      "estimatedScale": "galactic_megacorp",
+      "revenueSummary": "Dominant supplier of Frame Shift Drive components, fuel synthesis, mega-infrastructure financing, and inter-superpower defense contracts.",
+      "keyAssets": ["Sirius Patent Portfolio (FSD Core)", "Lembava Industrial Network", "Alliance Defense Pact Infrastructure"]
+    },
+    "militaryCapabilities": {
+      "rating": "private_fleet",
+      "summary": "Maintains the Sirius Navy, corporate security fleets, and anti-xeno defensive task forces across aligned space.",
+      "notableForces": ["Sirius Navy", "Sirius Security"]
+    },
+    "governanceProfile": {
+      "ethicsTag": "opaque",
+      "accountabilityNotes": "Repeatedly linked in GalNet dispatches to covert intelligence operations, MetaDrive acquisition controversies, and aggressive corporate leverage over Alliance defense treaties."
+    },
+    "linkedGalnetKeywords": ["Sirius Corporation", "Li Yong-Rui", "Sirius"],
+    "linkedSystemNames": ["Sirius", "Lembava", "Sothis"]
+  },
+  {
+    "id": "brewer-corporation",
+    "name": "Brewer Corporation",
+    "kind": "logistics",
+    "majorFactionAlignment": "Independent",
+    "hqSystem": "Alcor",
+    "hqStation": "Macdonald Settlement",
+    "incorporationYear": 3295,
+    "parentCorpId": null,
+    "subsidiaryIds": [],
+    "executives": [
+      { "name": "Brewer Board of Directors", "title": "Executive Directorate", "status": "active", "notes": "Oversees Drake-Class Fleet Carrier yards, Colonia Bridge starports, and Trailblazers System Colonisation logistics." }
+    ],
+    "assetsAndIncome": {
+      "estimatedScale": "galactic_megacorp",
+      "revenueSummary": "Primary galactic manufacturer of Fleet Carriers, deep-space starport megastructures, and Trailblazers colonisation ships.",
+      "keyAssets": ["Drake-Class Fleet Carrier Yards", "Colonia Bridge Starport Network", "Trailblazers Colonisation Fleet"]
+    },
+    "militaryCapabilities": {
+      "rating": "security_detail",
+      "summary": "Relies on neutral contractor standing and Pilots Federation agreements rather than standing offensive warships.",
+      "notableForces": ["Brewer Logistics Security", "Starport Defense Grids"]
+    },
+    "governanceProfile": {
+      "ethicsTag": "mixed",
+      "accountabilityNotes": "Maintains broad political neutrality across all three superpowers while holding a near-monopoly on Fleet Carrier and Trailblazers colonization hardware."
+    },
+    "linkedGalnetKeywords": ["Brewer Corporation", "Colonia Bridge", "Trailblazers", "Fleet Carrier"],
+    "linkedSystemNames": ["Alcor", "Colonia"]
+  },
+  {
+    "id": "azimuth-biotech",
+    "name": "Azimuth Biotech",
+    "kind": "research",
+    "majorFactionAlignment": "Independent",
+    "hqSystem": "LHS 1163",
+    "hqStation": "Glorious Prospect",
+    "incorporationYear": 3111,
+    "parentCorpId": null,
+    "subsidiaryIds": ["pharmasapien"],
+    "executives": [
+      { "name": "Caleb Wycherley (Salvation)", "title": "Founder & Former Director", "status": "deceased", "notes": "Orchestrated Project Seraph, the Proteus Wave disaster in HIP 22460, and Black Flight cover-ups." },
+      { "name": "Torben Rademaker", "title": "Chief Executive Officer", "status": "active", "notes": "Steered post-HIP 22460 corporate rebranding and military AX weapon sales." }
+    ],
+    "assetsAndIncome": {
+      "estimatedScale": "sector_major",
+      "revenueSummary": "Anti-xeno weapons licensing, Guardian-hybrid research, and bio-engineering assets inherited from Azimuth Biochemicals.",
+      "keyAssets": ["Musashi & Prospect Megaships", "Modified Guardian Weapon Blueprints", "Mbooni Permit Research Sites"]
+    },
+    "militaryCapabilities": {
+      "rating": "private_fleet",
+      "summary": "Operated covert Black Flight strike wings and private AX capital escorts.",
+      "notableForces": ["Black Flight (historical)", "Azimuth Corporate Security"]
+    },
+    "governanceProfile": {
+      "ethicsTag": "compromised",
+      "accountabilityNotes": "Extensive GalNet paper trail documenting human experimentation (Project Seraph), sabotage of Aegis, and triggering the Second Thargoid War via the HIP 22460 Proteus Wave."
+    },
+    "linkedGalnetKeywords": ["Azimuth", "Salvation", "Wycherley", "Proteus Wave", "Rademaker"],
+    "linkedSystemNames": ["LHS 1163", "Mbooni", "HIP 22460"]
+  },
+  {
+    "id": "core-dynamics",
+    "name": "Core Dynamics",
+    "kind": "defense",
+    "majorFactionAlignment": "Federation",
+    "hqSystem": "Sol",
+    "hqStation": "Mars High",
+    "incorporationYear": 2800,
+    "parentCorpId": null,
+    "subsidiaryIds": ["vulture-program", "federal-corvette-yards"],
+    "executives": [
+      { "name": "Jupiter Rochester", "title": "Former Chief Executive Officer", "status": "imprisoned", "notes": "Convicted for orchestrating the assassination of Starship One and attempting a corporate secession." },
+      { "name": "Owen McKenna", "title": "Chief Executive Officer", "status": "active", "notes": "Appointed following the Jupiter Division crisis to restore Federal Navy contracts." }
+    ],
+    "assetsAndIncome": {
+      "estimatedScale": "galactic_megacorp",
+      "revenueSummary": "Primary Federal Navy warship contractor producing the Federal Corvette, Farragut Battle Cruiser, Vulture, and Eagle lines.",
+      "keyAssets": ["Federal Navy Hull Yards", "Vulture & Corvette Production Lines", "Heavy Military Avionics"]
+    },
+    "militaryCapabilities": {
+      "rating": "naval_contractor",
+      "summary": "Backbone of Federal naval power; rogue subsidiary Jupiter Division briefly fielded an independent private fleet.",
+      "notableForces": ["Federal Navy Contract Fleet", "Jupiter Division (dissolved)"]
+    },
+    "governanceProfile": {
+      "ethicsTag": "compromised",
+      "accountabilityNotes": "Implicated in the Starship One conspiracy under former CEO Jupiter Rochester and corporate hostility toward Lakon Spaceways."
+    },
+    "linkedGalnetKeywords": ["Core Dynamics", "Jupiter Rochester", "Jupiter Division", "Owen McKenna"],
+    "linkedSystemNames": ["Sol", "HIP 54530"]
+  },
+  {
+    "id": "gutamaya",
+    "name": "Gutamaya",
+    "kind": "shipbuilder",
+    "majorFactionAlignment": "Empire",
+    "hqSystem": "Achenar",
+    "hqStation": "Dawes Hub",
+    "incorporationYear": 3020,
+    "parentCorpId": null,
+    "subsidiaryIds": [],
+    "executives": [
+      { "name": "Imperial Shipyards Board", "title": "Imperial Charter Council", "status": "active", "notes": "Operates under direct Imperial patronage supplying naval and aristocratic hulls." }
+    ],
+    "assetsAndIncome": {
+      "estimatedScale": "galactic_megacorp",
+      "revenueSummary": "Exclusive builder of Imperial Navy capital ships and prestige commercial hulls (Cutter, Clipper, Courier, Corsair).",
+      "keyAssets": ["Achenar Royal Shipyards", "Majestic-Class Interdictor Drydocks", "Imperial Hull Composites"]
+    },
+    "militaryCapabilities": {
+      "rating": "naval_contractor",
+      "summary": "Core warship builder for the Imperial Navy across all Imperial sectors.",
+      "notableForces": ["Imperial Navy Fleet Supply"]
+    },
+    "governanceProfile": {
+      "ethicsTag": "mixed",
+      "accountabilityNotes": "Closely intertwined with Imperial Senate patronage and high-status military procurement."
+    },
+    "linkedGalnetKeywords": ["Gutamaya", "Imperial Navy", "Majestic"],
+    "linkedSystemNames": ["Achenar"]
+  },
+  {
+    "id": "lakon-spaceways",
+    "name": "Lakon Spaceways",
+    "kind": "shipbuilder",
+    "majorFactionAlignment": "Alliance",
+    "hqSystem": "Alioth",
+    "hqStation": "Irkutsk",
+    "incorporationYear": 3100,
+    "parentCorpId": null,
+    "subsidiaryIds": [],
+    "executives": [
+      { "name": "Alliance Industrial Partnership", "title": "Board & Majority Shareholders", "status": "active", "notes": "Defeated Core Dynamics' hostile takeover bid via Alliance backing." }
+    ],
+    "assetsAndIncome": {
+      "estimatedScale": "galactic_megacorp",
+      "revenueSummary": "Workhorse galactic shipbuilder behind the Type-series haulers, Asp/Diamondback explorers, and Alliance Chieftain/Challenger/Crusader combat line.",
+      "keyAssets": ["Alioth Commercial Yards", "Type-8 & Type-9 Hauler Lines", "Alliance Anti-Xeno Hull Program"]
+    },
+    "militaryCapabilities": {
+      "rating": "naval_contractor",
+      "summary": "Primary hull supplier for the Alliance Defence Force.",
+      "notableForces": ["Alliance Defence Force Hull Supply"]
+    },
+    "governanceProfile": {
+      "ethicsTag": "transparent",
+      "accountabilityNotes": "Weathered a documented Core Dynamics hostile acquisition attempt; widely regarded as pragmatic and commercially transparent."
+    },
+    "linkedGalnetKeywords": ["Lakon Spaceways", "Lakon", "Alliance Defence Force"],
+    "linkedSystemNames": ["Alioth"]
+  },
+  {
+    "id": "faulcon-delacy",
+    "name": "Faulcon DeLacy",
+    "kind": "shipbuilder",
+    "majorFactionAlignment": "Independent",
+    "hqSystem": "Reorte",
+    "hqStation": "Davies High",
+    "incorporationYear": 3100,
+    "parentCorpId": null,
+    "subsidiaryIds": ["zorgon-peterson"],
+    "executives": [
+      { "name": "DeLacy Executive Board", "title": "Managing Directors", "status": "active", "notes": "Controls the widest multi-role starship catalog in inhabited space." }
+    ],
+    "assetsAndIncome": {
+      "estimatedScale": "galactic_megacorp",
+      "revenueSummary": "Mass-market and multi-role ship dominance (Sidewinder, Cobra, Python, Krait, Anaconda, Mandalay) plus subsidiary Zorgon Peterson.",
+      "keyAssets": ["Reorte Master Shipyards", "Cobra & Python Patents", "Zorgon Peterson Acquisition"]
+    },
+    "militaryCapabilities": {
+      "rating": "security_detail",
+      "summary": "Commercial defense vendor supplying hulls to independent militias and Pilots Federation commanders.",
+      "notableForces": ["Yard Security Detail"]
+    },
+    "governanceProfile": {
+      "ethicsTag": "mixed",
+      "accountabilityNotes": "Known for aggressive intellectual-property acquisitions of historic shipbuilders while maintaining neutral commercial sales."
+    },
+    "linkedGalnetKeywords": ["Faulcon DeLacy", "DeLacy", "Cobra", "Mandalay"],
+    "linkedSystemNames": ["Reorte", "Lave"]
+  },
+  {
+    "id": "zorgon-peterson",
+    "name": "Zorgon Peterson",
+    "kind": "shipbuilder",
+    "majorFactionAlignment": "Independent",
+    "hqSystem": "Reorte",
+    "hqStation": "Davies High",
+    "incorporationYear": 3080,
+    "parentCorpId": "faulcon-delacy",
+    "subsidiaryIds": [],
+    "executives": [
+      { "name": "Faulcon DeLacy Subsidiary Division", "title": "Parent Oversight", "status": "active", "notes": "Operates as a specialized performance and heavy-freight brand under Faulcon DeLacy." }
+    ],
+    "assetsAndIncome": {
+      "estimatedScale": "sector_major",
+      "revenueSummary": "High-performance combat craft (Fer-de-Lance, Mamba), light utility hulls (Hauler, Adder), and heavy-lift freighters (Panther Clipper).",
+      "keyAssets": ["Fer-de-Lance & Mamba Tooling", "Panther Clipper Heavy Freight Program"]
+    },
+    "militaryCapabilities": {
+      "rating": "security_detail",
+      "summary": "Commercial performance shipbuilder without an independent standing navy.",
+      "notableForces": ["Corporate Security"]
+    },
+    "governanceProfile": {
+      "ethicsTag": "mixed",
+      "accountabilityNotes": "Brand reputation centered on high-margin luxury combat hulls and commercial freight contracts."
+    },
+    "linkedGalnetKeywords": ["Zorgon Peterson", "Panther Clipper", "Fer-de-Lance", "Mamba"],
+    "linkedSystemNames": ["Reorte"]
+  },
+  {
+    "id": "saud-kruger",
+    "name": "Saud Kruger",
+    "kind": "shipbuilder",
+    "majorFactionAlignment": "Independent",
+    "hqSystem": "Achenar",
+    "hqStation": "Commercial Docks",
+    "incorporationYear": 3180,
+    "parentCorpId": null,
+    "subsidiaryIds": [],
+    "executives": [
+      { "name": "Stanislav Kruger", "title": "Chief Executive Officer", "status": "active", "notes": "Positioned Saud Kruger as the galaxy's premier luxury passenger and tourism manufacturer." }
+    ],
+    "assetsAndIncome": {
+      "estimatedScale": "sector_major",
+      "revenueSummary": "Luxury passenger liners (Dolphin, Orca, Beluga Liner) and high-end hospitality charters.",
+      "keyAssets": ["Beluga Liner Production Yards", "Galactic Tourism Network"]
+    },
+    "militaryCapabilities": {
+      "rating": "none",
+      "summary": "Strictly civilian luxury aerospace firm.",
+      "notableForces": ["Private VIP Escorts"]
+    },
+    "governanceProfile": {
+      "ethicsTag": "transparent",
+      "accountabilityNotes": "Largely insulated from military scandals; focuses on civilian passenger transport and tourism."
+    },
+    "linkedGalnetKeywords": ["Saud Kruger", "Beluga", "Orca"],
+    "linkedSystemNames": ["Achenar", "Sol"]
+  },
+  {
+    "id": "achilles-aerospace",
+    "name": "Achilles Corporation",
+    "kind": "research",
+    "majorFactionAlignment": "Federation",
+    "hqSystem": "Sol",
+    "hqStation": "Abraham Lincoln",
+    "incorporationYear": 3240,
+    "parentCorpId": null,
+    "subsidiaryIds": [],
+    "executives": [
+      { "name": "Achilles Robotics Board", "title": "Corporate Directorate", "status": "active", "notes": "Pioneered Supercruise Overdrive (SCO) drives and autonomous robotics." }
+    ],
+    "assetsAndIncome": {
+      "estimatedScale": "galactic_megacorp",
+      "revenueSummary": "Global robotics market leader and creator of commercial Supercruise Overdrive (SCO) FSD architecture derived from Thargoid Titan salvage.",
+      "keyAssets": ["Supercruise Overdrive (SCO) Patent Suite", "Autonomous Industrial Robotics"]
+    },
+    "militaryCapabilities": {
+      "rating": "security_detail",
+      "summary": "Industrial R&D security and restricted laboratory containment.",
+      "notableForces": ["Achilles Site Security"]
+    },
+    "governanceProfile": {
+      "ethicsTag": "opaque",
+      "accountabilityNotes": "Rapidly captured the SCO drive market from Sirius Corporation using reverse-engineered Titan propulsion components."
+    },
+    "linkedGalnetKeywords": ["Achilles", "Supercruise Overdrive", "SCO"],
+    "linkedSystemNames": ["Sol"]
+  },
+  {
+    "id": "aegis",
+    "name": "Aegis",
+    "kind": "research",
+    "majorFactionAlignment": "Independent",
+    "hqSystem": "Duamta",
+    "hqStation": "Polyakov Station",
+    "incorporationYear": 3303,
+    "parentCorpId": null,
+    "subsidiaryIds": [],
+    "executives": [
+      { "name": "Alba Tesreau", "title": "Head of Research", "status": "active", "notes": "Led Aegis restoration and xenological countermeasure breakthroughs." },
+      { "name": "Aden Tanner", "title": "Chief Military Liaison", "status": "active", "notes": "Exposed Azimuth Biotech's covert operations and led AX tactical defense." }
+    ],
+    "assetsAndIncome": {
+      "estimatedScale": "sector_major",
+      "revenueSummary": "Tri-superpower funded xenological research, defensive countermeasure engineering, and Titan rescue technology.",
+      "keyAssets": ["AX Research Laboratories", "Thargoid Pulse Neutraliser & Caustic Sink Tech"]
+    },
+    "militaryCapabilities": {
+      "rating": "superpower_arm",
+      "summary": "Joint research-and-defense coordination body backed by Federal, Imperial, and Alliance liaison officers.",
+      "notableForces": ["Tri-Superpower AX Task Forces"]
+    },
+    "governanceProfile": {
+      "ethicsTag": "transparent",
+      "accountabilityNotes": "Subjected to public superpower inquiry (Baumann Report) after Alexandria loss; reformed with stricter civilian oversight."
+    },
+    "linkedGalnetKeywords": ["Aegis", "Alba Tesreau", "Aden Tanner", "Seo Jin-ae"],
+    "linkedSystemNames": ["Duamta", "Sol", "Alioth"]
+  },
+  {
+    "id": "rackham-capital",
+    "name": "Rackham Capital Investments",
+    "kind": "finance",
+    "majorFactionAlignment": "Federation",
+    "hqSystem": "HIP 58832",
+    "hqStation": "Rackham's Peak",
+    "incorporationYear": 3290,
+    "parentCorpId": null,
+    "subsidiaryIds": [],
+    "executives": [
+      { "name": "Zachary Rackham", "title": "Founder & Chairman", "status": "active", "notes": "Billionaire financier and former Federal presidential candidate with documented Calico Zack past." }
+    ],
+    "assetsAndIncome": {
+      "estimatedScale": "sector_major",
+      "revenueSummary": "Venture capital, frontier real estate (Rackham's Peak), and high-margin luxury commodity speculation.",
+      "keyAssets": ["Rackham's Peak Outpost", "Private Capital Reserves"]
+    },
+    "militaryCapabilities": {
+      "rating": "security_detail",
+      "summary": "Private executive security and contracted carrier escorts.",
+      "notableForces": ["Rackham Security Contractors"]
+    },
+    "governanceProfile": {
+      "ethicsTag": "compromised",
+      "accountabilityNotes": "GalNet investigations exposed links to pirate wealth laundering and opaque campaign financing."
+    },
+    "linkedGalnetKeywords": ["Rackham", "Zachary Rackham", "Rackham's Peak"],
+    "linkedSystemNames": ["HIP 58832", "Sol"]
+  },
+  {
+    "id": "wreaken-construction",
+    "name": "Wreaken Construction",
+    "kind": "logistics",
+    "majorFactionAlignment": "Federation",
+    "hqSystem": "COL 70 Sector",
+    "hqStation": null,
+    "incorporationYear": 3250,
+    "parentCorpId": null,
+    "subsidiaryIds": [],
+    "executives": [
+      { "name": "Undisclosed Executive Board", "title": "Private Directorate", "status": "active", "notes": "Maintains heavily permit-locked deep-space mining and black-site infrastructure." }
+    ],
+    "assetsAndIncome": {
+      "estimatedScale": "sector_major",
+      "revenueSummary": "Heavy orbital construction, classified Federal defense infrastructure, and deep-space extraction.",
+      "keyAssets": ["Restricted Permit-Sector Operations", "Heavy Orbital Fabrication"]
+    },
+    "militaryCapabilities": {
+      "rating": "private_fleet",
+      "summary": "Heavily armed private security defending permit-locked installations.",
+      "notableForces": ["Wreaken Armed Security"]
+    },
+    "governanceProfile": {
+      "ethicsTag": "opaque",
+      "accountabilityNotes": "Linked in GalNet and field logs to secretive military contracting and permit-locked regions."
+    },
+    "linkedGalnetKeywords": ["Wreaken", "Wreaken Construction"],
+    "linkedSystemNames": ["Sol"]
+  },
+  {
+    "id": "supratech",
+    "name": "Supratech",
+    "kind": "research",
+    "majorFactionAlignment": "Independent",
+    "hqSystem": "Sol",
+    "hqStation": null,
+    "incorporationYear": 3210,
+    "parentCorpId": null,
+    "subsidiaryIds": [],
+    "executives": [
+      { "name": "Supratech Engineering Directorate", "title": "Executive Board", "status": "active", "notes": "Produces Torc personal computers, cockpit instrumentation, and tactical hardware." }
+    ],
+    "assetsAndIncome": {
+      "estimatedScale": "sector_major",
+      "revenueSummary": "Ubiquitous consumer and cockpit computing hardware across human space.",
+      "keyAssets": ["Torc Computing Line", "Cockpit Telemetry Hardware"]
+    },
+    "militaryCapabilities": {
+      "rating": "none",
+      "summary": "Commercial electronics manufacturer.",
+      "notableForces": []
+    },
+    "governanceProfile": {
+      "ethicsTag": "mixed",
+      "accountabilityNotes": "Broad commercial reach across superpowers with minimal direct political entanglement."
+    },
+    "linkedGalnetKeywords": ["Supratech", "Torc"],
+    "linkedSystemNames": ["Sol"]
+  },
+  {
+    "id": "mastopolos-mining",
+    "name": "Mastopolos Mining",
+    "kind": "logistics",
+    "majorFactionAlignment": "Empire",
+    "hqSystem": "Achenar",
+    "hqStation": null,
+    "incorporationYear": 3230,
+    "parentCorpId": null,
+    "subsidiaryIds": [],
+    "executives": [
+      { "name": "Zemina Torval", "title": "Controlling Senator & Majority Stakeholder", "status": "active", "notes": "Uses Imperial patronage and mining megaships to dominate mineral extraction." },
+      { "name": "Gabriella Mastopolos", "title": "Executive Director", "status": "active", "notes": "Manages daily corporate mining operations." }
+    ],
+    "assetsAndIncome": {
+      "estimatedScale": "galactic_megacorp",
+      "revenueSummary": "Industrial mineral extraction, refining fleets, and Imperial labor contracts.",
+      "keyAssets": ["Torval Mining Megaships", "Imperial Extraction Concessions"]
+    },
+    "militaryCapabilities": {
+      "rating": "private_fleet",
+      "summary": "Protected by Torval loyalist escorts and Imperial security treaties.",
+      "notableForces": ["Torval Corporate Escorts"]
+    },
+    "governanceProfile": {
+      "ethicsTag": "compromised",
+      "accountabilityNotes": "Frequent subject of GalNet labor and monopoly controversies linked to Senator Zemina Torval."
+    },
+    "linkedGalnetKeywords": ["Mastopolos", "Zemina Torval", "Torval"],
+    "linkedSystemNames": ["Achenar", "Synteini"]
+  }
+]

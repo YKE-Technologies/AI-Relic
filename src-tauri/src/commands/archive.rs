@@ -235,6 +235,33 @@ pub fn list_field_logs(state: State<'_, AppState>) -> Result<Vec<db::FieldLogEnt
 }
 
 #[tauri::command]
+pub fn list_wiki_articles(
+    state: State<'_, AppState>,
+    query: Option<String>,
+    category: Option<String>,
+    tier: Option<String>,
+    limit: Option<usize>,
+) -> Result<db::WikiIndexBundle, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::list_wiki_articles(
+        &conn,
+        query.as_deref(),
+        category.as_deref(),
+        tier.as_deref(),
+        limit.unwrap_or(120),
+    )
+}
+
+#[tauri::command]
+pub fn get_wiki_article(
+    state: State<'_, AppState>,
+    slug: String,
+) -> Result<Option<db::WikiArticleDetail>, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::get_wiki_article(&conn, &slug)
+}
+
+#[tauri::command]
 pub fn list_ytec_territory(
     state: State<'_, AppState>,
 ) -> Result<Vec<db::YtecTerritorySystem>, String> {

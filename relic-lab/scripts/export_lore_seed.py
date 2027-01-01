@@ -18,6 +18,8 @@ LORE_TABLES = [
     "field_logs",
     "community_goals",
     "entity_aliases",
+    "wiki_articles",
+    "wiki_links",
 ]
 
 

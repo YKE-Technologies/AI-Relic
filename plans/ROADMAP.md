@@ -73,7 +73,7 @@ flowchart TD
   S15["Stage 15 (v1.8.2-v1.9): Release AI Isolation, Bridge v2 & YTEC Roleplay (Done)<br/>Plans 86, 87"] --> S16
   S16["Stage 16 (Launch Gate): Squadron v1.0 Launch Readiness & Collective DB<br/>Plan 88 (P0 Launch Gate) + Collective Sync Stages 1-2 (Live)"] --> S17
   S17["Stage 17 (v2.0.1-v2.1): Sync Hardening, Annotated UI Fixes, Social v2, QoL & Ergonomics<br/>Plan 99 (Phase 1 Done) · Plan 98 (Done) · Plan 95 (Done) · Plan 92 (Pillar 1 Done) · Plan 94 (P1 Terminology) · Plan 91 (P0 Reading/Themes)"] --> S18
-  S18["Stage 18 (v2.1-v2.2): Astrometric Ingest, Legacy Recovery, Archives, Community Ops & Atlas<br/>Plan 100 (P1 Astrometric Ingest) · Plan 101 (P2 YKE-Network Recovery) · Plan 93 (P1 Archive/Corps) · Plan 96 (P2 Bookmarks) · Plan 97 (P2 Donations) · Plan 89 · Plan 90 · Plan 84 · Plan 78"]
+  S18["Stage 18 (v2.1-v2.2): Astrometric Ingest, Legacy Recovery, Archives, Community Ops & Atlas<br/>Plan 100 (P1 Astrometric Ingest) · Plan 101 (P2 YKE-Network Recovery) · Plan 93 (Done) · Plan 96 (P2 Bookmarks) · Plan 97 (P2 Donations) · Plan 89 · Plan 90 · Plan 84 · Plan 78"]
 ```
 
 ---
