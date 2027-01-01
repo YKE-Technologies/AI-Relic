@@ -653,6 +653,21 @@ export async function subscribeSystemImportProgress(
 // Plan 52: Unified Local-Only Diagnostics & Backfill Progress
 // ---------------------------------------------------------------------------
 
+export interface HostTrafficStat {
+  host: string;
+  category: string;
+  requests: number;
+  ok2xx: number;
+  cacheHits: number;
+  cooldownBlocks: number;
+  rateLimited429: number;
+  serverErrors5xx: number;
+  networkErrors: number;
+  cooldownRemainingSecs: number;
+  lastStatus: number | null;
+  lastRequestAt: string | null;
+}
+
 export interface DiagnosticsSummary {
   appVersion: string;
   logsDir: string;
@@ -666,6 +681,7 @@ export interface DiagnosticsSummary {
   appLogTail: string[];
   crashLogPresent: boolean;
   crashLogTail: string[];
+  networkEtiquette?: HostTrafficStat[];
 }
 
 export interface BackfillProgressPayload {
@@ -689,6 +705,7 @@ export async function getDiagnosticsSummary(): Promise<DiagnosticsSummary> {
       appLogTail: [],
       crashLogPresent: false,
       crashLogTail: [],
+      networkEtiquette: [],
     };
   }
   return invoke<DiagnosticsSummary>("get_diagnostics_summary");

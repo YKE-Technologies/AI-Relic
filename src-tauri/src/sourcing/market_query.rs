@@ -164,12 +164,12 @@ pub async fn query_spansh_multi_commodity_sources(
         });
         let c = client.clone();
         async move {
-            let resp = c
-                .post("https://spansh.co.uk/api/stations/search")
-                .json(&payload)
-                .send()
-                .await
-                .map_err(|e| format!("Spansh query failed: {e}"))?;
+            let resp = crate::net_etiquette::polite_send(
+                c.post("https://spansh.co.uk/api/stations/search")
+                    .json(&payload),
+            )
+            .await
+            .map_err(|e| format!("Spansh query failed: {e}"))?;
             if !resp.status().is_success() {
                 return Err(format!("Spansh returned HTTP {}", resp.status()));
             }
@@ -379,12 +379,13 @@ pub async fn query_spansh_commodity_sources(
 
     let client = crate::shared_http_client();
 
-    let resp = client
-        .post("https://spansh.co.uk/api/stations/search")
-        .json(&payload)
-        .send()
-        .await
-        .map_err(|e| format!("Spansh query failed: {e}"))?;
+    let resp = crate::net_etiquette::polite_send(
+        client
+            .post("https://spansh.co.uk/api/stations/search")
+            .json(&payload),
+    )
+    .await
+    .map_err(|e| format!("Spansh query failed: {e}"))?;
 
     if !resp.status().is_success() {
         return Err(format!("Spansh returned HTTP {}", resp.status()));

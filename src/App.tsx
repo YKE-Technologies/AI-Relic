@@ -20,6 +20,10 @@ import {
   publishGatewayPresence,
 } from "./lib/comms/realtime";
 import {
+  computeJitteredDelayMs,
+  shouldRunBackgroundNetworkTick,
+} from "./lib/comms/networkEtiquette";
+import {
   isWelcomeDismissed,
   WelcomeSignInModal,
 } from "./components/shell/WelcomeSignInModal";
@@ -397,17 +401,23 @@ export function App() {
       if (
         st.authStatus?.ytec.approved &&
         !st.snapshot?.localOnlyMode &&
+        navigator.onLine !== false &&
         journalPushTimer === null
       ) {
+        // Coalesce rapid journal bursts (jumps, scans, cargo transfers) into one polite sync
         journalPushTimer = window.setTimeout(() => {
           journalPushTimer = null;
           const cur = useAppStore.getState();
-          if (cur.authStatus?.ytec.approved && !cur.snapshot?.localOnlyMode) {
+          if (
+            cur.authStatus?.ytec.approved &&
+            !cur.snapshot?.localOnlyMode &&
+            navigator.onLine !== false
+          ) {
             void syncGlobalState()
               .then(() => useAppStore.getState().loadSnapshot())
               .catch(() => {});
           }
-        }, 4_000);
+        }, computeJitteredDelayMs(12_000, 0.2));
       }
     }).then((unsub) => {
       if (cancelled) {
@@ -602,7 +612,21 @@ export function App() {
         st.authStatus.ytec.approved &&
         !st.snapshot?.localOnlyMode
       ) {
-        if (st.realtimeStatus === "connected" && presenceTickCount % 3 !== 0) {
+        const effectiveTick =
+          st.realtimeStatus === "connected"
+            ? presenceTickCount % 3 === 0
+              ? Math.floor(presenceTickCount / 3)
+              : -1
+            : presenceTickCount;
+        if (effectiveTick < 0) return;
+        if (
+          !shouldRunBackgroundNetworkTick({
+            online: typeof navigator === "undefined" || navigator.onLine !== false,
+            visibilityState: document.visibilityState,
+            tickCount: effectiveTick,
+            hiddenMultiplier: 4,
+          })
+        ) {
           return;
         }
         void syncLivePresence();
@@ -860,12 +884,12 @@ function AppRealtimeAndWelcomeBridge() {
         onPresenceChange: (members) => setOnlinePresence(members),
         onTyping: (ev) => recordTypingIndicator(ev),
         onConnected: () => {
-          // Pull full shared Global state automatically on boot, sign-in, and reconnect
-          scheduleOperationalSync(250);
+          // Jittered sync on boot/reconnect avoids multi-pilot thundering herds after server restarts
+          scheduleOperationalSync(computeJitteredDelayMs(1_500, 0.7));
         },
         onOperationalChange: () => {
           // Debounce bursts from live plans/depots/carriers/claims/roleplay updates
-          scheduleOperationalSync(1_500);
+          scheduleOperationalSync(computeJitteredDelayMs(1_800, 0.25));
         },
         onMessageDelete: () => {
           void syncCommsDelta()
@@ -895,16 +919,25 @@ function AppRealtimeAndWelcomeBridge() {
       pruneExpiredTyping(Date.now());
     }, 2_000);
 
-    // Plan 99 M99.3: Gentle 5-minute delta poll covers bulk tables trimmed from Realtime
-    // (transfers ~0-2 KB when idle thanks to M99.1 push-digest skip + M99.2 watermark pulls).
-    const periodicDeltaTimer = window.setInterval(() => {
-      scheduleOperationalSync(250, true);
-    }, 5 * 60 * 1000);
+    // Plan 99 M99.3 + Network Etiquette: Jittered 5-minute delta poll covers bulk tables
+    // trimmed from Realtime while staying silent offline or while minimized.
+    let periodicDeltaTimer: number | null = null;
+    const scheduleNextPeriodicDelta = () => {
+      periodicDeltaTimer = window.setTimeout(() => {
+        periodicDeltaTimer = null;
+        const online = typeof navigator === "undefined" || navigator.onLine !== false;
+        if (online && document.visibilityState === "visible") {
+          scheduleOperationalSync(computeJitteredDelayMs(600, 0.5), true);
+        }
+        scheduleNextPeriodicDelta();
+      }, computeJitteredDelayMs(5 * 60 * 1000, 0.15));
+    };
+    scheduleNextPeriodicDelta();
 
     return () => {
       if (opSyncTimer !== null) window.clearTimeout(opSyncTimer);
       window.clearInterval(typingPruneTimer);
-      window.clearInterval(periodicDeltaTimer);
+      if (periodicDeltaTimer !== null) window.clearTimeout(periodicDeltaTimer);
       gateway.disconnect();
     };
   }, [

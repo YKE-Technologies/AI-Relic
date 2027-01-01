@@ -152,9 +152,7 @@ pub async fn fetch_system_payloads(
         emit_progress(a, system_address, "fetching_spansh", "Fetching system data from Spansh…");
     }
     let dump_url = format!("https://spansh.co.uk/api/dump/{system_address}");
-    let dump_resp = client
-        .get(&dump_url)
-        .send()
+    let dump_resp = crate::net_etiquette::polite_send(client.get(&dump_url))
         .await
         .map_err(|e| format!("Spansh dump fetch failed: {e}"))?;
     if !dump_resp.status().is_success() {
@@ -181,8 +179,9 @@ pub async fn fetch_system_payloads(
     }
     let mut warnings = Vec::new();
     let ardent_url = ardent_stations_url(&resolved_name);
-    let ardent_payload: Option<Value> = match client.get(&ardent_url).send().await {
-        Ok(resp) if resp.status().is_success() => match resp.json::<Value>().await {
+    let ardent_payload: Option<Value> =
+        match crate::net_etiquette::polite_send(client.get(&ardent_url)).await {
+            Ok(resp) if resp.status().is_success() => match resp.json::<Value>().await {
             Ok(v) => Some(v),
             Err(e) => {
                 warnings.push(format!("Ardent station parse skipped: {e}"));

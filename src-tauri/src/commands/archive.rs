@@ -71,9 +71,7 @@ pub async fn sync_live_galnet(state: State<'_, AppState>) -> Result<db::GalnetSy
         if pages > 30 {
             break;
         }
-        let resp = client
-            .get(&url)
-            .send()
+        let resp = crate::net_etiquette::polite_send(client.get(&url))
             .await
             .map_err(|e| format!("GalNet fetch failed: {e}"))?;
         if !resp.status().is_success() {
@@ -324,12 +322,13 @@ pub async fn sync_ytec_territory(
                 "size": 100,
                 "page": page
             });
-            let resp = client
-                .post("https://spansh.co.uk/api/systems/search")
-                .json(&body)
-                .send()
-                .await
-                .map_err(|e| format!("Spansh request failed ({}): {e}", fac.faction_name))?;
+            let resp = crate::net_etiquette::polite_send(
+                client
+                    .post("https://spansh.co.uk/api/systems/search")
+                    .json(&body),
+            )
+            .await
+            .map_err(|e| format!("Spansh request failed ({}): {e}", fac.faction_name))?;
             if !resp.status().is_success() {
                 return Err(format!(
                     "Spansh returned HTTP {} for {}",

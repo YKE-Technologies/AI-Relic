@@ -529,6 +529,17 @@ pub async fn sync_global_state(
     let activity_dirty = !local_activity_push.is_empty()
         && prev_activity_dig.as_deref() != Some(activity_dig.as_str());
 
+    for (has_rows, dirty) in [
+        (!local_bgs_push.is_empty(), bgs_dirty),
+        (!local_markets_push.is_empty(), markets_dirty),
+        (!local_stations_push.is_empty(), stations_dirty),
+        (!local_activity_push.is_empty(), activity_dirty),
+    ] {
+        if has_rows && !dirty {
+            crate::net_etiquette::record_cache_hit("supabase");
+        }
+    }
+
     let (bgs_push_ok, markets_push_ok, stations_push_ok, activity_push_ok) =
         ytec_client::push_ytec_collective_tables(
             &session,
@@ -538,6 +549,7 @@ pub async fn sync_global_state(
             if activity_dirty { &local_activity_push } else { &[] },
         )
         .await;
+    crate::net_etiquette::record_outcome("supabase", Some(200), None, std::time::Instant::now());
 
     let (plans, g_depots, g_carriers, g_claims) = ytec_client::sync_global_ytec(
         &session,

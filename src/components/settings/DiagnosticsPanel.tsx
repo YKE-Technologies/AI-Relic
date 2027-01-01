@@ -68,6 +68,14 @@ export function DiagnosticsPanel() {
       "--- Boot Stages ---",
       ...summary.bootStages.map((s) => `  [+${String(s.elapsedMs).padStart(5, " ")} ms] ${s.stage}`),
       "",
+      "--- Network Etiquette (Session) ---",
+      ...((summary.networkEtiquette ?? []).length === 0
+        ? ["  (no outbound requests recorded this session)"]
+        : (summary.networkEtiquette ?? []).map(
+            (n) =>
+              `  ${n.host} [${n.category}]: req=${n.requests} ok=${n.ok2xx} cacheSkips=${n.cacheHits} 429=${n.rateLimited429} 5xx=${n.serverErrors5xx} err=${n.networkErrors}${n.cooldownRemainingSecs > 0 ? ` cooldown=${n.cooldownRemainingSecs}s` : ""}`
+          )),
+      "",
       "--- Recent UI Errors ---",
       ...(uiErrors.length === 0
         ? ["  (none)"]
@@ -219,6 +227,51 @@ export function DiagnosticsPanel() {
               </div>
             </div>
           )}
+
+          {/* Network Etiquette & Session Traffic */}
+          <div className="space-y-1.5">
+            <div className="text-caption uppercase tracking-[0.12em] text-ink-secondary">
+              Network Etiquette &amp; Session Traffic
+            </div>
+            {(summary.networkEtiquette ?? []).length === 0 ? (
+              <div className="bg-surface-inset border border-hairline px-2.5 py-2 text-caption text-ink-muted">
+                No outbound requests recorded yet in this session.
+              </div>
+            ) : (
+              <div className="bg-surface-inset border border-hairline divide-y divide-hairline/60 text-caption">
+                {(summary.networkEtiquette ?? []).map((n) => (
+                  <div
+                    key={n.host}
+                    className="px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-ink font-semibold truncate">{n.host}</span>
+                      <span className="text-micro uppercase text-ink-muted">
+                        {n.category}
+                      </span>
+                      {n.cooldownRemainingSecs > 0 && (
+                        <span className="px-1.5 py-0.25 border border-status-warning/50 text-status-warning text-micro uppercase">
+                          Cooldown {n.cooldownRemainingSecs}s
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-3 text-micro text-ink-secondary tabular-nums">
+                      <span>{n.requests} req</span>
+                      <span className="text-status-complete">{n.cacheHits} skipped</span>
+                      {n.rateLimited429 > 0 && (
+                        <span className="text-status-warning">{n.rateLimited429} 429</span>
+                      )}
+                      {(n.serverErrors5xx > 0 || n.networkErrors > 0) && (
+                        <span className="text-status-critical">
+                          {n.serverErrors5xx + n.networkErrors} err
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
 
           {/* SQLite Table Counts */}
           <div className="space-y-1.5">

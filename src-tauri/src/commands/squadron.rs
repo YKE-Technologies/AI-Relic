@@ -255,12 +255,13 @@ pub async fn probe_dynamic_system(
             "size": 5,
             "page": 0
         });
-        let resp = client
-            .post("https://spansh.co.uk/api/systems/search")
-            .json(&search_body)
-            .send()
-            .await
-            .map_err(|e| format!("Spansh system lookup failed: {e}"))?;
+        let resp = crate::net_etiquette::polite_send(
+            client
+                .post("https://spansh.co.uk/api/systems/search")
+                .json(&search_body),
+        )
+        .await
+        .map_err(|e| format!("Spansh system lookup failed: {e}"))?;
         if !resp.status().is_success() {
             return Err(format!("Spansh lookup HTTP {}", resp.status()));
         }
@@ -286,9 +287,7 @@ pub async fn probe_dynamic_system(
     }
 
     let dump_url = format!("https://spansh.co.uk/api/dump/{resolved_addr}");
-    let dump_resp = client
-        .get(&dump_url)
-        .send()
+    let dump_resp = crate::net_etiquette::polite_send(client.get(&dump_url))
         .await
         .map_err(|e| format!("Spansh dump fetch failed: {e}"))?;
     if !dump_resp.status().is_success() {
@@ -744,12 +743,13 @@ pub async fn import_all_controlled_systems(
             "size": 50,
             "page": page
         });
-        let resp = client
-            .post("https://spansh.co.uk/api/systems/search")
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| format!("Spansh controlled-systems search failed: {e}"))?;
+        let resp = crate::net_etiquette::polite_send(
+            client
+                .post("https://spansh.co.uk/api/systems/search")
+                .json(&body),
+        )
+        .await
+        .map_err(|e| format!("Spansh controlled-systems search failed: {e}"))?;
         if !resp.status().is_success() {
             return Err(format!("Spansh controlled-systems HTTP {}", resp.status()));
         }
@@ -1028,12 +1028,13 @@ pub async fn adopt_managed_system(
             "size": 5,
             "page": 0
         });
-        let resp = client
-            .post("https://spansh.co.uk/api/systems/search")
-            .json(&search_body)
-            .send()
-            .await
-            .map_err(|e| format!("Spansh system lookup failed: {e}"))?;
+        let resp = crate::net_etiquette::polite_send(
+            client
+                .post("https://spansh.co.uk/api/systems/search")
+                .json(&search_body),
+        )
+        .await
+        .map_err(|e| format!("Spansh system lookup failed: {e}"))?;
         if !resp.status().is_success() {
             return Err(format!("Spansh lookup HTTP {}", resp.status()));
         }

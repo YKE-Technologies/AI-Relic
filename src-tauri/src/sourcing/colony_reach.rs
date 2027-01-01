@@ -253,18 +253,16 @@ pub async fn fetch_spansh_colony_reach(
         "page": 0
     });
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(12))
-        .user_agent("AI-Relic/1.2 (YKE Technologies; read-only)")
-        .build()
-        .map_err(|e| format!("build spansh client: {e}"))?;
+    let client = crate::shared_http_client();
 
-    let resp = client
-        .post(SPANSH_SYSTEMS_SEARCH_URL)
-        .json(&body)
-        .send()
-        .await
-        .map_err(|e| format!("spansh colony reach request failed: {e}"))?;
+    let resp = crate::net_etiquette::polite_send(
+        client
+            .post(SPANSH_SYSTEMS_SEARCH_URL)
+            .timeout(std::time::Duration::from_secs(12))
+            .json(&body),
+    )
+    .await
+    .map_err(|e| format!("spansh colony reach request failed: {e}"))?;
     if !resp.status().is_success() {
         return Err(format!("spansh colony reach HTTP {}", resp.status()));
     }

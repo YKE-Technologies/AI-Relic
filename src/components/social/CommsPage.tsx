@@ -60,6 +60,7 @@ import {
   emitTypingIndicator,
   publishGatewayVoicePresence,
 } from "../../lib/comms/realtime";
+import { computeJitteredDelayMs } from "../../lib/comms/networkEtiquette";
 import { inferDepotBuildType } from "../../lib/trailblazers/planner";
 import { extractJumpTag, labelForJumpView } from "../../lib/comms/shareCard";
 import {
@@ -808,14 +809,25 @@ export function CommsPage() {
       return;
     }
     if (realtimeStatus === "connected") return;
-    const id = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
-        void syncCommsDelta()
-          .then(() => loadRoom())
-          .catch(() => {});
-      }
-    }, 25_000);
-    return () => window.clearInterval(id);
+    let timer: number | null = null;
+    const schedule = () => {
+      timer = window.setTimeout(() => {
+        timer = null;
+        if (
+          document.visibilityState === "visible" &&
+          (typeof navigator === "undefined" || navigator.onLine !== false)
+        ) {
+          void syncCommsDelta()
+            .then(() => loadRoom())
+            .catch(() => {});
+        }
+        schedule();
+      }, computeJitteredDelayMs(25_000, 0.2));
+    };
+    schedule();
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+    };
   }, [
     authStatus?.ytec.signedIn,
     authStatus?.ytec.approved,

@@ -48,6 +48,8 @@ pub struct DiagnosticsSummary {
     pub app_log_tail: Vec<String>,
     pub crash_log_present: bool,
     pub crash_log_tail: Vec<String>,
+    #[serde(default)]
+    pub network_etiquette: Vec<crate::net_etiquette::HostTrafficStat>,
 }
 
 static LOG_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
@@ -564,6 +566,7 @@ pub fn build_diagnostics_summary(conn: &Connection) -> DiagnosticsSummary {
         } else {
             Vec::new()
         },
+        network_etiquette: crate::net_etiquette::snapshot_stats(),
     }
 }
 

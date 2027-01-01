@@ -12,6 +12,7 @@ pub mod diagnostics;
 pub mod display;
 pub mod journal;
 pub mod math;
+pub mod net_etiquette;
 pub mod sourcing;
 pub mod sync;
 
@@ -42,7 +43,7 @@ pub fn shared_http_client() -> &'static reqwest::Client {
     static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
-            .user_agent("YTEC-AI-Relic/0.1")
+            .user_agent(net_etiquette::APP_USER_AGENT)
             .connect_timeout(std::time::Duration::from_secs(8))
             .timeout(std::time::Duration::from_secs(20))
             .pool_idle_timeout(std::time::Duration::from_secs(15))
