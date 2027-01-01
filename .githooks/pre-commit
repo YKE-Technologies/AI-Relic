@@ -1,0 +1,41 @@
+#!/bin/sh
+# Privacy & secret hygiene guard before any commit reaches public GitHub history.
+
+staged_files="$(git diff --cached --name-only --diff-filter=ACM)"
+if [ -z "$staged_files" ]; then
+  exit 0
+fi
+
+# 1. Block forbidden private/secret filenames
+bad_files="$(printf '%s\n' "$staged_files" | grep -Ei '(^|/)\.env($|\.(?!example$))|control-bridge\.json$|\.pem$|\.key$|\.sqlite-(wal|shm)$|Journal\..*\.log$' || true)"
+if [ -n "$bad_files" ]; then
+  echo ""
+  echo "[pre-commit] Blocked sensitive or private file(s) from commit:"
+  printf '%s\n' "$bad_files" | sed 's/^/  - /'
+  echo ""
+  exit 1
+fi
+
+# 2. Scan staged added lines in code directories for secrets or hardcoded user paths
+code_files="$(printf '%s\n' "$staged_files" | grep -E '^(src/|src-tauri/src/)' || true)"
+if [ -n "$code_files" ]; then
+  # Check for private key headers or Supabase service_role JWT markers
+  secret_hits="$(git diff --cached -U0 -- $code_files | grep -E '^\+' | grep -Ev '^\+\+\+' | grep -E 'BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|service_role["'"'"']?\s*[:=]\s*["'"'"']eyJ' || true)"
+  if [ -n "$secret_hits" ]; then
+    echo ""
+    echo "[pre-commit] Blocked potential secret material in staged code diff."
+    echo ""
+    exit 1
+  fi
+
+  path_hits="$(git diff --cached -U0 -- $code_files | grep -E '^\+' | grep -Ev '^\+\+\+' | grep -Ei 'C:\\\\Users\\\\[A-Za-z0-9._-]+|/Users/[A-Za-z0-9._-]+/' || true)"
+  if [ -n "$path_hits" ]; then
+    echo ""
+    echo "[pre-commit] Blocked hardcoded local user path in staged source code:"
+    printf '%s\n' "$path_hits" | head -n 5
+    echo ""
+    exit 1
+  fi
+fi
+
+exit 0

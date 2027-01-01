@@ -26,7 +26,7 @@ Every architectural, mathematical, and visual decision is self-contained inside 
 - **Directory Map:**
   - `src/` — Frontend: `components/` (`ai`, `archive`, `bgs`, `bridge`, `carriers`, `commodities`, `construction`, `dashboard`, `dev`, `economy`, `engineering`, `galaxy`, `map3d`, `mining`, `missions`, `orrery2d`, `planetary`, `relic`, `settings`, `shell`, `social`, `trade`, `ui`), `lib/` (`ipc/` barrel), `store/appStore.ts`, `styles/tokens.css`, `App.tsx`, `main.tsx`.
   - `src-tauri/` — Rust backend: `src/` (`ai_core`, `auth`, `commands`, `crypto`, `db`, `journal`, `math`, `sourcing`, `sync`, `diagnostics.rs`, `lib.rs`, `main.rs`), `resources/lore_seed.sqlite`, `tauri.conf.json`, `Cargo.toml`.
-  - `supabase/` — `migrations/0001..0016` (`0013` on hold; `0014` RLS hardening, `0015` squadron roleplay & `0016` member CMDR name live) and legacy `bootstrap_all.sql`.
+  - `supabase/` — `migrations/0001..0025` (`0013` on hold; `0014` RLS hardening, `0015` squadron roleplay, `0021` collective DB, `0022` comms reactions & `0025` Realtime trim live) and legacy `bootstrap_all.sql`.
   - `plans/` — `backlog/`, `completed/`, `review/`, `research/`, `README.md`, `ROADMAP.md`, `_templates/`.
   - `docs/` — Frozen blueprints, lore, and reference specs.
   - `data/` — Static JSON datasets (commodities, baselines, orbital vectors, catalog).
@@ -41,6 +41,7 @@ Every architectural, mathematical, and visual decision is self-contained inside 
 4. **Local AI Core (Nadir) Off by Default & External:** Nadir (`llama-server.exe` + GGUF weights) stays outside the main installer, ships **OFF by default (Zero-AI Mode)**, downloads nothing until explicitly opted in into `%APPDATA%\YTEC\AI-Relic\relic_core\` with SHA-256 verification, binds `127.0.0.1` with a per-session bearer token, and keeps its 10-tool read-only charter untouched (no shell/filesystem write tools).
 5. **Privacy & Hygiene:** Never commit personal ED journals, OAuth tokens, Supabase service keys, `control-bridge.json`, or machine-specific user paths to tracked files. Store secrets in Windows Credential Manager via Tauri keyring.
 6. **Plan → Implement → Review Loop:** Create new specs in `plans/backlog/` with a concise, standalone copy-pastable **Antigravity Prompt** at the very top (right after YAML frontmatter) and a detailed follow-up prompt at the bottom. After implementation, review changes into `plans/review/<NN>-review.md`; promote a plan to `plans/completed/` and update `plans/README.md` only once code and tests pass. Keep directory structure shallow — do not churn folders just for tidiness.
+7. **Git & Automated Shipping (`origin/master`):** Repo hooks in `.githooks/` (`git config core.hooksPath .githooks`) enforce Conventional Commits (`feat|fix|ui|perf|refactor|sync|docs|test|build|ci|chore(scope): summary`) and secret/path hygiene. Once a plan or bugfix is fully verified (`tsc --noEmit`, `vitest run`, and `cargo test --jobs 4` green), stage only its relevant files, update `CHANGELOG.md` under `[Unreleased]`, create one atomic Conventional Commit, and push directly to `origin/master`. Cut versioned GitHub Releases only via `scripts/bump-version.ps1 -Version X.Y.Z -Tag` when asked to release.
 
 ## Commands & Workflow (Windows PowerShell 5.1)
 

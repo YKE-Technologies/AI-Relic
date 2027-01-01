@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-windows:
+    name: TypeScript, Vitest & Rust (Windows)
+    runs-on: windows-latest
+    env:
+      VITE_ENABLE_AI_CORE: "false"
+      VITE_ENABLE_DEV_BRIDGE: "false"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify version alignment across manifests
+        shell: pwsh
+        run: |
+          $pkg = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tauri = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $cargoMatch = [regex]::Match((Get-Content src-tauri/Cargo.toml -Raw), '(?m)^version\s*=\s*"([^"]+)"')
+          $cargo = $cargoMatch.Groups[1].Value
+          Write-Host "package.json=$pkg | tauri.conf.json=$tauri | Cargo.toml=$cargo"
+          if ($pkg -ne $tauri -or $pkg -ne $cargo) {
+            Write-Error "Version mismatch across manifests. Run scripts/bump-version.ps1 to align them."
+            exit 1
+          }
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+
+      - name: Frontend unit tests (Vitest)
+        run: npx vitest run
+
+      - name: Frontend production build check
+        run: npm run build
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
+      - name: Rust check (all targets)
+        run: cargo check --manifest-path src-tauri/Cargo.toml --all-targets
+
+      - name: Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml

@@ -1,0 +1,26 @@
+# Changelog
+
+All notable changes to **AI-Relic** (YKE Technologies) are documented in this file.
+Versioning follows [Semantic Versioning](https://semver.org/) and stays aligned across `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json`.
+
+## [Unreleased]
+
+### Added
+- **Social & Voice Wing Fidelity v2 (Plan 95):** Passive live voice channel occupancy broadcast via Phoenix Presence CRDT (observers see seated pilots before clicking Join, with automatic disconnect cleanup), per-peer 0% to 200% volume sliders, compact micro E2EE lock icons with 5-minute message grouping, and synced 8-icon tactical post reactions (`0022_comms_reactions.sql`).
+- **Collective YTEC Database Stage 2 (`0021`):** Multi-user conflict-safe sync for System BGS snapshots, atomic two-sided Station Markets, completeness-preserving Observed Stations, and per-pilot partitioned Squadron Activity Totals surfaced in Dashboard and Roster.
+- **Browser-Style Navigation History (Plan 92 Pillar 1):** Mouse 4 / Mouse 5 and `Alt+Left` / `Alt+Right` history traversal across workspaces and sub-tabs with per-page scroll memory and live thumb-button tester in Settings.
+- **GitHub Actions CI & Automated Windows Releases:** Automated `tsc`, `vitest`, and `cargo test` CI on pushes/PRs, tag-triggered Windows NSIS/MSI release builds with `SHA256SUMS.txt`, and `scripts/bump-version.ps1` for lockstep version bumps.
+
+### Changed
+- **Annotated UI Layout Overhaul (Plan 98):** Removed the 980 px right-edge table void in `.relic-manifest-wrap`, upgraded Missions to responsive multi-column grids with Dismiss/Clear Failed & Completed/Restore, de-boxed Dashboard and Profile (adding a dedicated `Profile` slot to NavRail), relocated Frontier cAPI setup to Settings, made Mining active-system and live-ship aware, removed the broken 3D Map Spacetime Filter, and sanitized Codex `"""` quotes.
+- **Sync Bandwidth Hardening (Plan 99 Phase 1):** Added SHA-256 push-digest skipping, incremental `updated_at`/`created_at` watermark delta pulls, Realtime bulk-table trimming (`0025`), quiet 5-minute background delta polling, and 180 s presence write deduplication.
+
+### Fixed
+- **Multi-Monitor Dev Widget & Roster Timeouts:** Viewport-relative anchoring prevents the Dev Floating Widget from vanishing across monitors, and tightened HTTP pooling + `Connection: close` retry + Realtime self-echo filtering resolved `fetch ytec_members` stalls.
+
+## [1.9.0] - 2026-12-30
+
+### Added
+- Release AI Core isolation (Zero-AI main build compiles out Nadir and Control Bridge by default) and custom cursor options (Plan 86).
+- YKE Technologies corporate divisions, Squadron Initiatives, Flight Logs, and Events (Plan 87).
+- Zero-click E2EE key distribution mesh, in-app Architect member approvals, and transparent YTEC app icon.

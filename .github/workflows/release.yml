@@ -1,0 +1,139 @@
+name: Release Windows Installer
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: "Create as Draft Release for review before publishing"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-release:
+    name: Build & Publish Windows Installer
+    runs-on: windows-latest
+    env:
+      VITE_ENABLE_AI_CORE: "false"
+      VITE_ENABLE_DEV_BRIDGE: "false"
+      VITE_YTEC_SUPABASE_URL: ${{ vars.VITE_YTEC_SUPABASE_URL }}
+      VITE_YTEC_SUPABASE_ANON_KEY: ${{ vars.VITE_YTEC_SUPABASE_ANON_KEY }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify manifest versions match git tag
+        id: version
+        shell: pwsh
+        run: |
+          $pkg = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tauri = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $cargoMatch = [regex]::Match((Get-Content src-tauri/Cargo.toml -Raw), '(?m)^version\s*=\s*"([^"]+)"')
+          $cargo = $cargoMatch.Groups[1].Value
+          Write-Host "package.json=$pkg | tauri.conf.json=$tauri | Cargo.toml=$cargo"
+          if ($pkg -ne $tauri -or $pkg -ne $cargo) {
+            Write-Error "Version mismatch across package.json, tauri.conf.json, and Cargo.toml."
+            exit 1
+          }
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $tagVer = "${{ github.ref_name }}".TrimStart("v")
+            if ($tagVer -ne $pkg) {
+              Write-Error "Git tag v$tagVer does not match manifest version $pkg. Run scripts/bump-version.ps1 first."
+              exit 1
+            }
+            $releaseTag = "${{ github.ref_name }}"
+          } else {
+            $releaseTag = "v$pkg"
+          }
+          "version=$pkg" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "tag=$releaseTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Warn if Supabase build variables are unset
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:VITE_YTEC_SUPABASE_URL) -or [string]::IsNullOrWhiteSpace($env:VITE_YTEC_SUPABASE_ANON_KEY)) {
+            Write-Warning "VITE_YTEC_SUPABASE_URL or VITE_YTEC_SUPABASE_ANON_KEY repo variable is not set. Add both under GitHub Repo Settings -> Secrets and variables -> Actions -> Variables for zero-config YTEC sign-in."
+          }
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Pre-release frontend checks (tsc + vitest)
+        run: |
+          npx tsc --noEmit
+          npx vitest run
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
+      - name: Pre-release Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build Tauri Windows installers (Zero-AI main squadron build)
+        run: npm run tauri build
+
+      - name: Collect release artifacts and SHA-256 checksums
+        shell: pwsh
+        run: |
+          $outDir = "release-artifacts"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+
+          $nsis = Get-ChildItem -Path "src-tauri/target/release/bundle/nsis" -Filter "*.exe" -ErrorAction SilentlyContinue
+          $msi = Get-ChildItem -Path "src-tauri/target/release/bundle/msi" -Filter "*.msi" -ErrorAction SilentlyContinue
+
+          foreach ($f in @($nsis) + @($msi)) {
+            if ($null -ne $f) {
+              Copy-Item $f.FullName -Destination (Join-Path $outDir $f.Name)
+            }
+          }
+
+          $files = Get-ChildItem -Path $outDir -File | Sort-Object Name
+          if ($files.Count -eq 0) {
+            Write-Error "No Windows installer artifacts found under src-tauri/target/release/bundle/."
+            exit 1
+          }
+
+          $checksumLines = foreach ($f in $files) {
+            $hash = (Get-FileHash -Algorithm SHA256 -Path $f.FullName).Hash.ToLowerInvariant()
+            "$hash  $($f.Name)"
+          }
+          $checksumLines | Set-Content -Path (Join-Path $outDir "SHA256SUMS.txt") -Encoding ascii
+          Get-Content (Join-Path $outDir "SHA256SUMS.txt")
+
+      - name: Upload workflow build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-relic-${{ steps.version.outputs.tag }}-windows
+          path: release-artifacts/*
+          retention-days: 30
+
+      - name: Create GitHub Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: AI-Relic ${{ steps.version.outputs.tag }}
+          draft: ${{ inputs.draft == '' && true || inputs.draft }}
+          prerelease: ${{ contains(steps.version.outputs.tag, '-') }}
+          generate_release_notes: true
+          files: |
+            release-artifacts/*.exe
+            release-artifacts/*.msi
+            release-artifacts/SHA256SUMS.txt
