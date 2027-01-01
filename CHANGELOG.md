@@ -18,6 +18,7 @@ Versioning follows [Semantic Versioning](https://semver.org/) and stays aligned 
 - **Sync Bandwidth Hardening (Plan 99 Phase 1):** Added SHA-256 push-digest skipping, incremental `updated_at`/`created_at` watermark delta pulls, Realtime bulk-table trimming (`0025`), quiet 5-minute background delta polling, and 180 s presence write deduplication.
 
 ### Fixed
+- **Lore Archive Data & Formatting Hygiene:** Fixed GalNet `*Pilots’ Federation ALERT*` plural-apostrophe detection and stripped the raw markdown lead line from article bodies, scrubbed residual MediaWiki HTML/brace/table artifacts and backfilled 499 missing summaries across all 2,326 ingested Wiki articles, labeled 73 scenic-only Tourist Beacons clearly, and expanded the Galactic Corporations catalog to 24 dossiers covering all major Codex corporations.
 - **Multi-Monitor Dev Widget & Roster Timeouts:** Viewport-relative anchoring prevents the Dev Floating Widget from vanishing across monitors, and tightened HTTP pooling + `Connection: close` retry + Realtime self-echo filtering resolved `fetch ytec_members` stalls.
 
 ## [1.9.0] - 2026-12-30

@@ -518,7 +518,7 @@ export function GalnetPage() {
                   </h2>
 
                   <div className="text-body leading-7 text-ink whitespace-pre-wrap relic-prose">
-                    {active.body}
+                    {active.cleanBody}
                   </div>
                 </article>
               ) : (

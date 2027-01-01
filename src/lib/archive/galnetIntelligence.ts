@@ -1,32 +1,40 @@
 import type { GalnetArticle } from "../ipc";
 import type { CorporationRecord } from "./corporationsCatalog";
 
-const PF_ALERT_PREFIX_RE = /^\s*\*?\s*pilot['’]?s?\s+federation\s+alert\s*\*?\s*[:\-—–]?\s*/i;
-const PF_ALERT_BODY_RE = /\*?\s*pilot['’]?s?\s+federation\s+alert\s*\*?/i;
+const PF_ALERT_PREFIX_RE =
+  /^\s*\*?\s*pilots?['’]?s?['’]?\s+federation\s+alert\s*\*?\s*[:\-—–]?\s*/i;
+const PF_ALERT_LINE_RE =
+  /^\s*\*?\s*pilots?['’]?s?['’]?\s+federation\s+alert\s*\*?\s*[:\-—–]?\s*(?:\r?\n|$)/i;
+const PF_ALERT_BODY_RE = /\*?\s*pilots?['’]?s?['’]?\s+federation\s+alert\s*\*?/i;
 
 export interface ParsedGalnetAlert {
   isPfAlert: boolean;
   cleanTitle: string;
+  cleanBody: string;
 }
 
 /**
- * Plan 93 M93.2: Classifies `*Pilot's Federation ALERT*` dispatches and strips
- * noisy raw markdown asterisks from the headline so a crisp UI badge takes over.
+ * Plan 93 M93.2: Classifies `*Pilots’ Federation ALERT*` / `*Pilot's Federation ALERT*`
+ * dispatches across both title and leading body line, stripping raw markdown prefixes.
  */
 export function parseGalnetAlert(title: string, body = ""): ParsedGalnetAlert {
   const rawTitle = (title ?? "").trim();
+  const rawBody = body ?? "";
   const titleMatch = PF_ALERT_PREFIX_RE.test(rawTitle);
-  const bodyHead = (body ?? "").slice(0, 180);
+  const bodyHead = rawBody.slice(0, 180);
   const bodyMatch = PF_ALERT_BODY_RE.test(bodyHead);
   const isPfAlert = titleMatch || bodyMatch;
   let cleanTitle = rawTitle;
   if (titleMatch) {
     cleanTitle = rawTitle.replace(PF_ALERT_PREFIX_RE, "").trim();
     if (!cleanTitle) {
-      cleanTitle = "Pilot's Federation Alert";
+      cleanTitle = "Pilots' Federation Alert";
     }
   }
-  return { isPfAlert, cleanTitle };
+  const cleanBody = PF_ALERT_LINE_RE.test(rawBody)
+    ? rawBody.replace(PF_ALERT_LINE_RE, "").trimStart()
+    : rawBody;
+  return { isPfAlert, cleanTitle, cleanBody };
 }
 
 export type GalnetEntityKind =

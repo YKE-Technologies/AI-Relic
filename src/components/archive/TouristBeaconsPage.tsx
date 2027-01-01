@@ -253,8 +253,13 @@ export function TouristBeaconsPage() {
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2 text-micro font-mono-tabular uppercase">
-                    <span className="text-accent-hi font-semibold">
-                      #{b.beaconId}
+                    <span className="text-accent-hi font-semibold inline-flex items-center gap-1.5">
+                      <span>#{b.beaconId}</span>
+                      {!b.body.trim() && (
+                        <span className="px-1 border border-hairline text-ink-tertiary font-normal">
+                          SCENIC
+                        </span>
+                      )}
                     </span>
                     <span className="text-ink-tertiary truncate max-w-[150px]">
                       {b.beaconSet || "Visitor"}
@@ -357,9 +362,23 @@ export function TouristBeaconsPage() {
 
                 {/* Transmission Body */}
                 <div className="p-6 text-body leading-7 text-ink whitespace-pre-wrap relic-prose">
-                  {active.body.trim()
-                    ? active.body.replace(/\s*\/\s*/g, "\n\n")
-                    : "No transmission text logged for this beacon yet."}
+                  {active.body.trim() ? (
+                    active.body.replace(/\s*\/\s*/g, "\n\n")
+                  ) : (
+                    <div className="text-xs font-mono-tabular text-ink-secondary border-l-2 border-accent/50 pl-3 py-1 space-y-1">
+                      <div className="uppercase text-accent-hi">
+                        Scenic Astrometric Landmark (No Lore Plaque)
+                      </div>
+                      <p className="font-sans text-ink-secondary">
+                        This Tourist Beacon marks a visual/astronomical destination in{" "}
+                        <strong className="text-ink">
+                          {active.systemName || "this system"}
+                        </strong>{" "}
+                        and carries no written lore transmission in-game. Toggle{" "}
+                        <strong className="text-ink">With Text</strong> above to browse lore plaques only.
+                      </p>
+                    </div>
+                  )}
                 </div>
               </article>
             ) : (

@@ -45,6 +45,15 @@ describe("Plan 93 Archive Intelligence (GalNet PF Alerts, Entity Graph & Corpora
 
     const a3 = parseGalnetAlert(SAMPLE_ARTICLES[2].title, SAMPLE_ARTICLES[2].body);
     expect(a3.isPfAlert).toBe(true);
+
+    // Real Frontier GalNet format: plural curly apostrophe on line 1 of body
+    const a4 = parseGalnetAlert(
+      "Reorte System Remains Allied",
+      "*Pilots’ Federation ALERT*\r\nThe Reorte Pro-Alliance League confirmed victory."
+    );
+    expect(a4.isPfAlert).toBe(true);
+    expect(a4.cleanTitle).toBe("Reorte System Remains Allied");
+    expect(a4.cleanBody).toBe("The Reorte Pro-Alliance League confirmed victory.");
   });
 
   it("matches GalNet paper trails for canonical corporations including YTEC", () => {

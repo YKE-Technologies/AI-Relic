@@ -134,8 +134,14 @@ EMBED_RE = re.compile(r"!\[\[[^\]]+\]\]")
 REF_RE = re.compile(r"<ref[^>]*>(.*?)</ref>", re.IGNORECASE | re.DOTALL)
 REF_SELF_RE = re.compile(r"<ref[^>]*/\s*>", re.IGNORECASE)
 GALLERY_RE = re.compile(r"<gallery[^>]*>.*?</gallery>", re.IGNORECASE | re.DOTALL)
+NOINCLUDE_RE = re.compile(r"<noinclude[^>]*>.*?</noinclude>", re.IGNORECASE | re.DOTALL)
+TABBER_RE = re.compile(r"</?tabber[^>]*>", re.IGNORECASE)
 HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
-HTML_TAG_RE = re.compile(r"</?(?:div|span|small|big|sup|sub|center|font|br|nowiki|references|table|tr|td|th)[^>]*>", re.IGNORECASE)
+HTML_TAG_RE = re.compile(
+    r"</?(?:div|span|small|big|sup|sub|center|font|br|nowiki|references|table|tr|td|th|"
+    r"abbr|p|code|u|blockquote|em|b|i|s|math|texturesize|includeonly|onlyinclude|hr)[^>]*>",
+    re.IGNORECASE,
+)
 MD_LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^)\s]+)\)")
 RAW_URL_RE = re.compile(r"https?://[^\s<>)\]]+")
 
@@ -300,6 +306,8 @@ def clean_article_body(raw_body: str) -> tuple[str, list[dict[str, str]], list[s
     """Cleans MediaWiki syntax, returning (markdown_body, references, outbound_link_titles)."""
     text = HTML_COMMENT_RE.sub("", raw_body)
     text = GALLERY_RE.sub("", text)
+    text = NOINCLUDE_RE.sub("", text)
+    text = TABBER_RE.sub("\n", text)
     text = EMBED_RE.sub("", text)
 
     references: list[dict[str, str]] = []
@@ -341,6 +349,10 @@ def clean_article_body(raw_body: str) -> tuple[str, list[dict[str, str]], list[s
 
     text = WIKILINK_RE.sub(replace_wikilink, text)
     text = convert_wikitables(text)
+    # Convert any leftover MediaWiki bold/italic apostrophes and stray braces
+    text = re.sub(r"'''([^'\n]+)'''", r"**\1**", text)
+    text = re.sub(r"''([^'\n]+)''", r"*\1*", text)
+    text = text.replace("{{", "").replace("}}", "").replace("{|", "").replace("|}", "")
 
     # Trim trailing References / Gallery / Videos empty sections
     lines = [ln.rstrip() for ln in text.splitlines()]
@@ -418,13 +430,24 @@ def split_sections(title: str, body: str) -> list[tuple[str, str]]:
 
 
 def extract_summary(body: str) -> str:
+    # Prefer the first prose paragraph; fall back to first non-heading bullet/line
     for para in body.split("\n\n"):
         p = para.strip()
         if not p or p.startswith("#") or p.startswith("|") or p.startswith("- "):
             continue
         plain = re.sub(r"\*{1,3}([^*]+)\*{1,3}", r"\1", p)
         plain = re.sub(r"\s+", " ", plain).strip()
-        if len(plain) >= 25:
+        if len(plain) >= 20:
+            return plain[:280] + ("..." if len(plain) > 280 else "")
+    for ln in body.splitlines():
+        s = ln.strip().lstrip("-* ").strip()
+        if not s or s.startswith("#") or s.startswith("|---"):
+            continue
+        if s.startswith("|"):
+            s = " · ".join(c.strip() for c in s.strip("|").split("|") if c.strip())
+        plain = re.sub(r"\*{1,3}([^*]+)\*{1,3}", r"\1", s)
+        plain = re.sub(r"\s+", " ", plain).strip()
+        if len(plain) >= 12:
             return plain[:280] + ("..." if len(plain) > 280 else "")
     return ""
 
@@ -518,6 +541,8 @@ def main() -> None:
         contributors = (
             meta.get("contributors") if isinstance(meta.get("contributors"), list) else []
         )
+        if not contributors:
+            contributors = ["Elite Dangerous Wiki Community"]
 
         # Deduplicate by slug keeping the richer article
         if slug in articles and articles[slug]["word_count"] >= words:

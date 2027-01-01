@@ -482,5 +482,245 @@
     },
     "linkedGalnetKeywords": ["Mastopolos", "Zemina Torval", "Torval"],
     "linkedSystemNames": ["Achenar", "Synteini"]
+  },
+  {
+    "id": "universal-cartographics",
+    "name": "Universal Cartographics",
+    "kind": "research",
+    "majorFactionAlignment": "Independent",
+    "hqSystem": "Shinrarta Dezhra",
+    "hqStation": "Jameson Memorial",
+    "incorporationYear": 3290,
+    "parentCorpId": null,
+    "subsidiaryIds": [],
+    "executives": [
+      { "name": "Pilots' Federation Cartographic Board", "title": "Stewardship Council", "status": "active", "notes": "Operates the galactic stellar cartography exchange and First Discovered registry." }
+    ],
+    "assetsAndIncome": {
+      "estimatedScale": "galactic_megacorp",
+      "revenueSummary": "Buys and licenses astrometric survey data across virtually every inhabited starport in the galaxy.",
+      "keyAssets": ["Galactic Star Catalog", "First Discovered & First Mapped Registry", "Starport Data Terminals"]
+    },
+    "militaryCapabilities": {
+      "rating": "none",
+      "summary": "Strictly neutral civilian cartographic institution under Pilots' Federation protection.",
+      "notableForces": []
+    },
+    "governanceProfile": {
+      "ethicsTag": "transparent",
+      "accountabilityNotes": "Widely trusted neutral repository, though permit-locked sectors remain redacted from public maps."
+    },
+    "linkedGalnetKeywords": ["Universal Cartographics", "Cartographics"],
+    "linkedSystemNames": ["Shinrarta Dezhra", "Sol"]
+  },
+  {
+    "id": "bank-of-zaonce",
+    "name": "Bank of Zaonce",
+    "kind": "finance",
+    "majorFactionAlignment": "Independent",
+    "hqSystem": "Zaonce",
+    "hqStation": "Ridley Scott",
+    "incorporationYear": 2840,
+    "parentCorpId": null,
+    "subsidiaryIds": [],
+    "executives": [
+      { "name": "Zaonce Banking Consortium", "title": "Board of Governors", "status": "active", "notes": "Underwrites the Galactic Credit (CR) clearing standard and Pilots' Federation ship insurance." }
+    ],
+    "assetsAndIncome": {
+      "estimatedScale": "galactic_megacorp",
+      "revenueSummary": "Interstellar credit clearing, sovereign bond underwriting, and Pilots' Federation hull rebuy insurance pools.",
+      "keyAssets": ["Galactic Credit Clearing Network", "Ship Rebuy Underwriting Reserves"]
+    },
+    "militaryCapabilities": {
+      "rating": "security_detail",
+      "summary": "Contracted armored bullion transport and vault security.",
+      "notableForces": ["Zaonce Vault Security"]
+    },
+    "governanceProfile": {
+      "ethicsTag": "opaque",
+      "accountabilityNotes": "Maintains strict banking secrecy across superpower borders while stabilizing galactic credit liquidity."
+    },
+    "linkedGalnetKeywords": ["Bank of Zaonce", "Zaonce"],
+    "linkedSystemNames": ["Zaonce", "Lave"]
+  },
+  {
+    "id": "rockforth-corporation",
+    "name": "The Rockforth Corporation",
+    "kind": "research",
+    "majorFactionAlignment": "Independent",
+    "hqSystem": "Diso",
+    "hqStation": "Shifnalport",
+    "incorporationYear": 3270,
+    "parentCorpId": null,
+    "subsidiaryIds": [],
+    "executives": [
+      { "name": "Sylvia Rockforth", "title": "Chief Executive Officer", "status": "active", "notes": "Expanded agribusiness chemical supply across Alliance and independent worlds." }
+    ],
+    "assetsAndIncome": {
+      "estimatedScale": "sector_major",
+      "revenueSummary": "Agricultural bio-fertilizers, terraforming chemistry, and bulk food-supply logistics.",
+      "keyAssets": ["Rockforth Chemical Refineries", "Agri-Supply Distribution Network"]
+    },
+    "militaryCapabilities": {
+      "rating": "none",
+      "summary": "Civilian agricultural chemistry firm.",
+      "notableForces": []
+    },
+    "governanceProfile": {
+      "ethicsTag": "compromised",
+      "accountabilityNotes": "Linked to the 3305 Rockforth Fertiliser blight crisis across agricultural systems before emergency countermeasures were deployed."
+    },
+    "linkedGalnetKeywords": ["Rockforth", "Sylvia Rockforth"],
+    "linkedSystemNames": ["Diso"]
+  },
+  {
+    "id": "caine-massey",
+    "name": "Caine-Massey",
+    "kind": "logistics",
+    "majorFactionAlignment": "Federation",
+    "hqSystem": "Sol",
+    "hqStation": null,
+    "incorporationYear": 3050,
+    "parentCorpId": null,
+    "subsidiaryIds": [],
+    "executives": [
+      { "name": "Caine-Massey Industrial Board", "title": "Executive Directors", "status": "active", "notes": "Major Federal heavy mining and industrial extraction conglomerate." }
+    ],
+    "assetsAndIncome": {
+      "estimatedScale": "galactic_megacorp",
+      "revenueSummary": "Deep-space asteroid mining, planetary excavation machinery, and Federal industrial raw-material supply.",
+      "keyAssets": ["Heavy Mining Fleets", "Federal Ore Refineries"]
+    },
+    "militaryCapabilities": {
+      "rating": "security_detail",
+      "summary": "Private anti-piracy escort wings protecting ore convoys.",
+      "notableForces": ["Caine-Massey Convoy Escorts"]
+    },
+    "governanceProfile": {
+      "ethicsTag": "mixed",
+      "accountabilityNotes": "Frequent commercial rival to Imperial Mastopolos Mining in frontier extraction tenders."
+    },
+    "linkedGalnetKeywords": ["Caine-Massey"],
+    "linkedSystemNames": ["Sol"]
+  },
+  {
+    "id": "remlok",
+    "name": "Remlok",
+    "kind": "research",
+    "majorFactionAlignment": "Independent",
+    "hqSystem": "Sol",
+    "hqStation": null,
+    "incorporationYear": 3150,
+    "parentCorpId": null,
+    "subsidiaryIds": [],
+    "executives": [
+      { "name": "Remlok Safety Directorate", "title": "Corporate Board", "status": "active", "notes": "Sets the universal cockpit flight-suit, life-support helmet, and escape-pod standard." }
+    ],
+    "assetsAndIncome": {
+      "estimatedScale": "galactic_megacorp",
+      "revenueSummary": "Standard-issue pilot flight suits, Maverick/Dominator/Artemis EVA life-support systems, and escape pods.",
+      "keyAssets": ["Remlok Life-Support Patents", "Pioneer Supplies Suit Licensing"]
+    },
+    "militaryCapabilities": {
+      "rating": "none",
+      "summary": "Civilian aerospace survival equipment manufacturer.",
+      "notableForces": []
+    },
+    "governanceProfile": {
+      "ethicsTag": "transparent",
+      "accountabilityNotes": "Universally mandated safety vendor across all Pilots' Federation vessels."
+    },
+    "linkedGalnetKeywords": ["Remlok"],
+    "linkedSystemNames": ["Sol"]
+  },
+  {
+    "id": "manticore",
+    "name": "Manticore",
+    "kind": "defense",
+    "majorFactionAlignment": "Independent",
+    "hqSystem": "Sol",
+    "hqStation": null,
+    "incorporationYear": 3260,
+    "parentCorpId": null,
+    "subsidiaryIds": [],
+    "executives": [
+      { "name": "Manticore Munitions Board", "title": "Executive Directorate", "status": "active", "notes": "Leading manufacturer of personal plasma armaments and shipborne ordnance." }
+    ],
+    "assetsAndIncome": {
+      "estimatedScale": "sector_major",
+      "revenueSummary": "High-energy plasma sidearms, rifles (Tormentor, Executioner, Intimidator), and tactical munitions.",
+      "keyAssets": ["Plasma Armaments Foundries", "Pioneer Supplies Distribution"]
+    },
+    "militaryCapabilities": {
+      "rating": "naval_contractor",
+      "summary": "Cross-superpower small-arms and tactical plasma defense supplier.",
+      "notableForces": ["Corporate Proving Grounds Security"]
+    },
+    "governanceProfile": {
+      "ethicsTag": "mixed",
+      "accountabilityNotes": "Supplies weaponry to both superpower militaries and frontier mercenaries without political alignment."
+    },
+    "linkedGalnetKeywords": ["Manticore"],
+    "linkedSystemNames": ["Sol"]
+  },
+  {
+    "id": "takada",
+    "name": "Takada",
+    "kind": "defense",
+    "majorFactionAlignment": "Independent",
+    "hqSystem": "Sol",
+    "hqStation": null,
+    "incorporationYear": 3255,
+    "parentCorpId": null,
+    "subsidiaryIds": [],
+    "executives": [
+      { "name": "Takada Precision Optics Board", "title": "Directors", "status": "active", "notes": "Produces thermal laser personal armaments (Aphelion, Eclipse, Zenith)." }
+    ],
+    "assetsAndIncome": {
+      "estimatedScale": "sector_major",
+      "revenueSummary": "Thermal laser weapons and precision optical defense hardware.",
+      "keyAssets": ["Laser Optics Foundries"]
+    },
+    "militaryCapabilities": {
+      "rating": "naval_contractor",
+      "summary": "Commercial defense contractor specializing in thermal shield-stripping small arms.",
+      "notableForces": []
+    },
+    "governanceProfile": {
+      "ethicsTag": "mixed",
+      "accountabilityNotes": "Neutral defense supplier across inhabited space."
+    },
+    "linkedGalnetKeywords": ["Takada"],
+    "linkedSystemNames": ["Sol"]
+  },
+  {
+    "id": "kinematic-armaments",
+    "name": "Kinematic Armaments",
+    "kind": "defense",
+    "majorFactionAlignment": "Independent",
+    "hqSystem": "Sol",
+    "hqStation": null,
+    "incorporationYear": 3250,
+    "parentCorpId": null,
+    "subsidiaryIds": [],
+    "executives": [
+      { "name": "Kinematic Directorate", "title": "Executive Board", "status": "active", "notes": "Produces rugged kinetic small arms (Karma AR-50, C-44, P-15, L-6)." }
+    ],
+    "assetsAndIncome": {
+      "estimatedScale": "sector_major",
+      "revenueSummary": "Mass-market kinetic personal defense weapons and Frontline Solutions combat gear.",
+      "keyAssets": ["Karma Weapons Line"]
+    },
+    "militaryCapabilities": {
+      "rating": "naval_contractor",
+      "summary": "Standard-issue kinetic arms supplier to Frontline Solutions and planetary militias.",
+      "notableForces": []
+    },
+    "governanceProfile": {
+      "ethicsTag": "mixed",
+      "accountabilityNotes": "Widely distributed kinetic arms vendor across frontier conflict zones."
+    },
+    "linkedGalnetKeywords": ["Kinematic Armaments", "Frontline Solutions"],
+    "linkedSystemNames": ["Sol"]
   }
 ]
