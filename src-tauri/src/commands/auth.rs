@@ -592,7 +592,7 @@ pub async fn sync_global_state(
         ),
         ytec_client::fetch_lore_media_remote(&session),
     );
-    let (summary, local_initiatives_for_push, cmdr_for_push) = {
+    let (summary, local_initiatives_for_push, cmdr_for_push, local_donations_for_push) = {
         let conn = state
             .db
             .lock()
@@ -648,6 +648,12 @@ pub async fn sync_global_state(
         if let Ok(ref media_items) = g_lore_media {
             let _ = db::replace_lore_media_cache(&conn, media_items);
         }
+        // Plan 97: prepare owner-partitioned faction donations (respecting corp_share_payouts)
+        let local_donations_push = db::build_local_faction_donations_for_push(
+            &conn,
+            &session.user_id,
+            session.cmdr_name.as_deref().unwrap_or("YTEC Pilot"),
+        );
         // Plan 99 M99.1 & M99.2: Persist push digests (only on confirmed success) and advance pull watermarks.
         if pushed_regions_ok {
             let _ = db::set_sync_cursor(&conn, &dkey("colony_regions"), &regions_dig);
@@ -702,8 +708,43 @@ pub async fn sync_global_state(
             .cmdr_name
             .clone()
             .unwrap_or_else(|| "Commander".to_string());
-        (s, inits, cmdr)
+        (s, inits, cmdr, local_donations_push)
     };
+
+    // Plan 97: push own faction donations + pull collective squadron totals
+    {
+        let base = session.supabase_url.trim_end_matches('/');
+        let client = crate::shared_http_client();
+        if !local_donations_for_push.is_empty() {
+            let push_url = format!(
+                "{base}/rest/v1/ytec_pilot_faction_donations?on_conflict=user_id,window_key,faction"
+            );
+            let _ = client
+                .post(&push_url)
+                .header("apikey", &session.anon_key)
+                .bearer_auth(&session.access_token)
+                .header("Prefer", "resolution=merge-duplicates,return=minimal")
+                .json(&local_donations_for_push)
+                .send()
+                .await;
+        }
+        let pull_url = format!("{base}/rest/v1/ytec_pilot_faction_donations?select=*");
+        if let Ok(resp) = client
+            .get(&pull_url)
+            .header("apikey", &session.anon_key)
+            .bearer_auth(&session.access_token)
+            .send()
+            .await
+        {
+            if resp.status().is_success() {
+                if let Ok(rows) = resp.json::<Vec<serde_json::Value>>().await {
+                    if let Ok(conn) = state.db.lock() {
+                        let _ = db::merge_remote_faction_donations_into_sqlite(&conn, &rows);
+                    }
+                }
+            }
+        }
+    }
 
     // Plan 88 M88.3: publish own auto-attributed progress for synced active initiatives
     for init in &local_initiatives_for_push {

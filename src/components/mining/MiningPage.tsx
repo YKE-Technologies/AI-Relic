@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ActiveEventBanner } from "../social/ActiveEventBanner";
 import {
   ArrowUpRight,
   Boxes,
@@ -207,6 +208,7 @@ export function MiningPage() {
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-surface-canvas">
+      <ActiveEventBanner domain="mining" />
       {/* Page Header + Sub-Tab Bar */}
       <header className="border-b border-hairline bg-surface-panel/95 px-5 lg:px-7 pt-3.5 shrink-0">
         <div className="max-w-[1680px] mx-auto w-full space-y-2.5">

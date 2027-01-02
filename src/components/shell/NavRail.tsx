@@ -53,7 +53,27 @@ import { useCollapsibleSet } from "../../lib/useCollapsible";
 import { AiGate, useAiEnabled } from "../ai/AiGate";
 import { hasYtecCapability } from "../../lib/auth/roles";
 import { mapScaleForView } from "../../lib/galaxy/mapNav";
+import { useI18n, type TranslationKey } from "../../lib/i18n";
 import { useAppStore } from "../../store/appStore";
+
+const NAV_I18N_KEYS: Partial<Record<NavSection, TranslationKey>> = {
+  dashboard: "nav.dashboard",
+  galaxy: "nav.galaxy",
+  map3d: "nav.map3d",
+  orrery2d: "nav.orrery2d",
+  planetary: "nav.planetary",
+  planning: "nav.planning",
+  hauling: "nav.hauling",
+  carriers: "nav.carriers",
+  missions: "nav.missions",
+  trade: "nav.trade",
+  mining: "nav.mining",
+  engineering: "nav.engineering",
+  economy: "nav.economy",
+  factions: "nav.factions",
+  comms: "nav.comms",
+  squadron: "nav.squadron",
+};
 
 interface NavItem {
   id: NavSection;
@@ -220,6 +240,7 @@ export function NavRail() {
   }>({ missions: 0, passengers: 0, urgentMission: false, urgentPassenger: false });
   const [activeInitiativeCount, setActiveInitiativeCount] = useState<number>(0);
   const [pendingApprovalCount, setPendingApprovalCount] = useState<number>(0);
+  const { t } = useI18n();
 
   useEffect(() => {
     let disposed = false;
@@ -393,7 +414,7 @@ export function NavRail() {
         />
         {!navCollapsed && (
           <span className="text-xs tracking-wide font-medium truncate">
-            {item.label}
+            {NAV_I18N_KEYS[item.id] ? t(NAV_I18N_KEYS[item.id]!) : item.label}
           </span>
         )}
         {item.id === "comms" && commsUnreadCount > 0 && (

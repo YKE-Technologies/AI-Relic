@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { ActiveEventBanner } from "../social/ActiveEventBanner";
 import {
   Activity,
   ArrowUpRight,
@@ -152,6 +153,7 @@ export function FactionsPage() {
   return (
     <div className="flex-1 min-h-0 overflow-y-auto bg-surface-canvas relic-page-pad">
       <div className="w-full space-y-4">
+        <ActiveEventBanner domain="bgs_missions" />
         {/* Page Header + Focused Sub-Navigation */}
         <div className="border-b border-hairline space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-3">

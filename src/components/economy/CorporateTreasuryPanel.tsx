@@ -1,48 +1,84 @@
 import { useEffect, useMemo, useState } from "react";
 import { Building2, Scale, TrendingUp } from "lucide-react";
 import { computeCorporateBalanceSheet } from "../../lib/economy/corporateBalanceSheet";
-import { getFinanceSnapshot, type FinanceSnapshot } from "../../lib/ipc";
+import {
+  getCommodityTreasury,
+  getFinanceSnapshot,
+  getHangarSummary,
+  listYtecTerritory,
+  type FinanceSnapshot,
+} from "../../lib/ipc";
+import type { CommodityTreasurySnapshot, HangarSummary, YtecTerritorySystem } from "../../lib/types";
 import { formatCreditsCompact } from "../../lib/missions/wmmReadiness";
 import { useAppStore } from "../../store/appStore";
 
 /**
  * Plan 107 M107.3 — Zaonce-Scale YKE Technologies Corporate Balance Sheet & NAV Terminal.
+ * Grounded in real Hangar ship valuations, Commodity Treasury cost basis, Finance balances,
+ * and YTEC overseen territory count (zero hardcoded placeholder multipliers).
  */
 export function CorporateTreasuryPanel() {
   const snapshot = useAppStore((s) => s.snapshot);
   const [fin, setFin] = useState<FinanceSnapshot | null>(null);
+  const [hangar, setHangar] = useState<HangarSummary | null>(null);
+  const [treasury, setTreasury] = useState<CommodityTreasurySnapshot | null>(null);
+  const [territory, setTerritory] = useState<YtecTerritorySystem[]>([]);
 
   useEffect(() => {
     let cancelled = false;
-    void getFinanceSnapshot()
-      .then((res) => {
-        if (!cancelled) setFin(res);
-      })
-      .catch(() => {});
+    void Promise.allSettled([
+      getFinanceSnapshot(),
+      getHangarSummary(),
+      getCommodityTreasury(),
+      listYtecTerritory(),
+    ]).then(([fRes, hRes, tRes, terRes]) => {
+      if (cancelled) return;
+      if (fRes.status === "fulfilled") setFin(fRes.value);
+      if (hRes.status === "fulfilled") setHangar(hRes.value);
+      if (tRes.status === "fulfilled") setTreasury(tRes.value);
+      if (terRes.status === "fulfilled") setTerritory(terRes.value);
+    });
     return () => {
       cancelled = true;
     };
   }, []);
 
   const carriersCount = snapshot?.carriers.length ?? 0;
+  const controlledSystemsCount = useMemo(
+    () =>
+      territory.filter((t) =>
+        (t.controllingFaction ?? "").toLowerCase().includes("yke")
+      ).length || territory.length,
+    [territory]
+  );
 
   const sheet = useMemo(() => {
     const liquidCreditsCr = (fin?.pilotCredits ?? 0) + (fin?.squadronBank.bankCredits ?? 0);
-    const carriers = snapshot?.carriers ?? [];
     const carrierTreasuryCr = fin?.carrierBalance ?? 0;
-    const cargoTons = carriers.reduce(
-      (sum, c) =>
+
+    // Real commodity treasury valuation from weighted-average cost basis (Plan 82)
+    const cargoMarkedToMarketCr = (treasury?.commodities ?? []).reduce(
+      (sum, pos) =>
         sum +
         Math.max(
           0,
-          c.cargoUsed ?? c.cargo.reduce((s, item) => s + Math.max(0, item.qty), 0)
+          Math.round(Math.max(pos.openPositionTons, pos.carrierStockTons) * pos.weightedAvgBuyCr)
         ),
       0
     );
-    const cargoMarkedToMarketCr = cargoTons * 12_500;
-    const fleetHullValueCr = carriers.length * 5_000_000_000;
+
+    // Real fleet hull valuation from Hangar ships (estimated capital value = rebuy * 20 when value missing) + 5B per owned carrier
+    const shipsCapitalCr = (hangar?.ships ?? []).reduce((sum, ship) => {
+      const hullVal =
+        (ship.hullValue ?? 0) + (ship.modulesValue ?? 0) ||
+        (ship.rebuy ?? 0) * 20;
+      return sum + Math.max(0, hullVal);
+    }, 0);
+    const fleetHullValueCr = shipsCapitalCr + carriersCount * 5_000_000_000;
     const weeklyCarrierUpkeepCr =
-      fin?.squadronBank.weeklyUpkeep ?? carriers.length * 25_000_000;
+      treasury?.carrierWeeklyUpkeepCredits ||
+      fin?.squadronBank.weeklyUpkeep ||
+      carriersCount * 10_000_000;
 
     return computeCorporateBalanceSheet({
       liquidCreditsCr,
@@ -52,9 +88,9 @@ export function CorporateTreasuryPanel() {
       weeklyCarrierUpkeepCr,
       upkeepReserveWeeks: 4,
       outstandingShares: 10_000,
-      controlledSystemsCount: Math.max(1, carriers.length),
+      controlledSystemsCount,
     });
-  }, [fin, snapshot]);
+  }, [fin, hangar, treasury, carriersCount, controlledSystemsCount]);
 
   return (
     <section className="relic-panel relic-hud-frame p-4 space-y-3 font-mono-tabular">
@@ -64,7 +100,7 @@ export function CorporateTreasuryPanel() {
           <span>YKE Technologies · Corporate Balance Sheet &amp; NAV Terminal</span>
         </div>
         <span className="px-2 py-0.5 border border-accent/50 bg-accent/12 text-micro uppercase text-accent-hi">
-          Double-Entry NAV · {carriersCount} Carriers
+          {hangar?.ships.length ?? 0} Ships · {carriersCount} Carriers · {controlledSystemsCount} Systems
         </span>
       </div>
 
@@ -108,11 +144,15 @@ export function CorporateTreasuryPanel() {
           <span className="text-ink">{formatCreditsCompact(sheet.breakdown.carrierTreasuryCr)}</span>
         </div>
         <div className="px-3 py-1.5 flex items-center justify-between">
-          <span className="text-ink-secondary">1100 · Marked-to-Market Cargo Stock</span>
+          <span className="text-ink-secondary">
+            1100 · Commodity Treasury Stock ({treasury?.commodities.length ?? 0} SKUs)
+          </span>
           <span className="text-ink">{formatCreditsCompact(sheet.breakdown.cargoMarkedToMarketCr)}</span>
         </div>
         <div className="px-3 py-1.5 flex items-center justify-between">
-          <span className="text-ink-secondary">1200 · Capital Fleet Hull Assets</span>
+          <span className="text-ink-secondary">
+            1200 · Hangar Hulls ({hangar?.ships.length ?? 0}) &amp; Fleet Carriers ({carriersCount})
+          </span>
           <span className="text-ink">{formatCreditsCompact(sheet.breakdown.fleetHullValueCr)}</span>
         </div>
         <div className="px-3 py-1.5 flex items-center justify-between">

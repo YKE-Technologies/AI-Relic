@@ -392,8 +392,22 @@ export function SettingsPage() {
               {!showingOverview && settingsTab === "general" && (
               <>
       <AppUpdatesPanel />
-      <LocalDirectoriesPanel />
-      <LanguageAndTranslationPanel />
+      <details className="relic-panel relic-hud-frame p-3 font-mono-tabular">
+        <summary className="text-xs uppercase tracking-[0.14em] text-ink cursor-pointer select-none">
+          Language Packs &amp; E2EE Comms Translation
+        </summary>
+        <div className="pt-3">
+          <LanguageAndTranslationPanel />
+        </div>
+      </details>
+      <details className="relic-panel relic-hud-frame p-3 font-mono-tabular">
+        <summary className="text-xs uppercase tracking-[0.14em] text-ink cursor-pointer select-none">
+          Local Directories &amp; Storage Paths
+        </summary>
+        <div className="pt-3">
+          <LocalDirectoriesPanel />
+        </div>
+      </details>
       {/* Active Commander Profile Summary Link */}
       {profile && (
         <section className="relic-panel relic-hud-frame px-4 py-3 flex flex-wrap items-center justify-between gap-3 font-mono-tabular">

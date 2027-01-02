@@ -945,6 +945,77 @@ pub fn redact_donation_for_cloud_push(
     )
 }
 
+/// Builds owner-partitioned Supabase upsert payloads across `24h`, `7d`, `30d`, `all` windows.
+pub fn build_local_faction_donations_for_push(
+    conn: &Connection,
+    user_id: &str,
+    cmdr_name: &str,
+) -> Vec<serde_json::Value> {
+    let share_payouts = crate::db::get_setting_bool(conn, "corp_share_payouts").unwrap_or(false);
+    let now = chrono::Utc::now().to_rfc3339();
+    let mut out = Vec::new();
+    for win in ["24h", "7d", "30d", "all"] {
+        let Ok(ledger) = load_faction_donation_ledger(conn, Some(win), false) else {
+            continue;
+        };
+        for f in &ledger.factions {
+            let (cr_cnt, cr_tot, co_cnt, co_tons) = redact_donation_for_cloud_push(f, share_payouts);
+            out.push(serde_json::json!({
+                "user_id": user_id,
+                "window_key": win,
+                "faction": f.faction,
+                "cmdr_name": cmdr_name,
+                "credit_donation_count": cr_cnt,
+                "total_credits_donated": cr_tot,
+                "commodity_donation_count": co_cnt,
+                "total_commodity_tons": co_tons,
+                "last_donated_at": f.last_donated_at,
+                "updated_at": now,
+            }));
+        }
+    }
+    out
+}
+
+/// Replaces local `squadron_faction_donations` cache with pulled Supabase rows.
+pub fn merge_remote_faction_donations_into_sqlite(
+    conn: &Connection,
+    rows: &[serde_json::Value],
+) -> Result<(), String> {
+    ensure_bgs_missions_schema(conn)?;
+    let now = chrono::Utc::now().to_rfc3339();
+    for v in rows {
+        let Some(uid) = v.get("user_id").and_then(|x| x.as_str()) else { continue };
+        let Some(win) = v.get("window_key").and_then(|x| x.as_str()) else { continue };
+        let Some(fac) = v.get("faction").and_then(|x| x.as_str()) else { continue };
+        let cmdr = v.get("cmdr_name").and_then(|x| x.as_str()).unwrap_or("Commander");
+        let cr_cnt = v.get("credit_donation_count").and_then(|x| x.as_i64()).unwrap_or(0);
+        let cr_tot = v.get("total_credits_donated").and_then(|x| x.as_i64()).unwrap_or(0);
+        let co_cnt = v.get("commodity_donation_count").and_then(|x| x.as_i64()).unwrap_or(0);
+        let co_tons = v.get("total_commodity_tons").and_then(|x| x.as_i64()).unwrap_or(0);
+        let last_at = v.get("last_donated_at").and_then(|x| x.as_str());
+        let upd = v.get("updated_at").and_then(|x| x.as_str()).unwrap_or(&now);
+        let _ = conn.execute(
+            "INSERT INTO squadron_faction_donations (
+                user_id, window_key, faction, cmdr_name,
+                credit_donation_count, total_credits_donated,
+                commodity_donation_count, total_commodity_tons,
+                last_donated_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT(user_id, window_key, faction) DO UPDATE SET
+                cmdr_name = excluded.cmdr_name,
+                credit_donation_count = excluded.credit_donation_count,
+                total_credits_donated = excluded.total_credits_donated,
+                commodity_donation_count = excluded.commodity_donation_count,
+                total_commodity_tons = excluded.total_commodity_tons,
+                last_donated_at = excluded.last_donated_at,
+                updated_at = excluded.updated_at",
+            params![uid, win, fac, cmdr, cr_cnt, cr_tot, co_cnt, co_tons, last_at, upd],
+        );
+    }
+    Ok(())
+}
+
 fn resolve_donation_window(raw: Option<&str>) -> (String, Option<String>) {
     let now = chrono::Utc::now();
     match raw.map(str::trim).unwrap_or("30d") {

@@ -708,6 +708,48 @@ pub fn record_expedition_checkin(
     Ok(())
 }
 
+/// Plan 90 M90.4 — Automatically logs expedition waypoint check-ins when a pilot
+/// who RSVP'd `going` arrives in a matching waypoint system inside `[starts_at, ends_at]`.
+pub fn auto_checkin_expedition_waypoints(
+    conn: &Connection,
+    star_system: &str,
+    event_ts: &str,
+    user_id: &str,
+    cmdr_name: &str,
+    source: &str,
+) -> Result<usize, String> {
+    ensure_event_engine_schema(conn)?;
+    let needle = star_system.trim().to_ascii_lowercase();
+    if needle.is_empty() {
+        return Ok(0);
+    }
+    let events = list_squadron_events_full(conn, user_id, None)?;
+    let mut logged = 0usize;
+    for ev in events {
+        if ev.status != "live" && ev.status != "scheduled" {
+            continue;
+        }
+        if ev.rsvp_status != "going" {
+            continue;
+        }
+        if event_ts < ev.starts_at.as_str() {
+            continue;
+        }
+        if let Some(ref end) = ev.ends_at {
+            if event_ts > end.as_str() {
+                continue;
+            }
+        }
+        for wp in &ev.waypoints {
+            if wp.system_name.trim().to_ascii_lowercase() == needle {
+                record_expedition_checkin(conn, &ev.id, user_id, cmdr_name, wp.seq, source)?;
+                logged += 1;
+            }
+        }
+    }
+    Ok(logged)
+}
+
 pub fn set_squadron_event_status(
     conn: &Connection,
     event_id: &str,
@@ -924,5 +966,53 @@ mod tests {
         assert_eq!(reloaded.len(), 1);
         assert_eq!(reloaded[0].checkins.len(), 1);
         assert_eq!(reloaded[0].module_progress[0].total_progress, 1);
+
+        // Verify FSDJump auto-checkin ignores completed events and triggers on live ones
+        let live_ev = upsert_squadron_event_full(
+            &conn,
+            &UpsertSquadronEventFullInput {
+                id: None,
+                code: Some("YTEC-EXP-02".to_string()),
+                title: "Live Jump Test".to_string(),
+                event_kind: "expedition".to_string(),
+                division: Some("astrometry".to_string()),
+                host_cmdr: Some("CMDR Dylan".to_string()),
+                status: Some("live".to_string()),
+                staging_system: Some("HIP 88323".to_string()),
+                staging_station: None,
+                staging_carrier: None,
+                comms_room_id: None,
+                brief: None,
+                starts_at: "2027-01-02T10:00:00Z".to_string(),
+                ends_at: Some("2027-01-02T20:00:00Z".to_string()),
+                initiative_id: None,
+                discord_notify: Some(false),
+                modules: vec![],
+                role_slots: vec![],
+                waypoints: vec![EventWaypoint {
+                    seq: 1,
+                    label: "WP1".to_string(),
+                    system_name: "Colonia".to_string(),
+                    x: None,
+                    y: None,
+                    z: None,
+                    body_name: None,
+                    carrier_callsign: None,
+                }],
+            },
+            "local:default",
+        )
+        .unwrap();
+        set_squadron_event_signup(&conn, &live_ev.id, "local:default", "CMDR Dylan", "going", None, None).unwrap();
+        let hits = auto_checkin_expedition_waypoints(
+            &conn,
+            "colonia",
+            "2027-01-02T12:00:00Z",
+            "local:default",
+            "CMDR Dylan",
+            "journal_jump",
+        )
+        .unwrap();
+        assert_eq!(hits, 1);
     }
 }

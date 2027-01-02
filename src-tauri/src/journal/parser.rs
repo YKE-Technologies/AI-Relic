@@ -745,6 +745,30 @@ fn apply_journal_event(
         }
     }
 
+    // Plan 90 M90.4: automatic expedition waypoint check-ins on FSDJump / Location.
+    if matches!(event_name, "FSDJump" | "Location") {
+        if let Some(star_system) = ev.get("StarSystem").and_then(Value::as_str) {
+            let cmdr = pilot.cmdr_name.as_deref().unwrap_or("Commander");
+            let src = if event_name == "FSDJump" {
+                "journal_jump"
+            } else {
+                "journal_location"
+            };
+            if let Ok(hits) = crate::db::auto_checkin_expedition_waypoints(
+                conn,
+                star_system,
+                &ts,
+                "local:default",
+                cmdr,
+                src,
+            ) {
+                if hits > 0 {
+                    report.journal_changed = true;
+                }
+            }
+        }
+    }
+
     // Plan 80 (M80.1): local-only in-game wing auto-detection (WingJoin/WingAdd/WingLeave/WingInvite/Shutdown).
     if crate::journal::wing::is_wing_event(event_name) {
         match crate::journal::wing::handle_event(conn, event_name, ev, &ts) {

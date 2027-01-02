@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CommsMessageTranslator } from "./CommsMessageTranslator";
 import {
   AlertTriangle,
   BarChart2,
@@ -2150,15 +2151,23 @@ export function CommsPage() {
                           return (
                             <div className="space-y-1.5">
                               {cleanText.trim() && (
-                                <div
-                                  className={`text-xs font-sans leading-relaxed whitespace-pre-wrap ${
-                                    m.decryptionFailed
-                                      ? "text-status-warning italic"
-                                      : "text-ink"
-                                  }`}
-                                >
-                                  {cleanText.trim()}
-                                </div>
+                                <>
+                                  <div
+                                    className={`text-xs font-sans leading-relaxed whitespace-pre-wrap ${
+                                      m.decryptionFailed
+                                        ? "text-status-warning italic"
+                                        : "text-ink"
+                                    }`}
+                                  >
+                                    {cleanText.trim()}
+                                  </div>
+                                  {!m.decryptionFailed && (
+                                    <CommsMessageTranslator
+                                      messageId={m.id}
+                                      body={cleanText.trim()}
+                                    />
+                                  )}
+                                </>
                               )}
                               {jumpView && (
                                 <button
@@ -2246,13 +2255,21 @@ export function CommsPage() {
                           </div>
                         )}
                         {bodyText && (
-                          <div
-                            className={`text-xs font-sans leading-relaxed whitespace-pre-wrap ${
-                              m.decryptionFailed ? "text-status-warning italic" : "text-ink"
-                            }`}
-                          >
-                            {bodyText}
-                          </div>
+                          <>
+                            <div
+                              className={`text-xs font-sans leading-relaxed whitespace-pre-wrap ${
+                                m.decryptionFailed ? "text-status-warning italic" : "text-ink"
+                              }`}
+                            >
+                              {bodyText}
+                            </div>
+                            {!m.decryptionFailed && (
+                              <CommsMessageTranslator
+                                messageId={m.id}
+                                body={bodyText}
+                              />
+                            )}
+                          </>
                         )}
                         {jumpView && (
                           <button

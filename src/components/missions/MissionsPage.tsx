@@ -72,6 +72,7 @@ import { useAppStore } from "../../store/appStore";
 import { GalaxyMapCard } from "../galaxy/GalaxyMapCard";
 import { MissionInfluencePanel } from "../bgs/MissionInfluencePanel";
 import { FactionDonationsPanel } from "./FactionDonationsPanel";
+import { ActiveEventBanner } from "../social/ActiveEventBanner";
 
 export type MissionsSubTab = "active" | "history" | "bgs";
 const MISSIONS_TABS: readonly MissionsSubTab[] = ["active", "history", "bgs"];
@@ -941,6 +942,7 @@ export function MissionsPage() {
   return (
     <div className="flex-1 min-h-0 overflow-y-auto bg-surface-canvas relic-page-pad">
       <div className="w-full space-y-4">
+        <ActiveEventBanner domain="bgs_missions" />
         {/* Compact Cockpit Header + Slot Gauge + Icon-First Action Bar + Sub-Tabs */}
         <div className="border-b border-hairline space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2.5">

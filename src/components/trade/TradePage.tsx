@@ -17,6 +17,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ActiveEventBanner } from "../social/ActiveEventBanner";
 import { listen } from "@tauri-apps/api/event";
 import {
   Activity,
@@ -289,6 +290,7 @@ export function TradePage() {
   return (
     <div className="flex-1 min-h-0 overflow-y-auto bg-surface-canvas relic-page-pad">
       <div className="max-w-[1680px] mx-auto w-full space-y-4">
+        <ActiveEventBanner domain="trade" />
         {/* Header + BGS Tick Horizon + Sub-Tabs */}
         <div className="border-b border-hairline space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
