@@ -1,14 +1,19 @@
 ---
 id: 97
 title: "Faction Support & Donation Mission Ledger (Personal & Global Squadron Totals)"
-status: planned
+status: done
 target_version: v2.1
 priority: P2
 ai_connectivity: none
 depends_on: [44, 76, 81]
-shipped_modules: []
+shipped_modules:
+  - "supabase/migrations/0024_faction_donations.sql"
+  - "src-tauri/src/db/bgs_missions.rs"
+  - "src-tauri/src/commands/journal_suites.rs"
+  - "src/lib/ipc/journalSuites.ts"
+  - "src/components/missions/FactionDonationsPanel.tsx"
 tags: [missions, bgs, donations, factions, finance, collective-db, ledger]
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # Plan 97: Faction Support & Donation Mission Ledger (Personal & Global Squadron Totals)

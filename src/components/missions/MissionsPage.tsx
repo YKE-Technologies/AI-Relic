@@ -71,6 +71,7 @@ import type {
 import { useAppStore } from "../../store/appStore";
 import { GalaxyMapCard } from "../galaxy/GalaxyMapCard";
 import { MissionInfluencePanel } from "../bgs/MissionInfluencePanel";
+import { FactionDonationsPanel } from "./FactionDonationsPanel";
 
 export type MissionsSubTab = "active" | "history" | "bgs";
 const MISSIONS_TABS: readonly MissionsSubTab[] = ["active", "history", "bgs"];
@@ -1749,7 +1750,10 @@ export function MissionsPage() {
 
         {/* TAB 3: DEDICATED BGS MISSION INFLUENCE LEDGER */}
         {subTab === "bgs" && (
-          <MissionInfluencePanel hideMissionLists hideRebuildButton />
+          <div className="space-y-4">
+            <FactionDonationsPanel window={windowKey} />
+            <MissionInfluencePanel hideMissionLists hideRebuildButton />
+          </div>
         )}
       </div>
     </div>

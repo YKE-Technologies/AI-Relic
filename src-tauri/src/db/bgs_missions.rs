@@ -72,6 +72,26 @@ pub fn ensure_bgs_missions_schema(conn: &Connection) -> Result<(), String> {
     crate::db::ensure_column(conn, "pilot_missions", "commodity_reward_json", "TEXT")?;
     crate::db::ensure_column(conn, "pilot_missions", "passenger_mission", "INTEGER")?;
     crate::db::ensure_column(conn, "pilot_missions", "squadron_visible", "INTEGER")?;
+
+    // Plan 97 M97.2: local cache of owner-partitioned collective faction donations.
+    conn.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS squadron_faction_donations (
+          user_id TEXT NOT NULL,
+          window_key TEXT NOT NULL,
+          faction TEXT NOT NULL,
+          cmdr_name TEXT NOT NULL,
+          credit_donation_count INTEGER NOT NULL DEFAULT 0,
+          total_credits_donated INTEGER NOT NULL DEFAULT 0,
+          commodity_donation_count INTEGER NOT NULL DEFAULT 0,
+          total_commodity_tons INTEGER NOT NULL DEFAULT 0,
+          last_donated_at TEXT,
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY (user_id, window_key, faction)
+        );
+        "#,
+    )
+    .map_err(|e| format!("ensure squadron_faction_donations: {e}"))?;
     Ok(())
 }
 
@@ -881,6 +901,280 @@ pub fn mission_ledger(conn: &Connection, filter: &MissionLedgerFilter) -> Result
         summary,
         squadron_visible_master,
     })
+}
+
+// ---------------------------------------------------------------------------
+// Plan 97: Faction Support & Donation Mission Ledger
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FactionDonationSummary {
+    pub faction: String,
+    pub credit_donation_count: i64,
+    pub total_credits_donated: i64,
+    pub commodity_donation_count: i64,
+    pub total_commodity_tons: i64,
+    pub top_commodities: Vec<(String, i64)>,
+    pub systems: Vec<String>,
+    pub last_donated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FactionDonationLedger {
+    pub window: String,
+    pub scope: String,
+    pub total_credits_donated: i64,
+    pub total_credit_missions: i64,
+    pub total_commodity_tons: i64,
+    pub total_commodity_missions: i64,
+    pub factions: Vec<FactionDonationSummary>,
+}
+
+/// Redacts credit donation amounts when a pilot has `corp_share_payouts = false`.
+pub fn redact_donation_for_cloud_push(
+    summary: &FactionDonationSummary,
+    share_payouts: bool,
+) -> (i64, i64, i64, i64) {
+    (
+        summary.credit_donation_count,
+        if share_payouts { summary.total_credits_donated } else { 0 },
+        summary.commodity_donation_count,
+        summary.total_commodity_tons,
+    )
+}
+
+fn resolve_donation_window(raw: Option<&str>) -> (String, Option<String>) {
+    let now = chrono::Utc::now();
+    match raw.map(str::trim).unwrap_or("30d") {
+        "24h" => ("24h".to_string(), Some((now - chrono::Duration::hours(24)).to_rfc3339())),
+        "7d" => ("7d".to_string(), Some((now - chrono::Duration::days(7)).to_rfc3339())),
+        "30d" => ("30d".to_string(), Some((now - chrono::Duration::days(30)).to_rfc3339())),
+        "all" => ("all".to_string(), None),
+        _ => ("30d".to_string(), Some((now - chrono::Duration::days(30)).to_rfc3339())),
+    }
+}
+
+pub fn load_faction_donation_ledger(
+    conn: &Connection,
+    window_raw: Option<&str>,
+    include_global: bool,
+) -> Result<FactionDonationLedger, String> {
+    ensure_bgs_missions_schema(conn)?;
+    let (window, since) = resolve_donation_window(window_raw);
+
+    let mut by_faction: std::collections::BTreeMap<
+        String,
+        (
+            i64,
+            i64,
+            i64,
+            i64,
+            std::collections::BTreeMap<String, i64>,
+            std::collections::BTreeSet<String>,
+            Option<String>,
+        ),
+    > = std::collections::BTreeMap::new();
+
+    if include_global {
+        let mut stmt = conn
+            .prepare(
+                "SELECT faction, credit_donation_count, total_credits_donated,
+                        commodity_donation_count, total_commodity_tons, last_donated_at
+                 FROM squadron_faction_donations
+                 WHERE window_key = ?1",
+            )
+            .map_err(|e| format!("prepare global faction donations: {e}"))?;
+        let rows = stmt
+            .query_map(params![&window], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, i64>(3)?,
+                    r.get::<_, i64>(4)?,
+                    r.get::<_, Option<String>>(5)?,
+                ))
+            })
+            .map_err(|e| format!("query global faction donations: {e}"))?;
+
+        for row in rows.flatten() {
+            let entry = by_faction.entry(row.0).or_insert_with(|| {
+                (0, 0, 0, 0, std::collections::BTreeMap::new(), std::collections::BTreeSet::new(), None)
+            });
+            entry.0 += row.1.max(0);
+            entry.1 += row.2.max(0);
+            entry.2 += row.3.max(0);
+            entry.3 += row.4.max(0);
+            if let Some(ts) = row.5 {
+                if entry.6.as_deref().map(|prev| ts.as_str() > prev).unwrap_or(true) {
+                    entry.6 = Some(ts);
+                }
+            }
+        }
+    }
+
+    if !include_global || by_faction.is_empty() {
+        let mut stmt = conn
+            .prepare(
+                "SELECT COALESCE(NULLIF(TRIM(faction), ''), 'Unknown Faction'),
+                        COALESCE(name, ''),
+                        COALESCE(donated, 0),
+                        COALESCE(donation, ''),
+                        COALESCE(commodity, ''),
+                        COALESCE(commodity_count, 0),
+                        COALESCE(cargo_delivered, 0),
+                        COALESCE(origin_system, ''),
+                        COALESCE(closed_at, updated_at, '')
+                 FROM pilot_missions
+                 WHERE status = 'complete'
+                   AND (?1 IS NULL OR COALESCE(closed_at, updated_at, '') >= ?1)",
+            )
+            .map_err(|e| format!("prepare local faction donations: {e}"))?;
+        let rows = stmt
+            .query_map(params![since.as_deref()], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, i64>(5)?,
+                    r.get::<_, i64>(6)?,
+                    r.get::<_, String>(7)?,
+                    r.get::<_, String>(8)?,
+                ))
+            })
+            .map_err(|e| format!("query local faction donations: {e}"))?;
+
+        for row in rows.flatten() {
+            let (faction, name, donated_int, donation_str, comm, comm_cnt, cargo_deliv, origin_sys, ts) = row;
+            let parsed_str_cr = donation_str
+                .chars()
+                .filter(|c| c.is_ascii_digit())
+                .collect::<String>()
+                .parse::<i64>()
+                .unwrap_or(0);
+            let credits = donated_int.max(parsed_str_cr);
+            let lower_name = name.to_ascii_lowercase();
+            let is_credit_mission = credits > 0 || lower_name.starts_with("mission_altruismcredits");
+            let tons = cargo_deliv.max(comm_cnt);
+            let is_commodity_mission =
+                !is_credit_mission && lower_name.starts_with("mission_altruism") && tons > 0;
+
+            if !is_credit_mission && !is_commodity_mission {
+                continue;
+            }
+
+            let entry = by_faction.entry(faction).or_insert_with(|| {
+                (0, 0, 0, 0, std::collections::BTreeMap::new(), std::collections::BTreeSet::new(), None)
+            });
+            if is_credit_mission {
+                entry.0 += 1;
+                entry.1 += credits.max(0);
+            } else if is_commodity_mission {
+                entry.2 += 1;
+                entry.3 += tons.max(0);
+                let cname = comm.trim();
+                if !cname.is_empty() {
+                    *entry.4.entry(cname.to_string()).or_insert(0) += tons.max(0);
+                }
+            }
+            if !origin_sys.trim().is_empty() {
+                entry.5.insert(origin_sys.trim().to_string());
+            }
+            if !ts.is_empty() && entry.6.as_deref().map(|prev| ts.as_str() > prev).unwrap_or(true) {
+                entry.6 = Some(ts);
+            }
+        }
+    }
+
+    let mut total_credits_donated = 0i64;
+    let mut total_credit_missions = 0i64;
+    let mut total_commodity_tons = 0i64;
+    let mut total_commodity_missions = 0i64;
+
+    let mut factions: Vec<FactionDonationSummary> = by_faction
+        .into_iter()
+        .map(|(faction, (cr_cnt, cr_tot, co_cnt, co_tons, comm_map, sys_set, last_ts))| {
+            total_credit_missions += cr_cnt;
+            total_credits_donated += cr_tot;
+            total_commodity_missions += co_cnt;
+            total_commodity_tons += co_tons;
+
+            let mut top_commodities: Vec<(String, i64)> = comm_map.into_iter().collect();
+            top_commodities.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            top_commodities.truncate(5);
+
+            FactionDonationSummary {
+                faction,
+                credit_donation_count: cr_cnt,
+                total_credits_donated: cr_tot,
+                commodity_donation_count: co_cnt,
+                total_commodity_tons: co_tons,
+                top_commodities,
+                systems: sys_set.into_iter().collect(),
+                last_donated_at: last_ts,
+            }
+        })
+        .collect();
+
+    factions.sort_by(|a, b| {
+        b.total_credits_donated
+            .cmp(&a.total_credits_donated)
+            .then_with(|| b.total_commodity_tons.cmp(&a.total_commodity_tons))
+            .then_with(|| a.faction.cmp(&b.faction))
+    });
+
+    Ok(FactionDonationLedger {
+        window,
+        scope: if include_global { "global".to_string() } else { "local".to_string() },
+        total_credits_donated,
+        total_credit_missions,
+        total_commodity_tons,
+        total_commodity_missions,
+        factions,
+    })
+}
+
+#[cfg(test)]
+mod plan97_donation_tests {
+    use super::*;
+
+    #[test]
+    fn groups_credit_and_commodity_donations_without_double_counting_and_respects_privacy() {
+        let conn = Connection::open_in_memory().unwrap();
+        ensure_bgs_missions_schema(&conn).unwrap();
+
+        conn.execute(
+            "INSERT INTO pilot_missions (mission_id, name, faction, status, donated, origin_system, closed_at, updated_at)
+             VALUES ('m1', 'Mission_AltruismCredits_name', 'YKE Technologies', 'complete', 1000000, 'HIP 88323', '2027-01-02T01:00:00Z', '2027-01-02T01:00:00Z')",
+            [],
+        ).unwrap();
+        conn.execute(
+            "INSERT INTO pilot_missions (mission_id, name, faction, status, commodity, commodity_count, origin_system, closed_at, updated_at)
+             VALUES ('m2', 'Mission_Altruism_name', 'YKE Technologies', 'complete', 'Silver', 48, 'HIP 88323', '2027-01-02T02:00:00Z', '2027-01-02T02:00:00Z')",
+            [],
+        ).unwrap();
+        conn.execute(
+            "INSERT INTO pilot_missions (mission_id, name, faction, status, reward, origin_system, closed_at, updated_at)
+             VALUES ('m3', 'Mission_Delivery_name', 'YKE Technologies', 'complete', 500000, 'HIP 88323', '2027-01-02T03:00:00Z', '2027-01-02T03:00:00Z')",
+            [],
+        ).unwrap();
+
+        let ledger = load_faction_donation_ledger(&conn, Some("all"), false).unwrap();
+        assert_eq!(ledger.factions.len(), 1);
+        assert_eq!(ledger.total_credits_donated, 1_000_000);
+        assert_eq!(ledger.total_credit_missions, 1);
+        assert_eq!(ledger.total_commodity_tons, 48);
+        assert_eq!(ledger.total_commodity_missions, 1);
+
+        let redacted = redact_donation_for_cloud_push(&ledger.factions[0], false);
+        assert_eq!(redacted, (1, 0, 1, 48));
+        let shared = redact_donation_for_cloud_push(&ledger.factions[0], true);
+        assert_eq!(shared, (1, 1_000_000, 1, 48));
+    }
 }
 
 #[cfg(test)]

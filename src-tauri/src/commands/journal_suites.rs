@@ -46,6 +46,17 @@ pub fn get_mission_ledger(
     db::mission_ledger(&conn, &filter.unwrap_or_default())
 }
 
+/// Plan 97: Faction Support & Donation Mission Ledger (credit + commodity donations by faction).
+#[tauri::command]
+pub fn get_faction_donation_ledger(
+    state: State<'_, AppState>,
+    window: Option<String>,
+    include_global: Option<bool>,
+) -> Result<db::FactionDonationLedger, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::load_faction_donation_ledger(&conn, window.as_deref(), include_global.unwrap_or(false))
+}
+
 /// Manual rebuild of the mission ledger from every journal on disk. Returns the mission count.
 /// Touches mission tables only; journal_cursor and the finance ledger are left unchanged.
 #[tauri::command]

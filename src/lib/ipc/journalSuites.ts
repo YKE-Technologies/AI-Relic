@@ -237,3 +237,49 @@ export async function backfillCockpitIncidents(): Promise<number> {
   return invoke<number>("backfill_cockpit_incidents");
 }
 
+// ---------------------------------------------------------------------------
+// Plan 97: Faction Support & Donation Mission Ledger
+// ---------------------------------------------------------------------------
+
+export interface FactionDonationSummary {
+  faction: string;
+  creditDonationCount: number;
+  totalCreditsDonated: number;
+  commodityDonationCount: number;
+  totalCommodityTons: number;
+  topCommodities: Array<[string, number]>;
+  systems: string[];
+  lastDonatedAt: string | null;
+}
+
+export interface FactionDonationLedger {
+  window: string;
+  scope: "local" | "global";
+  totalCreditsDonated: number;
+  totalCreditMissions: number;
+  totalCommodityTons: number;
+  totalCommodityMissions: number;
+  factions: FactionDonationSummary[];
+}
+
+export async function getFactionDonationLedger(
+  window: string = "30d",
+  includeGlobal = false
+): Promise<FactionDonationLedger> {
+  if (!isTauriRuntime()) {
+    return {
+      window,
+      scope: includeGlobal ? "global" : "local",
+      totalCreditsDonated: 0,
+      totalCreditMissions: 0,
+      totalCommodityTons: 0,
+      totalCommodityMissions: 0,
+      factions: [],
+    };
+  }
+  return invoke<FactionDonationLedger>("get_faction_donation_ledger", {
+    window,
+    includeGlobal,
+  });
+}
+

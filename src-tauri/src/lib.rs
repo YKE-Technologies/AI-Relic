@@ -746,6 +746,8 @@ pub fn run() {
             commands::open_language_packs_folder,
             commands::get_cached_comms_translation,
             commands::put_cached_comms_translation,
+            // Plan 97: Faction Support & Donation Mission Ledger.
+            commands::get_faction_donation_ledger,
         ])
         .build(tauri::generate_context!())
         .expect("error while building YKE Network Tauri application")
