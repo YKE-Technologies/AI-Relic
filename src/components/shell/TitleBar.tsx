@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Cloud,
+  Download,
   Headphones,
   HeadphoneOff,
   LogIn,
@@ -40,6 +41,7 @@ import {
 import { formatGalacticUtc } from "../../lib/orbital/galacticTime";
 import { reportWindowMaximized } from "../../lib/telemetry/appContext";
 import { useAppStore } from "../../store/appStore";
+import { useUpdaterStore } from "../../store/updaterStore";
 import { FusionCoreBadge } from "./FusionCoreBadge";
 import { AiGate } from "../ai/AiGate";
 import {
@@ -68,6 +70,23 @@ export function TitleBar() {
   const openSettingsTab = useAppStore((s) => s.openSettingsTab);
   const setSignInModalOpen = useAppStore((s) => s.setSignInModalOpen);
   const activeLayer = useAppStore((s) => s.activeLayer);
+  const updateCheck = useUpdaterStore((s) => s.checkResult);
+  const dismissedUpdateVersion = useUpdaterStore((s) => s.dismissedVersion);
+  const runUpdateCheck = useUpdaterStore((s) => s.runCheck);
+  const availableUpdateVersion =
+    updateCheck?.status === "available" &&
+    updateCheck.availableVersion &&
+    updateCheck.availableVersion !== dismissedUpdateVersion
+      ? updateCheck.availableVersion
+      : null;
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    const timer = window.setTimeout(() => {
+      void runUpdateCheck(false);
+    }, 4500);
+    return () => window.clearTimeout(timer);
+  }, [runUpdateCheck]);
   const setActiveLayer = useAppStore((s) => s.setActiveLayer);
   const activeView = useAppStore((s) => s.activeView);
   const setActiveView = useAppStore((s) => s.setActiveView);
@@ -847,6 +866,18 @@ export function TitleBar() {
         >
           <Settings className="w-3.5 h-3.5" />
         </button>
+
+        {availableUpdateVersion && (
+          <button
+            type="button"
+            onClick={() => openSettingsTab("general")}
+            title={`YKE Network v${availableUpdateVersion} is available — click to review and install`}
+            className="mr-2 px-2 py-1 border border-accent/60 bg-accent/15 hover:bg-accent/25 text-accent-hi font-mono-tabular text-micro uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Download className="w-3 h-3 shrink-0" />
+            <span>Update v{availableUpdateVersion}</span>
+          </button>
+        )}
 
         {/* UI Proportional Zoom Control (75%–200%, Ctrl+- / Ctrl+= / Ctrl+0) */}
         <div

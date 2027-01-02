@@ -252,6 +252,7 @@ pub fn run() {
     // Plan 52 F-13: capture release panics into %APPDATA%/YTEC/AI-Relic/logs/crash.log.
     diagnostics::install_panic_hook();
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let t0 = std::time::Instant::now();
             reset_boot_log();
@@ -715,9 +716,14 @@ pub fn run() {
             commands::save_appearance_config,
             commands::list_custom_themes,
             commands::open_appearance_folder,
+            // Plan 105: Signed in-app auto-updater & release channels.
+            commands::get_update_channel_state,
+            commands::set_update_channel,
+            commands::check_for_app_update,
+            commands::install_app_update,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building AI-Relic Tauri application")
+        .expect("error while building YKE Network Tauri application")
         .run(|app_handle, event| {
             if matches!(
                 event,

@@ -867,3 +867,55 @@ export async function openAppearanceFolder(): Promise<void> {
   await invoke<void>("open_appearance_folder");
 }
 
+// ---------------------------------------------------------------------------
+// Plan 105: Signed In-App Auto-Updater & Release Channels
+// ---------------------------------------------------------------------------
+
+export type UpdateChannel = "stable" | "nightly";
+
+export interface UpdateChannelState {
+  channel: UpdateChannel;
+  currentVersion: string;
+  localOnlyMode: boolean;
+  endpoint: string;
+  lastCheckedAt: string | null;
+}
+
+export interface AppUpdateCheckResult {
+  status: "available" | "up_to_date" | "blocked_local_only" | "skipped_cooldown" | "error";
+  channel: UpdateChannel;
+  currentVersion: string;
+  availableVersion: string | null;
+  body: string | null;
+  date: string | null;
+  message: string | null;
+}
+
+export interface AppUpdateProgressEvent {
+  downloaded: number;
+  total: number | null;
+  percent: number | null;
+  stage: "downloading" | "installing" | string;
+}
+
+export async function getUpdateChannelState(): Promise<UpdateChannelState | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<UpdateChannelState>("get_update_channel_state");
+}
+
+export async function setUpdateChannel(channel: UpdateChannel): Promise<UpdateChannelState | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<UpdateChannelState>("set_update_channel", { channel });
+}
+
+export async function checkForAppUpdate(manual = false): Promise<AppUpdateCheckResult | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<AppUpdateCheckResult>("check_for_app_update", { manual });
+}
+
+export async function installAppUpdate(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke<void>("install_app_update");
+}
+
+

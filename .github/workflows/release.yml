@@ -87,21 +87,44 @@ jobs:
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
       - name: Build Tauri Windows installers (Zero-AI main squadron build)
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri build
 
-      - name: Collect release artifacts and SHA-256 checksums
+      - name: Collect release artifacts, updater manifest, and SHA-256 checksums
         shell: pwsh
         run: |
           $outDir = "release-artifacts"
           New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
           $nsis = Get-ChildItem -Path "src-tauri/target/release/bundle/nsis" -Filter "*.exe" -ErrorAction SilentlyContinue
+          $nsisSig = Get-ChildItem -Path "src-tauri/target/release/bundle/nsis" -Filter "*.exe.sig" -ErrorAction SilentlyContinue
           $msi = Get-ChildItem -Path "src-tauri/target/release/bundle/msi" -Filter "*.msi" -ErrorAction SilentlyContinue
 
-          foreach ($f in @($nsis) + @($msi)) {
+          foreach ($f in @($nsis) + @($nsisSig) + @($msi)) {
             if ($null -ne $f) {
               Copy-Item $f.FullName -Destination (Join-Path $outDir $f.Name)
             }
+          }
+
+          $primaryNsis = @($nsis | Sort-Object LastWriteTimeUtc -Descending)[0]
+          $primarySig = @($nsisSig | Sort-Object LastWriteTimeUtc -Descending)[0]
+          if ($null -ne $primaryNsis -and $null -ne $primarySig) {
+            $sigText = (Get-Content -LiteralPath $primarySig.FullName -Raw).Trim()
+            $encodedName = [System.Uri]::EscapeDataString($primaryNsis.Name)
+            $manifest = [ordered]@{
+              version   = "${{ steps.version.outputs.version }}"
+              notes     = "YKE Network ${{ steps.version.outputs.tag }} signed Windows release."
+              pub_date  = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+              platforms = [ordered]@{
+                "windows-x86_64" = [ordered]@{
+                  signature = $sigText
+                  url       = "https://github.com/${{ github.repository }}/releases/download/${{ steps.version.outputs.tag }}/$encodedName"
+                }
+              }
+            }
+            $manifest | ConvertTo-Json -Depth 6 | Set-Content -Path (Join-Path $outDir "latest.json") -Encoding utf8
           }
 
           $files = Get-ChildItem -Path $outDir -File | Sort-Object Name
@@ -135,5 +158,8 @@ jobs:
           generate_release_notes: true
           files: |
             release-artifacts/*.exe
+            release-artifacts/*.exe.sig
             release-artifacts/*.msi
+            release-artifacts/latest.json
             release-artifacts/SHA256SUMS.txt
+          fail_on_unmatched_files: false

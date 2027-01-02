@@ -101,6 +101,7 @@ pub mod comms;
 pub mod journal_suites;
 pub mod squadron;
 pub mod telemetry;
+pub mod updater;
 
 pub use ai::*;
 pub use archive::*;
@@ -111,6 +112,7 @@ pub use comms::*;
 pub use journal_suites::*;
 pub use squadron::*;
 pub use telemetry::*;
+pub use updater::*;
 
 #[cfg(test)]
 mod command_url_tests {

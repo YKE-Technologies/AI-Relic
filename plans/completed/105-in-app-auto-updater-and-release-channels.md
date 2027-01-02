@@ -1,7 +1,7 @@
 ---
 id: "105"
 title: "In-App Auto-Updater & Release Channels (Stable + Opt-In Nightly)"
-status: planned
+status: done
 target_version: "v2.1"
 priority: P1
 ai_connectivity: none

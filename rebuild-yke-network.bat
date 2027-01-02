@@ -79,6 +79,10 @@ if errorlevel 1 (
 echo.
 
 :run_build
+if "%TAURI_SIGNING_PRIVATE_KEY%"=="" if exist "%USERPROFILE%\.tauri\yke-network.key" (
+    set "TAURI_SIGNING_PRIVATE_KEY=%USERPROFILE%\.tauri\yke-network.key"
+    echo [SIGN] Using local Ed25519 signing key: %USERPROFILE%\.tauri\yke-network.key
+)
 echo [2/2] Building production bundle + standalone Windows executable (tauri build)...
 call npm.cmd run tauri build %TAURI_FEATURES%
 if errorlevel 1 (

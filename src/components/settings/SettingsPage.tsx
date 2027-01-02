@@ -56,6 +56,7 @@ import { KeybindsPanel } from "./KeybindsPanel";
 import { UiCustomizationPanel } from "./UiCustomizationPanel";
 import { SettingsOverviewPanel } from "./SettingsOverviewPanel";
 import { FrontierCapiPanel } from "./FrontierCapiPanel";
+import { AppUpdatesPanel } from "./AppUpdatesPanel";
 import { YtecEmailAuthForm } from "../shell/YtecEmailAuthForm";
 
 function formatDistanceLs(ls: number | null): string {
@@ -385,6 +386,7 @@ export function SettingsPage() {
               {!showingOverview && settingsTab === "keybinds" && <KeybindsPanel />}
               {!showingOverview && settingsTab === "general" && (
               <>
+      <AppUpdatesPanel />
       {/* Active Commander Profile Summary Link */}
       {profile && (
         <section className="relic-panel relic-hud-frame px-4 py-3 flex flex-wrap items-center justify-between gap-3 font-mono-tabular">

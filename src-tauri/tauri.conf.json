@@ -30,6 +30,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": "all",
     "icon": [
       "icons/32x32.png",
@@ -44,6 +45,14 @@
       "nsis": {
         "installerIcon": "icons/icon.ico"
       }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQxRTgxODdBQ0M3REIyOUMKUldTY3NuM01laGpvMFdNc0haY1Rza3lMMFQ2VkdXaURYVFdHWlVHK2FNWkNqV0RZSE9vL0xvaWoK",
+      "endpoints": [
+        "https://github.com/YKE-Technologies/AI-Relic/releases/latest/download/latest.json"
+      ]
     }
   }
 }

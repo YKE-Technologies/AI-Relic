@@ -107,7 +107,15 @@ try {
     }
 
     $artifacts = @()
-    if ($nsisFile) { $artifacts += $nsisFile }
+    $nsisSigFile = $null
+    if ($nsisFile) {
+        $artifacts += $nsisFile
+        $sigCandidate = "$($nsisFile.FullName).sig"
+        if (Test-Path -LiteralPath $sigCandidate) {
+            $nsisSigFile = Get-Item -LiteralPath $sigCandidate
+            $artifacts += $nsisSigFile
+        }
+    }
     if ($msiFile) { $artifacts += $msiFile }
 
     if ($artifacts.Count -eq 0) {
@@ -152,6 +160,24 @@ try {
     ) -join "`n"
 
     $uploadFiles = @($artifacts) + @($checksumFile)
+    if ($nsisFile -and $nsisSigFile) {
+        $sigText = (Get-Content -LiteralPath $nsisSigFile.FullName -Raw).Trim()
+        $encodedName = [System.Uri]::EscapeDataString($nsisFile.Name)
+        $latestManifest = [ordered]@{
+            version   = $version
+            notes     = "YKE Network Nightly (v$version / $shortSha) built $builtUtc."
+            pub_date  = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            platforms = [ordered]@{
+                "windows-x86_64" = [ordered]@{
+                    signature = $sigText
+                    url       = "https://github.com/$Repo/releases/download/$Tag/$encodedName"
+                }
+            }
+        }
+        $latestJsonPath = Join-Path $tempDir "latest.json"
+        [System.IO.File]::WriteAllText($latestJsonPath, ($latestManifest | ConvertTo-Json -Depth 6), $utf8NoBom)
+        $uploadFiles += (Get-Item $latestJsonPath)
+    }
     Write-Host ""
     Write-Host "Publishing $($uploadFiles.Count) artifact(s) to https://github.com/$Repo/releases/tag/$Tag ..."
     foreach ($u in $uploadFiles) {
