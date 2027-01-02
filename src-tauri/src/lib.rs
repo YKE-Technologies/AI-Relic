@@ -740,6 +740,12 @@ pub fn run() {
             commands::set_squadron_event_status,
             commands::set_squadron_event_signup,
             commands::record_expedition_checkin,
+            // Plan 113: Minecraft-Style Language Packs & E2EE Comms Translation Cache.
+            commands::list_language_packs,
+            commands::load_language_pack,
+            commands::open_language_packs_folder,
+            commands::get_cached_comms_translation,
+            commands::put_cached_comms_translation,
         ])
         .build(tauri::generate_context!())
         .expect("error while building YKE Network Tauri application")

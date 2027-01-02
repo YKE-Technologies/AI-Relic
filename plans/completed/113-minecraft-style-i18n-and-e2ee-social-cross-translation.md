@@ -1,7 +1,7 @@
 ---
 id: "113"
 title: "Multi-Language Localization Engine (Minecraft-Style JSON) & Privacy-First E2EE Social Cross-Translation"
-status: planned
+status: done
 target_version: "v2.3"
 priority: P1
 ai_connectivity: low
@@ -9,7 +9,15 @@ depends_on:
   - "[[94-canonical-terminology-name-normalization-and-faction-hierarchy]]"
   - "[[95-social-and-voice-wing-fidelity-v2]]"
   - "[[104-yke-network-full-rebrand-and-data-migration]]"
-shipped_modules: []
+shipped_modules:
+  - "src/locales/en_us.json"
+  - "src/lib/i18n/index.ts"
+  - "src/lib/i18n/glossaryShield.ts"
+  - "src/lib/i18n/langDetect.ts"
+  - "src/lib/i18n/commsTranslator.ts"
+  - "src-tauri/src/commands/i18n.rs"
+  - "src/components/settings/LanguageAndTranslationPanel.tsx"
+  - "src/components/social/CommsMessageTranslator.tsx"
 tags: [plan, i18n, localization, translation, comms, e2ee, social, bergamot, global-cooperation]
 updated: "2027-01-02"
 ---

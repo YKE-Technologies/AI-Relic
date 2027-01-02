@@ -60,6 +60,7 @@ import { FrontierCapiPanel } from "./FrontierCapiPanel";
 import { DiscordRelayPanel } from "./DiscordRelayPanel";
 import { AppUpdatesPanel } from "./AppUpdatesPanel";
 import { LocalDirectoriesPanel } from "./LocalDirectoriesPanel";
+import { LanguageAndTranslationPanel } from "./LanguageAndTranslationPanel";
 import { YtecEmailAuthForm } from "../shell/YtecEmailAuthForm";
 
 function formatDistanceLs(ls: number | null): string {
@@ -392,6 +393,7 @@ export function SettingsPage() {
               <>
       <AppUpdatesPanel />
       <LocalDirectoriesPanel />
+      <LanguageAndTranslationPanel />
       {/* Active Commander Profile Summary Link */}
       {profile && (
         <section className="relic-panel relic-hud-frame px-4 py-3 flex flex-wrap items-center justify-between gap-3 font-mono-tabular">
