@@ -22,6 +22,8 @@ import {
   searchLoreCrossRef,
 } from "../../lib/ipc";
 import { parseLoreBlocks } from "../../lib/archive/formatLoreText";
+import { sliceFocusedWindow } from "../../lib/archive/timelineTrack";
+import { HorizontalTimelineTrack } from "./HorizontalTimelineTrack";
 import { shareOpsCardToComms } from "../../lib/comms/shareCard";
 import type {
   CrossRefHit,
@@ -141,6 +143,7 @@ export function TimelineView() {
   const [events, setEvents] = useState<TimelineEvent[]>([]);
   const [query, setQuery] = useState("");
   const [activeEra, setActiveEra] = useState<string>("ALL");
+  const [showAllInList, setShowAllInList] = useState(false);
   const [sigFilter, setSigFilter] = useState<SigFilter>("all");
   const [entityFilter, setEntityFilter] = useState<string | null>(null);
   const [newestFirst, setNewestFirst] = useState(false);
@@ -527,10 +530,23 @@ export function TimelineView() {
         </div>
       </header>
 
-      {/* 2-Zone Chronological Stage: Continuous Vertical Spine + Dossier & Evergreen Reference Drawer */}
+      {/* Plan 110: Interactive Horizontal Chronology Track above Split Dossier Stage */}
+      <HorizontalTimelineTrack
+        entries={spineEntries}
+        activeKey={activeSpine?.key ?? null}
+        onSelectKey={(key) => {
+          setSelectedEvergreen(null);
+          setSelectedKey(key);
+        }}
+        dotClassForLane={(lane) =>
+          LANE_META[lane as LaneKey]?.dotClass ?? "bg-accent"
+        }
+      />
+
+      {/* 2-Zone Chronological Stage: Focused Window List + Preserved Editorial Dossier */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
-        {/* Left: Continuous Chronological Spine */}
-        <section className="lg:w-[46%] xl:w-[48%] border-b lg:border-b-0 lg:border-r border-hairline bg-surface-inset/75 overflow-y-auto px-4 py-4 shrink-0">
+        {/* Left: Compact Focused-Window List (replaces 343-item vertical marathon scroll) */}
+        <section className="lg:w-[34%] xl:w-[32%] border-b lg:border-b-0 lg:border-r border-hairline bg-surface-inset/75 overflow-y-auto px-3.5 py-3 shrink-0">
           {searchingCrossRef && (
             <div className="mb-3 px-3 py-1.5 border border-accent/40 bg-accent/10 text-micro font-mono-tabular text-accent-hi uppercase">
               Plotting cross-archive matches for &quot;{effectiveSearchTerm}&quot;...
@@ -545,58 +561,66 @@ export function TimelineView() {
                 ? loadErr
                 : "No dated events match the active search or era filter."}
             </div>
-          ) : (
-            <div className="relative pl-5 border-l border-line-strong/70 space-y-1.5">
-              {spineEntries.map((item, idx) => {
-                const isSelected = !selectedEvergreen && activeSpine?.key === item.key;
-                const prevYear = idx > 0 ? spineEntries[idx - 1].year : null;
-                const showYearHeader = prevYear !== item.year;
-                const laneMeta = LANE_META[item.lane];
-                return (
-                  <div key={item.key}>
-                    {showYearHeader && (
-                      <div className="relative -ml-5 pl-5 pt-2 pb-1 flex items-center gap-2 font-mono-tabular text-micro uppercase tracking-[0.16em] text-ink-tertiary">
-                        <span className="w-2 h-2 -ml-[25px] bg-surface-canvas border border-line-strong rotate-45 shrink-0" />
-                        <span className="text-ink font-semibold">{item.year}</span>
-                        <span className="flex-1 h-px bg-hairline/70" />
-                      </div>
-                    )}
+          ) : (() => {
+            const activeIdx = spineEntries.findIndex((e) => e.key === activeSpine?.key);
+            const windowSlice = showAllInList
+              ? { items: spineEntries, startIndex: 0, endIndex: spineEntries.length - 1, total: spineEntries.length }
+              : sliceFocusedWindow(spineEntries, activeIdx, 12);
+            const showLaneBadge = enabledLanes.size > 1;
+            return (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-hairline/70 text-micro font-mono-tabular text-ink-tertiary">
+                  <span>
+                    Focus Window {windowSlice.startIndex + 1}–{windowSlice.endIndex + 1} of {windowSlice.total}
+                  </span>
+                  {spineEntries.length > 25 && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setSelectedEvergreen(null);
-                        setSelectedKey(item.key);
-                      }}
-                      className={`relative w-full text-left px-3.5 py-2.5 border transition-colors cursor-pointer ${
-                        isSelected
-                          ? "border-accent bg-accent/14"
-                          : "border-transparent hover:border-hairline hover:bg-surface-panel/80"
-                      }`}
+                      onClick={() => setShowAllInList((v) => !v)}
+                      className="text-accent-hi hover:underline cursor-pointer"
                     >
-                      <span
-                        className={`w-2 h-2 rounded-full absolute -left-[25px] top-3.5 ${
-                          item.milestone
-                            ? sigBadge(item.milestone.significance).dot
-                            : laneMeta.dotClass
-                        }`}
-                      />
-                      <div className="flex items-center justify-between gap-2 text-micro font-mono-tabular uppercase">
-                        <span className="text-accent-hi font-semibold truncate">
-                          {item.dateLabel}
-                        </span>
-                        <span className={`px-1.5 py-0.2 border shrink-0 ${laneMeta.badgeClass}`}>
-                          {laneMeta.label}
-                        </span>
-                      </div>
-                      <div className="text-xs font-medium text-ink mt-0.5 line-clamp-2">
-                        {item.title}
-                      </div>
+                      {showAllInList ? "Focus Window" : "Show All"}
                     </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+                  )}
+                </div>
+                <div className="space-y-1">
+                  {windowSlice.items.map((item) => {
+                    const isSelected = !selectedEvergreen && activeSpine?.key === item.key;
+                    const laneMeta = LANE_META[item.lane];
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => {
+                          setSelectedEvergreen(null);
+                          setSelectedKey(item.key);
+                        }}
+                        className={`w-full text-left px-3 py-2 border-l-2 transition-colors cursor-pointer ${
+                          isSelected
+                            ? "border-l-accent bg-accent/14 text-ink"
+                            : "border-l-transparent hover:bg-surface-panel/80 text-ink-secondary hover:text-ink"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-micro font-mono-tabular uppercase">
+                          <span className="text-accent-hi font-semibold truncate">
+                            {item.dateLabel}
+                          </span>
+                          {showLaneBadge && (
+                            <span className={`px-1 border shrink-0 ${laneMeta.badgeClass}`}>
+                              {laneMeta.label}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs font-medium text-ink mt-0.5 line-clamp-2">
+                          {item.title}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
         </section>
 
         {/* Right: Calm Editorial Event Dossier + Evergreen Reference Drawer */}

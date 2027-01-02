@@ -1,7 +1,7 @@
 ---
 id: "112"
 title: "System Asset Ledger: Body-Grouped Architectural Manifest & Inspector"
-status: planned
+status: done
 target_version: "v2.2"
 priority: P1
 ai_connectivity: none

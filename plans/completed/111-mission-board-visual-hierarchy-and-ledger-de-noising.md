@@ -1,7 +1,7 @@
 ---
 id: "111"
 title: "Mission Board Visual Hierarchy & Contract Ledger De-Noising"
-status: planned
+status: done
 target_version: "v2.2"
 priority: P1
 ai_connectivity: none

@@ -1,7 +1,7 @@
 ---
 id: "110"
 title: "Horizontal Animated Lore Timeline & Interactive Chronology Scrubber"
-status: planned
+status: done
 target_version: "v2.2"
 priority: P1
 ai_connectivity: none

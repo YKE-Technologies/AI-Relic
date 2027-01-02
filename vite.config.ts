@@ -75,6 +75,9 @@ function scanDevFontPacks(tempRoot: string): DevFontEntry[] {
 
 function inferPlanJumpTargets(planNum: number, body: string): Array<{ label: string; view?: string; settingsTab?: string }> {
   const byPlan: Record<number, Array<{ label: string; view?: string; settingsTab?: string }>> = {
+    112: [{ label: "System Economy", view: "economy" }],
+    111: [{ label: "Mission Board", view: "missions" }],
+    110: [{ label: "Unified Timeline", view: "timeline" }],
     106: [{ label: "Carriers (Fleet)", view: "carriers" }, { label: "Trade (Economy)", view: "trade" }, { label: "Engineering (Ops)", view: "engineering" }],
     105: [{ label: "Updates & Channels", settingsTab: "general" }],
     104: [{ label: "Dashboard", view: "dashboard" }, { label: "Diagnostics", settingsTab: "diagnostics" }],

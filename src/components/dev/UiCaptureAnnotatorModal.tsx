@@ -189,6 +189,7 @@ export function UiCaptureAnnotatorModal({
 }: UiCaptureAnnotatorModalProps) {
   const [items, setItems] = useState<UiReviewSnapshotInfo[]>([]);
   const [pageFilter, setPageFilter] = useState<"all" | "page">("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "open" | "shipped">("all");
   const [selectedStem, setSelectedStem] = useState<string | null>(initialStem);
   const [detail, setDetail] = useState<UiReviewSnapshotDetail | null>(null);
   const [loadingList, setLoadingList] = useState(false);
@@ -523,14 +524,24 @@ export function UiCaptureAnnotatorModal({
     await refreshList(selectedStem === stem ? null : selectedStem);
   };
 
+  const isSnapshotShipped = (item: UiReviewSnapshotInfo) =>
+    /^\[SHIPPED\]/i.test(item.notePreview ?? "");
+
   const activeViewNorm = activeView?.trim().toLowerCase() ?? "";
-  const pageItemsCount = activeViewNorm
-    ? items.filter((i) => i.viewName.toLowerCase() === activeViewNorm).length
-    : 0;
-  const visibleItems =
+  const pageScopedItems =
     pageFilter === "page" && activeViewNorm
       ? items.filter((i) => i.viewName.toLowerCase() === activeViewNorm)
       : items;
+  const pageItemsCount = activeViewNorm
+    ? items.filter((i) => i.viewName.toLowerCase() === activeViewNorm).length
+    : 0;
+  const shippedCount = pageScopedItems.filter(isSnapshotShipped).length;
+  const openCount = pageScopedItems.length - shippedCount;
+  const visibleItems = pageScopedItems.filter((item) => {
+    if (statusFilter === "shipped") return isSnapshotShipped(item);
+    if (statusFilter === "open") return !isSnapshotShipped(item);
+    return true;
+  });
   const selectedItemInfo = items.find((i) => i.stem === selectedStem) ?? null;
 
   if (!open) return null;
@@ -660,6 +671,33 @@ export function UiCaptureAnnotatorModal({
             </div>
           )}
 
+          <div className="px-2.5 py-1.5 border-b border-hairline flex items-center gap-1 font-mono-tabular text-micro">
+            {(
+              [
+                ["all", `All (${pageScopedItems.length})`],
+                ["open", `Open (${openCount})`],
+                ["shipped", `Shipped (${shippedCount})`],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setStatusFilter(key)}
+                className={`flex-1 px-1.5 py-1 border uppercase cursor-pointer ${
+                  statusFilter === key
+                    ? key === "shipped"
+                      ? "border-status-complete/60 bg-status-complete/15 text-status-complete"
+                      : key === "open"
+                        ? "border-status-active/60 bg-status-active/15 text-status-active"
+                        : "border-accent/60 bg-accent/15 text-accent-hi"
+                    : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
           <div className="flex-1 overflow-y-auto p-2 space-y-1">
             {visibleItems.length === 0 ? (
               <div className="p-3 text-caption font-mono-tabular text-ink-tertiary leading-relaxed">
@@ -670,6 +708,7 @@ export function UiCaptureAnnotatorModal({
             ) : (
               visibleItems.map((item) => {
                 const active = item.stem === selectedStem;
+                const shipped = isSnapshotShipped(item);
                 return (
                   <div
                     key={item.stem}
@@ -685,6 +724,16 @@ export function UiCaptureAnnotatorModal({
                         {item.viewName}
                       </span>
                       <div className="flex items-center gap-1 shrink-0">
+                        <span
+                          title={shipped ? "Implemented / Shipped" : "Open / Unimplemented"}
+                          className={`px-1 text-micro uppercase border ${
+                            shipped
+                              ? "border-status-complete/60 bg-status-complete/15 text-status-complete"
+                              : "border-status-active/60 bg-status-active/15 text-status-active"
+                          }`}
+                        >
+                          {shipped ? "Shipped" : "Open"}
+                        </span>
                         {item.hasNotes && (
                           <span
                             title="Has attached page note"

@@ -238,7 +238,7 @@ function MissionCard({
 
   return (
     <article
-      className={`bg-surface-canvas border p-3 flex flex-col justify-between gap-2 font-mono-tabular transition-colors ${
+      className={`group bg-surface-canvas border p-3 flex flex-col justify-between gap-2 font-mono-tabular transition-colors ${
         isFullyDelivered
           ? "border-status-complete/45 border-l-2 border-l-status-complete"
           : mission.status === "active"
@@ -246,10 +246,10 @@ function MissionCard({
             : "border-hairline opacity-90 hover:opacity-100"
       }`}
     >
-      {/* Top row: Non-wrapping 2-zone header (left title/meta, right icon-first actions) */}
+      {/* Top row: 3-tier hierarchy (Title + single status badge on left, quiet hover actions on right) */}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-semibold text-ink">
               {mission.localisedName || mission.name || `Mission #${mission.missionId}`}
             </span>
@@ -258,19 +258,6 @@ function MissionCard({
                 className={`px-1.5 py-0.5 text-micro uppercase border ${statusTone(mission.status)}`}
               >
                 {mission.status}
-              </span>
-            )}
-            <span className="px-1.5 py-0.5 text-micro uppercase border border-hairline bg-surface-panel text-ink-secondary">
-              {cls.shape !== "Contract" ? cls.shape : cls.category}
-            </span>
-            {cls.bgsStateTag && (
-              <span className="px-1.5 py-0.5 text-micro uppercase border border-accent/40 bg-accent/10 text-accent-hi">
-                {cls.bgsStateTag}
-              </span>
-            )}
-            {mission.wing && (
-              <span className="px-1.5 py-0.5 text-micro uppercase border border-accent/55 bg-accent/15 text-accent-hi">
-                Wing
               </span>
             )}
             {isFullyDelivered && (
@@ -287,6 +274,15 @@ function MissionCard({
                 <span>{exp.label}</span>
               </span>
             )}
+            <span className="text-micro uppercase text-ink-tertiary">
+              {[
+                cls.shape !== "Contract" ? cls.shape : cls.category,
+                cls.bgsStateTag,
+                mission.wing ? "Wing" : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
           </div>
 
           {/* Faction Ties + Route */}
@@ -552,13 +548,13 @@ function MissionCard({
         )}
       </div>
 
-      {/* Completed Faction Effects */}
+      {/* Completed Faction Effects (de-boxed inline rows) */}
       {mission.effects.length > 0 && (
-        <div className="pt-1 border-t border-hairline/60 flex flex-wrap gap-1.5 text-micro">
+        <div className="pt-1.5 border-t border-hairline/50 flex flex-wrap gap-x-4 gap-y-1 text-micro">
           {mission.effects.map((ef, idx) => (
             <div
               key={`${ef.faction}-${ef.systemAddress ?? 0}-${idx}`}
-              className="px-2 py-0.5 border border-hairline bg-surface-panel inline-flex flex-wrap items-center gap-1.5"
+              className="inline-flex flex-wrap items-center gap-1.5"
             >
               <button
                 type="button"
@@ -610,6 +606,8 @@ export function MissionsPage() {
   const [factionFilter, setFactionFilter] = useState<string>("");
   const [systemFilter, setSystemFilter] = useState<string>("");
   const [historyQuery, setHistoryQuery] = useState<string>("");
+  const [historyViewMode, setHistoryViewMode] = useState<"ledger" | "cards">("ledger");
+  const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
   const [activeSort, setActiveSort] = useState<ActiveSortKey>("expiry");
   const [activeGroup, setActiveGroup] = useState<ActiveGroupMode>("flat");
   const [wingOnly, setWingOnly] = useState<boolean>(false);
@@ -1505,6 +1503,23 @@ export function MissionsPage() {
                     ))}
                   </select>
 
+                  <div className="inline-flex border border-hairline bg-surface-canvas text-micro uppercase">
+                    {(["ledger", "cards"] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => setHistoryViewMode(mode)}
+                        className={`px-2 py-1 cursor-pointer ${
+                          historyViewMode === mode
+                            ? "bg-accent/20 text-accent-hi font-semibold"
+                            : "text-ink-secondary hover:text-ink"
+                        }`}
+                      >
+                        {mode}
+                      </button>
+                    ))}
+                  </div>
+
                   {historyCounts.failed + historyCounts.abandoned > 0 && (
                     <button
                       type="button"
@@ -1569,6 +1584,142 @@ export function MissionsPage() {
                       Restore Hidden ({hiddenHistoryCount})
                     </button>
                   )}
+                </div>
+              ) : historyViewMode === "ledger" ? (
+                <div className="border border-hairline bg-surface-canvas overflow-x-auto">
+                  <table className="w-full text-left font-mono-tabular text-caption border-collapse">
+                    <thead className="sticky top-0 z-10 bg-surface-panel border-b border-hairline text-micro uppercase tracking-wider text-ink-tertiary">
+                      <tr>
+                        <th className="px-3 py-2 font-normal w-24">Status</th>
+                        <th className="px-3 py-2 font-normal">Contract</th>
+                        <th className="px-3 py-2 font-normal">Issuer &amp; Route</th>
+                        <th className="px-3 py-2 font-normal text-right">Payout</th>
+                        <th className="px-3 py-2 font-normal">BGS Impact</th>
+                        <th className="px-3 py-2 font-normal text-right">Closed</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-hairline/60">
+                      {historyMissions.map((m) => {
+                        const cls = classifyMission(m);
+                        const isExpanded = expandedHistoryId === m.missionId;
+                        const statusDot =
+                          m.status === "complete"
+                            ? "bg-status-complete"
+                            : m.status === "failed"
+                              ? "bg-status-critical"
+                              : "bg-status-active";
+                        return (
+                          <tr
+                            key={m.missionId}
+                            onClick={() =>
+                              setExpandedHistoryId(isExpanded ? null : m.missionId)
+                            }
+                            className={`cursor-pointer transition-colors ${
+                              isExpanded
+                                ? "bg-accent/10"
+                                : "hover:bg-surface-hover/60"
+                            }`}
+                          >
+                            <td className="px-3 py-2 align-top whitespace-nowrap">
+                              <span className="inline-flex items-center gap-1.5 text-micro uppercase text-ink-secondary">
+                                <span className={`w-1.5 h-1.5 rounded-full ${statusDot}`} />
+                                <span>{m.status}</span>
+                              </span>
+                            </td>
+                            <td className="px-3 py-2 align-top">
+                              <div className="text-xs font-medium text-ink">
+                                {m.localisedName || m.name || `Mission #${m.missionId}`}
+                              </div>
+                              <div className="text-micro text-ink-tertiary">
+                                {[cls.shape !== "Contract" ? cls.shape : cls.category, m.wing ? "Wing" : null]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </div>
+                              {isExpanded && (
+                                <div
+                                  className="mt-2 pt-2 border-t border-hairline/60 space-y-1.5 text-micro"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  {m.effects.length > 0 && (
+                                    <div className="flex flex-wrap gap-x-3 gap-y-1">
+                                      {m.effects.map((ef, idx) => (
+                                        <span key={idx} className="text-ink-secondary">
+                                          <button
+                                            type="button"
+                                            onClick={() => handleOpenFaction()}
+                                            className="text-accent-hi hover:underline cursor-pointer"
+                                          >
+                                            {ef.faction}
+                                          </button>
+                                          {ef.systemName ? ` (${ef.systemName})` : ""}
+                                          {ef.influence ? ` INF ${ef.influence}` : ""}
+                                          {ef.reputation ? ` REP ${ef.reputation}` : ""}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                  <div className="flex items-center gap-2 pt-1">
+                                    {(m.destinationSystem || m.originSystem) && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleFocusSystem(m.destinationSystem || m.originSystem!)
+                                        }
+                                        className="px-2 py-0.5 border border-hairline bg-surface-panel text-ink-secondary hover:text-accent-hi cursor-pointer"
+                                      >
+                                        Focus System
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => dismissMissionIds([m.missionId])}
+                                      className="px-2 py-0.5 border border-hairline bg-surface-panel text-ink-secondary hover:text-status-warning cursor-pointer"
+                                    >
+                                      Dismiss Row
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 align-top text-micro text-ink-secondary">
+                              {m.faction && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleOpenFaction();
+                                  }}
+                                  className="text-accent-hi hover:underline cursor-pointer block truncate max-w-[220px]"
+                                >
+                                  {m.faction}
+                                </button>
+                              )}
+                              <div className="text-ink-tertiary truncate max-w-[260px]">
+                                {m.originSystem ?? "--"}
+                                {m.destinationSystem ? ` -> ${m.destinationSystem}` : ""}
+                              </div>
+                            </td>
+                            <td className="px-3 py-2 align-top text-right whitespace-nowrap text-status-complete">
+                              {m.reward != null && m.reward > 0
+                                ? `${Math.round(m.reward).toLocaleString()} Cr`
+                                : "--"}
+                            </td>
+                            <td className="px-3 py-2 align-top text-micro whitespace-nowrap text-ink-secondary">
+                              {[
+                                m.influence ? `INF ${m.influence}` : null,
+                                m.reputation ? `REP ${m.reputation}` : null,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ") || "--"}
+                            </td>
+                            <td className="px-3 py-2 align-top text-right whitespace-nowrap text-micro text-ink-tertiary">
+                              {m.closedAt ? shortDate(m.closedAt) : "--"}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-2.5">

@@ -6,6 +6,7 @@ import {
 } from "./StationEconomiesPanel";
 import { ColonySlidersPanel } from "./ColonySlidersPanel";
 import { FinanceBankPanel } from "./FinanceBankPanel";
+import { SystemAssetManifest } from "./SystemAssetManifest";
 import {
   AlertTriangle,
   Building2,
@@ -384,126 +385,20 @@ export function EconomyPage() {
           </button>
 
           {!sec.isCollapsed("asset_ledger") && (
-            <div className="p-3.5 overflow-x-auto">
-              {statSplit.ledger.length === 0 ? (
-                <div className="bg-surface-canvas border border-hairline p-3 text-xs font-mono-tabular text-ink-secondary">
-                  No built, observed, or planned {activeSystemName} assets recorded yet.
-                </div>
-              ) : (
-                <table className="w-full text-left border-collapse font-mono-tabular text-caption">
-                  <thead className="text-micro text-ink-secondary uppercase border-b border-hairline">
-                    <tr>
-                      <th className="py-1.5 pr-2">Asset</th>
-                      <th className="py-1.5 px-2 w-24">Body</th>
-                      <th className="py-1.5 px-2 w-24">Origin</th>
-                      <th className="py-1.5 px-2">Facility Type (Stat Profile)</th>
-                      <th className="py-1.5 px-1.5 text-right w-10">DEV</th>
-                      <th className="py-1.5 px-1.5 text-right w-10">TEC</th>
-                      <th className="py-1.5 px-1.5 text-right w-10">WLT</th>
-                      <th className="py-1.5 px-1.5 text-right w-10">SOL</th>
-                      <th className="py-1.5 px-1.5 text-right w-10">SEC</th>
-                      <th className="py-1.5 pl-1.5 text-right w-10">POP</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-hairline/50">
-                    {statSplit.ledger.map((row) => {
-                      const body =
-                        row.bodyId != null ? bodyById.get(row.bodyId) : undefined;
-                      const fmt = (n: number) => (n > 0 ? `+${n}` : `${n}`);
-                      return (
-                        <tr key={row.key} className="hover:bg-surface-elevated/50">
-                          <td className="py-1.5 pr-2 text-ink font-medium">
-                            <span>{row.name}</span>
-                            <span className="ml-1.5 text-micro text-ink-secondary uppercase">
-                              [{row.slotKind === "orbital" ? "ORB" : "SURF"}]
-                            </span>
-                          </td>
-                          <td className="py-1.5 px-2 text-ink-secondary whitespace-nowrap">
-                            {body ? (
-                              <button
-                                type="button"
-                                onClick={() => handleFocusBody(body.bodyId)}
-                                className="text-accent-hi hover:underline cursor-pointer"
-                              >
-                                {shortBodyLabel(body.name, activeSystemName)}
-                              </button>
-                            ) : (
-                              "Unlinked"
-                            )}
-                          </td>
-                          <td className="py-1.5 px-2 whitespace-nowrap">
-                            <span
-                              className={`px-1 py-0.25 text-micro uppercase border ${
-                                row.origin === "retroactive"
-                                  ? "border-status-active/45 bg-status-active/12 text-status-active"
-                                  : row.state === "built"
-                                    ? "border-status-complete/45 bg-status-complete/12 text-status-complete"
-                                    : "border-accent/45 bg-accent/12 text-accent-hi"
-                              }`}
-                            >
-                              {row.origin === "retroactive"
-                                ? `RETRO · ${row.state}`
-                                : row.state}
-                            </span>
-                          </td>
-                          <td className="py-1.5 px-2">
-                            {row.origin === "retroactive" && catalog ? (
-                              <select
-                                aria-label={`Override facility type for ${row.name}`}
-                                value={row.facilityKey}
-                                onChange={(e) =>
-                                  setRetroOverrides((prev) => ({
-                                    ...prev,
-                                    [row.key]: e.target.value,
-                                  }))
-                                }
-                                className="bg-surface-canvas border border-hairline px-1.5 py-0.5 text-micro text-ink max-w-[270px] cursor-pointer"
-                              >
-                                {catalog.facilities
-                                  .filter((f) => f.location === row.slotKind)
-                                  .map((f) => (
-                                    <option key={f.key} value={f.key}>
-                                      T{f.tier} {f.name}
-                                    </option>
-                                  ))}
-                              </select>
-                            ) : (
-                              <span className="text-ink-secondary">
-                                {row.facilityName}
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-1.5 px-1.5 text-right text-status-complete">
-                            {fmt(row.stats.developmentLevel)}
-                          </td>
-                          <td className="py-1.5 px-1.5 text-right text-accent-hi">
-                            {fmt(row.stats.techLevel)}
-                          </td>
-                          <td className="py-1.5 px-1.5 text-right text-ink">
-                            {fmt(row.stats.wealth)}
-                          </td>
-                          <td className="py-1.5 px-1.5 text-right text-ink">
-                            {fmt(row.stats.standardOfLiving)}
-                          </td>
-                          <td
-                            className={`py-1.5 px-1.5 text-right ${
-                              row.stats.security < 0
-                                ? "text-status-warning"
-                                : "text-ink"
-                            }`}
-                          >
-                            {fmt(row.stats.security)}
-                          </td>
-                          <td className="py-1.5 pl-1.5 text-right text-ink">
-                            {fmt(row.stats.population)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              )}
-            </div>
+            <SystemAssetManifest
+              rows={statSplit.ledger}
+              activeSystemName={activeSystemName}
+              resolveBodyLabel={(bodyId) => {
+                const body = bodyId != null ? bodyById.get(bodyId) : undefined;
+                return body ? shortBodyLabel(body.name, activeSystemName) : "Unlinked";
+              }}
+              onFocusBody={handleFocusBody}
+              onOpenPlanning={() => setActiveView("planning")}
+              catalogFacilities={catalog?.facilities}
+              onOverrideRetroFacility={(rowKey, facilityKey) =>
+                setRetroOverrides((prev) => ({ ...prev, [rowKey]: facilityKey }))
+              }
+            />
           )}
         </section>
         </>
