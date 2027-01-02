@@ -6,6 +6,13 @@
   --relic-font-mono: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
   --relic-font-prose: "Segoe UI Variable Text", "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
   --relic-font-scale: 1;
+  /* Plan 92 Pillar 7: Proportional UI Element Scale (independent of WebGL 3D canvases) */
+  --relic-elem-scale: 1;
+  --relic-header-h: calc(48px * var(--relic-elem-scale));
+  --relic-footer-h: calc(32px * var(--relic-elem-scale));
+  --relic-navrail-w: calc(208px * var(--relic-elem-scale));
+  --relic-ctrl-h-sm: calc(28px * var(--relic-elem-scale));
+  --relic-ctrl-h-md: calc(34px * var(--relic-elem-scale));
   --map-space-bg: #07090e;
   --relic-accent: #3b9eff;
   --relic-accent-hi: #6cc6ff;

@@ -11,6 +11,7 @@ import {
   sanitizeAppearanceConfig,
 } from "./lib/appearance/appearanceConfig";
 import { applyAppearanceTokens } from "./lib/appearance/colorEngine";
+import { applyElementScale, loadElementScale } from "./lib/display/elementScale";
 import { loadAppearanceConfig, saveAppearanceConfig } from "./lib/ipc";
 
 installGlobalErrorHandlers();
@@ -19,6 +20,7 @@ installGlobalErrorHandlers();
 // followed by async reconciliation with `%APPDATA%\YTEC\AI-Relic\appearance.json`.
 const bootAppearance = loadCachedAppearanceConfig() ?? DEFAULT_APPEARANCE_CONFIG;
 applyAppearanceTokens(bootAppearance);
+applyElementScale(loadElementScale());
 
 void loadAppearanceConfig()
   .then((res) => {

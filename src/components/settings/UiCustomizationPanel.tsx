@@ -3,6 +3,12 @@ import { Crosshair, Monitor, Palette, RotateCcw, Sliders, Sparkles, Type, ZoomIn
 import { Badge, Button, Panel, StatReadout } from "../ui";
 import { AppearanceStudioSection } from "./AppearanceStudioSection";
 import {
+  applyElementScale,
+  ELEMENT_SCALE_OPTIONS,
+  loadElementScale,
+  type ElementScaleValue,
+} from "../../lib/display/elementScale";
+import {
   COCKPIT_CURSOR_PRESETS,
   resolveEffectiveCursorMode,
 } from "../../lib/cursors/cockpitCursors";
@@ -81,6 +87,9 @@ export function UiCustomizationPanel() {
   );
   const [typeface, setTypeface] = useState<UiTypefaceId>(() =>
     loadTypefacePref()
+  );
+  const [elemScale, setElemScale] = useState<ElementScaleValue>(() =>
+    loadElementScale()
   );
   const [proseMono, setProseMono] = useState<boolean>(() =>
     loadProseMonoPref()
@@ -377,6 +386,33 @@ export function UiCustomizationPanel() {
           <p className="text-caption font-sans text-ink-muted">
             Uses native WebView2 proportional zoom so every text size, table column, and icon scales uniformly per monitor. Dragging YKE Network between displays automatically switches profiles.
           </p>
+        </div>
+
+        {/* Plan 92 Pillar 7: Proportional UI Element Scale (independent of 3D WebGL canvases) */}
+        <div className="space-y-1.5 pt-2 border-t border-hairline/70">
+          <div className="flex items-center justify-between text-caption uppercase tracking-[0.14em] text-ink-secondary">
+            <span>Element Proportion Scale</span>
+            <span className="text-accent-hi">{Math.round(elemScale * 100)}%</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {ELEMENT_SCALE_OPTIONS.map((scale) => (
+              <button
+                key={scale}
+                type="button"
+                onClick={() => {
+                  setElemScale(scale);
+                  applyElementScale(scale);
+                }}
+                className={`px-2 py-1 text-caption border cursor-pointer ${
+                  elemScale === scale
+                    ? "border-accent/60 bg-accent/15 text-accent-hi"
+                    : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
+                }`}
+              >
+                {Math.round(scale * 100)}%
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Density, Table Ergonomics, and NavRail Mode */}

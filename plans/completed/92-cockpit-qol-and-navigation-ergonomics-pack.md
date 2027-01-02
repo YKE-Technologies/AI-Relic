@@ -1,7 +1,7 @@
 ---
 id: 92
 title: "General QoL & Cockpit Ergonomics Pack: Mouse 4/5 History, Quick Jump Palette, Clipboard Flow & Multi-Monitor Polish"
-status: in-progress
+status: done
 target_version: v2.0.1
 priority: P2
 ai_connectivity: none

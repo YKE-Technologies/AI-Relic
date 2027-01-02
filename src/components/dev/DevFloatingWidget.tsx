@@ -3,6 +3,7 @@ import {
   Bell,
   Camera,
   Check,
+  FileCheck2,
   GripVertical,
   Images,
   LayoutGrid,
@@ -49,6 +50,14 @@ const FontAuditionLabModal = IS_DEV_BRIDGE_BUILD
   ? lazy(() =>
       import("./FontAuditionLabModal").then((m) => ({
         default: m.FontAuditionLabModal,
+      }))
+    )
+  : null;
+
+const DevChangelogModal = IS_DEV_BRIDGE_BUILD
+  ? lazy(() =>
+      import("./DevChangelogModal").then((m) => ({
+        default: m.DevChangelogModal,
       }))
     )
   : null;
@@ -271,6 +280,7 @@ export function DevFloatingWidget() {
   const [annotatorOpen, setAnnotatorOpen] = useState(false);
   const [annotatorStem, setAnnotatorStem] = useState<string | null>(null);
   const [fontLabOpen, setFontLabOpen] = useState(false);
+  const [changelogOpen, setChangelogOpen] = useState(false);
   const [xrayOn, setXrayOn] = useState(() => isLayoutXrayEnabled());
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState("");
@@ -701,6 +711,19 @@ export function DevFloatingWidget() {
                   {xrayOn ? "ON" : "OFF"}
                 </span>
               </button>
+              {DevChangelogModal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExpanded(false);
+                    setChangelogOpen(true);
+                  }}
+                  className="w-full px-2.5 py-1.5 text-left text-ink hover:bg-surface-hover hover:text-status-complete flex items-center gap-2 cursor-pointer"
+                >
+                  <FileCheck2 className="w-3.5 h-3.5 text-status-complete" />
+                  <span>Review Changelog (By Plan)</span>
+                </button>
+              )}
               {FontAuditionLabModal && (
                 <button
                   type="button"
@@ -834,6 +857,15 @@ export function DevFloatingWidget() {
           <FontAuditionLabModal
             open={fontLabOpen}
             onClose={() => setFontLabOpen(false)}
+          />
+        </Suspense>
+      )}
+
+      {changelogOpen && DevChangelogModal && (
+        <Suspense fallback={null}>
+          <DevChangelogModal
+            open={changelogOpen}
+            onClose={() => setChangelogOpen(false)}
           />
         </Suspense>
       )}

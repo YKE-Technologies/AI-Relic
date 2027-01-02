@@ -721,6 +721,11 @@ pub fn run() {
             commands::set_update_channel,
             commands::check_for_app_update,
             commands::install_app_update,
+            // Plan 92: Cockpit QoL (Always-on-Top pin & Local Directories status).
+            commands::set_window_always_on_top,
+            commands::get_window_always_on_top,
+            commands::get_local_directories_status,
+            commands::open_local_directory,
         ])
         .build(tauri::generate_context!())
         .expect("error while building YKE Network Tauri application")

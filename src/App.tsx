@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useRef } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import {
   adaptWindowToDisplay,
   distributeMissingChannelKeys,
@@ -6,6 +6,7 @@ import {
   getRealtimeAuthTicket,
   listDisplays,
   setUiZoom,
+  setWindowAlwaysOnTop,
   subscribeAiCoreStatusEvents,
   subscribeDisplayChanged,
   subscribeJournalPushEvents,
@@ -28,6 +29,9 @@ import {
   WelcomeSignInModal,
 } from "./components/shell/WelcomeSignInModal";
 import { FirstRunGuideCard } from "./components/shell/FirstRunGuideCard";
+import { QuickJumpPalette } from "./components/shell/QuickJumpPalette";
+import { ShortcutsCheatSheetModal } from "./components/shell/ShortcutsCheatSheetModal";
+import { dispatchTopEscape } from "./lib/shell/escapeStack";
 import { diffSnapshotsForEvents } from "./lib/notifications/events";
 import { evaluateConstructionPlan } from "./lib/trailblazers/planner";
 import { installSoundEngineListener } from "./lib/notifications/soundEngine";
@@ -288,6 +292,47 @@ export function App() {
   const syncLivePresence = useAppStore((s) => s.syncLivePresence);
   const pushToastEvent = useToastStore((s) => s.pushEvent);
   const prevSnapshotRef = useRef<typeof snapshot>(null);
+  const [quickJumpOpen, setQuickJumpOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [alwaysOnTop, setAlwaysOnTop] = useState(false);
+
+  // Plan 92 Pillars 2, 4A, 5, 6: Global Ctrl+P Quick Jump, ? Shortcuts, Ctrl+Shift+T Pin, Esc stack
+  useEffect(() => {
+    const onPlan92Key = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "p") {
+        e.preventDefault();
+        setQuickJumpOpen((v) => !v);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "t") {
+        e.preventDefault();
+        setAlwaysOnTop((prev) => {
+          const next = !prev;
+          void setWindowAlwaysOnTop(next);
+          return next;
+        });
+        return;
+      }
+      if (e.key === "Escape") {
+        if (dispatchTopEscape()) {
+          e.preventDefault();
+          return;
+        }
+      }
+      if (
+        e.key === "?" &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !isTypingTarget(e.target)
+      ) {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onPlan92Key);
+    return () => window.removeEventListener("keydown", onPlan92Key);
+  }, []);
 
   // Plan 92 Pillar 1: keep sub-tab navigation synced into browser-style history + restore per-page scroll position
   const prevScrollKeyRef = useRef<string>(buildPageScrollKey("dashboard", null));
@@ -784,6 +829,19 @@ export function App() {
               <SettingsPage />
             </Suspense>
           )}
+
+          {/* Plan 92 Pillars 2 & 6: Zero-AI Quick Jump Palette (Ctrl+P) & Live Shortcuts (?) */}
+          <QuickJumpPalette
+            open={quickJumpOpen}
+            onClose={() => setQuickJumpOpen(false)}
+            onOpenShortcuts={() => setShortcutsOpen(true)}
+            alwaysOnTop={alwaysOnTop}
+            onToggleAlwaysOnTop={() => setAlwaysOnTop((v) => !v)}
+          />
+          <ShortcutsCheatSheetModal
+            open={shortcutsOpen}
+            onClose={() => setShortcutsOpen(false)}
+          />
 
           {/* Plan 80 (M80.3): Global contextual Squadron Comms drawer (outside <AiGate>, Zero-AI safe) */}
           <CommsDrawer />

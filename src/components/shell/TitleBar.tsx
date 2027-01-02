@@ -12,6 +12,7 @@ import {
   LogIn,
   LogOut,
   Minus,
+  Pin,
   Plus,
   RefreshCw,
   Square,
@@ -28,10 +29,13 @@ import {
   VolumeX,
 } from "lucide-react";
 import {
+  getWindowAlwaysOnTop,
   isTauriRuntime,
   refreshActiveSystemAstrometry,
+  setWindowAlwaysOnTop,
   signOutYtec,
 } from "../../lib/ipc";
+import { IconTooltip } from "../ui";
 import {
   loadSoundEnginePrefs,
   saveSoundEnginePrefs,
@@ -73,6 +77,18 @@ export function TitleBar() {
   const updateCheck = useUpdaterStore((s) => s.checkResult);
   const dismissedUpdateVersion = useUpdaterStore((s) => s.dismissedVersion);
   const runUpdateCheck = useUpdaterStore((s) => s.runCheck);
+  const [alwaysOnTop, setAlwaysOnTop] = useState(false);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    void getWindowAlwaysOnTop().then(setAlwaysOnTop).catch(() => {});
+  }, []);
+
+  const handleToggleAlwaysOnTop = () => {
+    const next = !alwaysOnTop;
+    setAlwaysOnTop(next);
+    void setWindowAlwaysOnTop(next).catch(() => setAlwaysOnTop(!next));
+  };
   const availableUpdateVersion =
     updateCheck?.status === "available" &&
     updateCheck.availableVersion &&
@@ -878,6 +894,26 @@ export function TitleBar() {
             <span>Update v{availableUpdateVersion}</span>
           </button>
         )}
+
+        {/* Plan 92 Pillar 4A: Always-on-Top Pin (Ctrl+Shift+T) */}
+        <IconTooltip
+          label={alwaysOnTop ? "Unpin Window" : "Pin Always-on-Top"}
+          shortcut="Ctrl+Shift+T"
+          detail="Keep YKE Network above borderless Elite Dangerous"
+        >
+          <button
+            type="button"
+            onClick={handleToggleAlwaysOnTop}
+            aria-label={alwaysOnTop ? "Unpin Window" : "Pin Always-on-Top"}
+            className={`mr-2 p-1.5 border transition-colors cursor-pointer ${
+              alwaysOnTop
+                ? "border-accent/60 bg-accent/15 text-accent-hi"
+                : "border-hairline bg-surface-canvas text-ink-secondary hover:text-accent-hi hover:border-accent/60"
+            }`}
+          >
+            <Pin className="w-3.5 h-3.5" />
+          </button>
+        </IconTooltip>
 
         {/* UI Proportional Zoom Control (75%–200%, Ctrl+- / Ctrl+= / Ctrl+0) */}
         <div

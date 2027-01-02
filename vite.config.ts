@@ -73,9 +73,81 @@ function scanDevFontPacks(tempRoot: string): DevFontEntry[] {
   return entries;
 }
 
-/** Dev-only Vite middleware serving `.temp/FontPack*` for Plan 109 M109.1 auditioning. Never runs in `vite build`. */
+function inferPlanJumpTargets(planNum: number, body: string): Array<{ label: string; view?: string; settingsTab?: string }> {
+  const byPlan: Record<number, Array<{ label: string; view?: string; settingsTab?: string }>> = {
+    106: [{ label: "Carriers (Fleet)", view: "carriers" }, { label: "Trade (Economy)", view: "trade" }, { label: "Engineering (Ops)", view: "engineering" }],
+    105: [{ label: "Updates & Channels", settingsTab: "general" }],
+    104: [{ label: "Dashboard", view: "dashboard" }, { label: "Diagnostics", settingsTab: "diagnostics" }],
+    102: [{ label: "Timeline", view: "timeline" }, { label: "Codex", view: "codex" }, { label: "GalNet", view: "galnet" }, { label: "Beacons", view: "beacons" }],
+    98: [{ label: "Missions", view: "missions" }, { label: "Dashboard", view: "dashboard" }, { label: "Profile", view: "profile" }],
+    95: [{ label: "Comms", view: "comms" }],
+    94: [{ label: "Engineering", view: "engineering" }, { label: "Profile / Hangar", view: "profile" }, { label: "Factions", view: "factions" }, { label: "Commodities", view: "commodities" }],
+    93: [{ label: "Galactic Wiki", view: "wiki" }, { label: "Corporations", view: "corporations" }, { label: "GalNet", view: "galnet" }],
+    92: [{ label: "Keybinds & Nav", settingsTab: "keybinds" }, { label: "Appearance", settingsTab: "appearance" }, { label: "Local Directories", settingsTab: "general" }],
+    91: [{ label: "Appearance Studio", settingsTab: "appearance" }],
+  };
+  if (byPlan[planNum]) return byPlan[planNum];
+
+  const lower = body.toLowerCase();
+  const jumps: Array<{ label: string; view?: string; settingsTab?: string }> = [];
+  if (lower.includes("settings")) jumps.push({ label: "Settings", settingsTab: "general" });
+  if (lower.includes("comms")) jumps.push({ label: "Comms", view: "comms" });
+  if (lower.includes("hauling")) jumps.push({ label: "Hauling", view: "hauling" });
+  if (lower.includes("missions")) jumps.push({ label: "Missions", view: "missions" });
+  if (lower.includes("codex") || lower.includes("lore")) jumps.push({ label: "Timeline", view: "timeline" });
+  if (jumps.length === 0) jumps.push({ label: "Dashboard", view: "dashboard" });
+  return jumps;
+}
+
+function scanDevReviewChangelog(reviewsRoot: string) {
+  if (!fs.existsSync(reviewsRoot)) return [];
+  const entries: Array<{
+    planId: string;
+    planNum: number;
+    title: string;
+    reviewed: string;
+    status: string;
+    highlights: string[];
+    jumps: Array<{ label: string; view?: string; settingsTab?: string }>;
+  }> = [];
+
+  for (const item of fs.readdirSync(reviewsRoot, { withFileTypes: true })) {
+    if (!item.isFile() || !item.name.endsWith("-review.md")) continue;
+    const match = item.name.match(/^(\d+)-review\.md$/);
+    if (!match) continue;
+    const planId = match[1];
+    const planNum = Number(planId);
+    const raw = fs.readFileSync(path.join(reviewsRoot, item.name), "utf8");
+    const reviewedMatch = raw.match(/reviewed:\s*"?([^"\r\n]+)"?/i);
+    const statusMatch = raw.match(/status:\s*"?([^"\r\n]+)"?/i);
+    const titleMatch = raw.match(/^#\s+(.+)$/m);
+    const highlights = raw
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.startsWith("- "))
+      .map((l) => l.slice(2).replace(/\*\*/g, "").replace(/`/g, "").trim())
+      .filter((l) => l.length > 8 && !l.startsWith("npx.cmd") && !l.startsWith("cargo "))
+      .slice(0, 4);
+
+    entries.push({
+      planId,
+      planNum,
+      title: titleMatch ? titleMatch[1].replace(/^Review\s+\d+:\s*/i, "").trim() : `Plan ${planId}`,
+      reviewed: reviewedMatch ? reviewedMatch[1].trim() : "",
+      status: statusMatch ? statusMatch[1].trim() : "verified",
+      highlights,
+      jumps: inferPlanJumpTargets(planNum, raw),
+    });
+  }
+
+  entries.sort((a, b) => b.planNum - a.planNum);
+  return entries.slice(0, 30);
+}
+
+/** Dev-only Vite middleware serving `.temp/FontPack*` and `plans/review/*-review.md` changelog. Never runs in `vite build`. */
 function devFontPackPlugin(): Plugin {
   const tempRoot = path.resolve(__dirname, ".temp");
+  const reviewsRoot = path.resolve(__dirname, "plans", "review");
   const tempPrefix = tempRoot.endsWith(path.sep) ? tempRoot : `${tempRoot}${path.sep}`;
 
   return {
@@ -85,6 +157,21 @@ function devFontPackPlugin(): Plugin {
       server.middlewares.use((req, res, next) => {
         const rawUrl = req.url ?? "";
         const urlPath = rawUrl.split("?")[0];
+
+        if (urlPath === "/__dev_changelog/index.json") {
+          try {
+            const entries = scanDevReviewChangelog(reviewsRoot);
+            res.statusCode = 200;
+            res.setHeader("Content-Type", "application/json; charset=utf-8");
+            res.setHeader("Cache-Control", "no-store");
+            res.end(JSON.stringify({ count: entries.length, entries }));
+          } catch (err) {
+            res.statusCode = 500;
+            res.setHeader("Content-Type", "application/json; charset=utf-8");
+            res.end(JSON.stringify({ error: String(err), count: 0, entries: [] }));
+          }
+          return;
+        }
 
         if (urlPath === "/__dev_fonts/index.json") {
           try {

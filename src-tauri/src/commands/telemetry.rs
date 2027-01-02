@@ -1149,3 +1149,90 @@ pub fn open_appearance_folder(state: State<'_, AppState>) -> Result<(), String> 
     open::that(&dir).map_err(|e| format!("open appearance folder: {e}"))
 }
 
+// ---------------------------------------------------------------------------
+// Plan 92 Pillars 4A & 10: Always-on-Top Pin & Local Directories Status
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn set_window_always_on_top(window: tauri::Window, enabled: bool) -> Result<bool, String> {
+    window
+        .set_always_on_top(enabled)
+        .map_err(|e| format!("set always on top: {e}"))?;
+    Ok(enabled)
+}
+
+#[tauri::command]
+pub fn get_window_always_on_top(window: tauri::Window) -> Result<bool, String> {
+    window
+        .is_always_on_top()
+        .map_err(|e| format!("get always on top: {e}"))
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalDirectoryStatus {
+    pub key: String,
+    pub label: String,
+    pub path: String,
+    pub exists: bool,
+    pub file_count: usize,
+}
+
+fn inspect_dir_status(key: &str, label: &str, path: std::path::PathBuf) -> LocalDirectoryStatus {
+    let exists = path.is_dir();
+    let file_count = if exists {
+        std::fs::read_dir(&path)
+            .map(|rd| rd.flatten().count())
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    LocalDirectoryStatus {
+        key: key.to_string(),
+        label: label.to_string(),
+        path: path.to_string_lossy().to_string(),
+        exists,
+        file_count,
+    }
+}
+
+#[tauri::command]
+pub fn get_local_directories_status(
+    state: State<'_, AppState>,
+) -> Result<Vec<LocalDirectoryStatus>, String> {
+    let journal_dir = {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        crate::journal::resolve_journal_dir(&conn)
+    };
+    let pictures_screenshots = std::env::var_os("USERPROFILE")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
+        .join("Pictures")
+        .join("Frontier Developments")
+        .join("Elite Dangerous");
+    let soundpacks_dir = resolve_sound_packs_dir();
+    let app_data_dir = crate::appearance_config::appearance_root_dir(&state.db_path);
+    let logs_dir = crate::diagnostics::logs_dir();
+
+    Ok(vec![
+        inspect_dir_status("journals", "Elite Dangerous Journals", journal_dir),
+        inspect_dir_status("screenshots", "F10 Planetary Screenshots", pictures_screenshots),
+        inspect_dir_status("soundpacks", "Custom Sound Packs", soundpacks_dir),
+        inspect_dir_status("appdata", "YKE Network Data & Appearance", app_data_dir),
+        inspect_dir_status("logs", "Diagnostic Logs", logs_dir),
+    ])
+}
+
+#[tauri::command]
+pub fn open_local_directory(path: String) -> Result<(), String> {
+    let p = std::path::PathBuf::from(path.trim());
+    if p.as_os_str().is_empty() {
+        return Err("Directory path is empty.".to_string());
+    }
+    if !p.exists() {
+        std::fs::create_dir_all(&p).map_err(|e| format!("create directory: {e}"))?;
+    }
+    open::that(&p).map_err(|e| format!("open directory: {e}"))
+}
+
+

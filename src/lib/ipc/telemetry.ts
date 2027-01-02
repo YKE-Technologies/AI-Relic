@@ -918,4 +918,37 @@ export async function installAppUpdate(): Promise<void> {
   await invoke<void>("install_app_update");
 }
 
+// ---------------------------------------------------------------------------
+// Plan 92: Cockpit QoL (Always-on-Top Pin & Local Directories Status)
+// ---------------------------------------------------------------------------
+
+export interface LocalDirectoryStatus {
+  key: string;
+  label: string;
+  path: string;
+  exists: boolean;
+  fileCount: number;
+}
+
+export async function setWindowAlwaysOnTop(enabled: boolean): Promise<boolean> {
+  if (!isTauriRuntime()) return enabled;
+  return invoke<boolean>("set_window_always_on_top", { enabled });
+}
+
+export async function getWindowAlwaysOnTop(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  return invoke<boolean>("get_window_always_on_top");
+}
+
+export async function getLocalDirectoriesStatus(): Promise<LocalDirectoryStatus[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<LocalDirectoryStatus[]>("get_local_directories_status");
+}
+
+export async function openLocalDirectory(path: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke<void>("open_local_directory", { path });
+}
+
+
 
