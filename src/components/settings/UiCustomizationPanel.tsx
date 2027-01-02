@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Crosshair, Monitor, Palette, RotateCcw, Sliders, Sparkles, Type, ZoomIn, ZoomOut } from "lucide-react";
 import { Badge, Button, Panel, StatReadout } from "../ui";
+import { AppearanceStudioSection } from "./AppearanceStudioSection";
 import {
   COCKPIT_CURSOR_PRESETS,
   resolveEffectiveCursorMode,
@@ -247,6 +248,10 @@ export function UiCustomizationPanel() {
           </div>
         </div>
       </Panel>
+
+      {/* Plan 91 M91.4: Monochrome Base + Additive Chromatic Studio (appearance.json) */}
+      <AppearanceStudioSection />
+
       {/* Display & Viewport Per-Monitor Profiles (Plan 30) */}
       <section className="relic-panel relic-hud-frame p-4 space-y-3.5 font-mono-tabular">
         <div className="flex flex-wrap items-center justify-between gap-2">

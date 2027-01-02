@@ -1,7 +1,7 @@
 ---
 id: "91"
 title: "Ergonomic Reading System, Monochrome + Additive Chromatic Layering, Element Taxonomy & Universal Appearance Config"
-status: planned
+status: completed
 target_version: "v2.1"
 priority: p0
 ai_connectivity: none
@@ -10,7 +10,20 @@ depends_on:
   - "[[85-theme-architecture-v2-chromatic-contract-and-visual-craft-system]]"
   - "[[63-unified-config-settings-architecture]]"
   - "[[30-per-display-viewport-and-compact-profiles]]"
-shipped_modules: []
+shipped_modules:
+  - src/lib/appearance/apca.ts
+  - src/lib/appearance/oklch.ts
+  - src/lib/appearance/appearanceConfig.ts
+  - src/lib/appearance/colorEngine.ts
+  - src/lib/appearance/__tests__/colorEngine.test.ts
+  - src-tauri/src/appearance_config.rs
+  - src/components/settings/AppearanceStudioSection.tsx
+  - src/components/ui/PageHeader.tsx
+  - src/components/ui/ListRow.tsx
+  - src/components/ui/ControlBar.tsx
+  - src/components/ui/EmptyState.tsx
+  - src/styles/tokens.css
+  - src/main.tsx
 tags: [plan, design-system, ergonomics, apca, oklch, monochrome, typography, config, accessibility]
 updated: 2026-12-30
 ---

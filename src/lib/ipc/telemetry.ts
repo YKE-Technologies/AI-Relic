@@ -831,3 +831,39 @@ export async function setConfigValue(
   return invoke<unknown>("set_config_value", { id, value });
 }
 
+// ---------------------------------------------------------------------------
+// Plan 91 M91.4: Universal appearance.json & shareable .relic-theme.json packs
+// ---------------------------------------------------------------------------
+
+export interface AppearanceLoadResult {
+  exists: boolean;
+  path: string;
+  rawJson: string | null;
+  parseError: string | null;
+}
+
+export interface CustomThemeEntry {
+  fileName: string;
+  rawJson: string;
+}
+
+export async function loadAppearanceConfig(): Promise<AppearanceLoadResult | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<AppearanceLoadResult>("load_appearance_config");
+}
+
+export async function saveAppearanceConfig(rawJson: string): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<string>("save_appearance_config", { rawJson });
+}
+
+export async function listCustomThemes(): Promise<CustomThemeEntry[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<CustomThemeEntry[]>("list_custom_themes");
+}
+
+export async function openAppearanceFolder(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke<void>("open_appearance_folder");
+}
+

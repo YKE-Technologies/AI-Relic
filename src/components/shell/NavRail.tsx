@@ -546,7 +546,7 @@ export function NavRail() {
   return (
     <aside
       className={`${
-        navCollapsed ? "w-13" : "w-44"
+        navCollapsed ? "w-13" : "w-52"
       } relic-navrail bg-surface-panel border-r border-hairline flex flex-col justify-between shrink-0 select-none transition-[width] duration-150`}
     >
       {/* Plan 88 M88.1: Pinned top Workspaces bar + Dashboard anchor (never scrolls or clips MAPS) */}

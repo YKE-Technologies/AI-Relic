@@ -2,9 +2,11 @@
 
 :root {
   color-scheme: dark;
-  --relic-font-sans: "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
+  --relic-font-sans: "Segoe UI Variable Text", "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
   --relic-font-mono: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
-  --relic-font-prose: "Segoe UI Variable", "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
+  --relic-font-prose: "Segoe UI Variable Text", "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
+  --relic-font-scale: 1;
+  --map-space-bg: #07090e;
   --relic-accent: #3b9eff;
   --relic-accent-hi: #6cc6ff;
   --relic-accent-rgb: 59, 158, 255;
@@ -101,14 +103,14 @@
   --space-section-gap: 1rem;
   --space-inline-gap: 0.5rem;
 
-  /* Plan 74 M74.0: 7-step typography scale (10px floor for DISPLAY2 legibility) */
-  --text-micro: 0.625rem;
-  --text-caption: 0.6875rem;
-  --text-body-sm: 0.75rem;
-  --text-body: 0.8125rem;
-  --text-subhead: 0.875rem;
-  --text-heading: 1rem;
-  --text-kpi: 1.375rem;
+  /* Plan 91 M91.2: Ergonomic optical typography scale (12px hard floor, scaled by --relic-font-scale) */
+  --text-micro: calc(0.75rem * var(--relic-font-scale, 1));
+  --text-caption: calc(0.8125rem * var(--relic-font-scale, 1));
+  --text-body-sm: calc(0.84375rem * var(--relic-font-scale, 1));
+  --text-body: calc(0.875rem * var(--relic-font-scale, 1));
+  --text-subhead: calc(1rem * var(--relic-font-scale, 1));
+  --text-heading: calc(1.125rem * var(--relic-font-scale, 1));
+  --text-kpi: calc(1.5rem * var(--relic-font-scale, 1));
 
   /* Plan 74 M74.0: Radii & HUD chamfer */
   --radius-sm: 4px;
@@ -180,6 +182,8 @@ body,
   background-color: var(--relic-void);
   color: var(--relic-text);
   font-family: var(--relic-font-sans);
+  font-optical-sizing: auto;
+  text-rendering: optimizeLegibility;
 }
 
 .font-mono-tabular {
@@ -475,13 +479,15 @@ html[data-density="tablet-hud"] .relic-manifest-table td {
   --color-status-warning-wash: var(--status-warning-wash);
   --color-status-critical-wash: var(--status-critical-wash);
   --color-status-complete-wash: var(--status-complete-wash);
-  --text-micro: 0.625rem;
-  --text-caption: 0.6875rem;
-  --text-body-sm: 0.75rem;
-  --text-body: 0.8125rem;
-  --text-subhead: 0.875rem;
-  --text-heading: 1rem;
-  --text-kpi: 1.375rem;
+  --text-micro: calc(0.75rem * var(--relic-font-scale, 1));
+  --text-caption: calc(0.8125rem * var(--relic-font-scale, 1));
+  --text-xs: calc(0.8125rem * var(--relic-font-scale, 1));
+  --text-body-sm: calc(0.84375rem * var(--relic-font-scale, 1));
+  --text-body: calc(0.875rem * var(--relic-font-scale, 1));
+  --text-sm: calc(0.875rem * var(--relic-font-scale, 1));
+  --text-subhead: calc(1rem * var(--relic-font-scale, 1));
+  --text-heading: calc(1.125rem * var(--relic-font-scale, 1));
+  --text-kpi: calc(1.5rem * var(--relic-font-scale, 1));
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;

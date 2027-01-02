@@ -51,7 +51,7 @@ export function Panel({
                 </div>
               )}
               {title && (
-                <h2 className="text-caption font-display font-semibold uppercase tracking-[0.14em] text-ink truncate">
+                <h2 className="text-body font-display font-semibold text-ink truncate">
                   {title}
                 </h2>
               )}

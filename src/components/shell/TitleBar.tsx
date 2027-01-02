@@ -247,7 +247,7 @@ export function TitleBar() {
   return (
     <header
       className={`${
-        compactTitleBar ? "h-9" : "h-11"
+        compactTitleBar ? "h-10" : "h-12"
       } relic-titlebar bg-surface-panel border-b border-hairline flex items-center justify-between select-none shrink-0`}
     >
       {/* Left drag region: Fusion Core + YTEC Relic Identification */}

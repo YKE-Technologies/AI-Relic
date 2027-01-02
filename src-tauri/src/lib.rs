@@ -1,5 +1,6 @@
 #[cfg(feature = "ai-core")]
 pub mod ai_core;
+pub mod appearance_config;
 pub mod auth;
 pub mod capture;
 pub mod commands;
@@ -709,6 +710,11 @@ pub fn run() {
             // Plan 63: Unified Config & Settings Registry bridge.
             commands::get_config_values,
             commands::set_config_value,
+            // Plan 91 M91.4: Universal human-friendly appearance.json & shareable themes.
+            commands::load_appearance_config,
+            commands::save_appearance_config,
+            commands::list_custom_themes,
+            commands::open_appearance_folder,
         ])
         .build(tauri::generate_context!())
         .expect("error while building AI-Relic Tauri application")

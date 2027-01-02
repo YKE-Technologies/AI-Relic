@@ -1119,3 +1119,33 @@ pub async fn set_config_value(
     }
 }
 
+#[tauri::command]
+pub fn load_appearance_config(
+    state: State<'_, AppState>,
+) -> Result<crate::appearance_config::AppearanceLoadResult, String> {
+    crate::appearance_config::load_appearance_config_file(&state.db_path)
+}
+
+#[tauri::command]
+pub fn save_appearance_config(
+    state: State<'_, AppState>,
+    raw_json: String,
+) -> Result<String, String> {
+    crate::appearance_config::save_appearance_config_file(&state.db_path, &raw_json)
+}
+
+#[tauri::command]
+pub fn list_custom_themes(
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::appearance_config::CustomThemeEntry>, String> {
+    crate::appearance_config::list_custom_theme_files(&state.db_path)
+}
+
+#[tauri::command]
+pub fn open_appearance_folder(state: State<'_, AppState>) -> Result<(), String> {
+    let dir = crate::appearance_config::appearance_root_dir(&state.db_path);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("create appearance dir: {e}"))?;
+    let _ = std::fs::create_dir_all(crate::appearance_config::custom_themes_dir(&state.db_path));
+    open::that(&dir).map_err(|e| format!("open appearance folder: {e}"))
+}
+
