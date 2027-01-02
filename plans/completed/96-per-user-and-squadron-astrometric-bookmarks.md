@@ -1,14 +1,19 @@
 ---
 id: 96
 title: "Per-User & Squadron Astrometric Bookmarks System (Multi-Scale Map Pins)"
-status: planned
+status: done
 target_version: v2.1
 priority: P2
 ai_connectivity: low
 depends_on: [39, 57, 79]
-shipped_modules: []
+shipped_modules:
+  - "src-tauri/src/db/bookmarks.rs"
+  - "supabase/migrations/0023_squadron_bookmarks.sql"
+  - "src-tauri/src/commands/astrometry.rs"
+  - "src/lib/ipc/astrometry.ts"
+  - "src/components/maps/BookmarksDrawer.tsx"
 tags: [bookmarks, maps, galaxy, map3d, planetary, sqlite, sync, navigation, qol]
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # Plan 96: Per-User & Squadron Astrometric Bookmarks System

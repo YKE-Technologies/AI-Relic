@@ -94,6 +94,7 @@ where
 
 pub mod ai;
 pub mod archive;
+pub mod astrometry;
 pub mod auth;
 pub mod bridge;
 pub mod colony;
@@ -108,6 +109,7 @@ pub mod updater;
 
 pub use ai::*;
 pub use archive::*;
+pub use astrometry::*;
 pub use auth::*;
 pub use bridge::*;
 pub use colony::*;

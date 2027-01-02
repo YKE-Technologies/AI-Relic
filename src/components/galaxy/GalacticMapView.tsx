@@ -3,8 +3,10 @@ import { listen } from "@tauri-apps/api/event";
 import {
   AlertTriangle,
   ArrowRight,
+  Bookmark,
   Compass,
   Crosshair,
+  Database,
   Flag,
   Layers,
   List,
@@ -31,6 +33,12 @@ import {
   registerViewTelemetry,
 } from "../../lib/bridge/viewTelemetry";
 import { CommanderChip } from "../social/CommanderChip";
+import { BookmarksDrawer } from "../maps/BookmarksDrawer";
+import {
+  getAstrometricCatalogSummary,
+  runAstrometricIngest,
+  type AstrometricCatalogSummary,
+} from "../../lib/ipc";
 import {
   COLONY_REACH_COLONISED_COLOR,
   COLONY_REACH_IN_PROGRESS_COLOR,
@@ -204,6 +212,26 @@ export function GalacticMapView() {
   ]);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [showUnknownList, setShowUnknownList] = useState<boolean>(false);
+
+  const [bookmarksOpen, setBookmarksOpen] = useState(false);
+  const [astroSummary, setAstroSummary] = useState<AstrometricCatalogSummary | null>(null);
+  const [ingestingAstro, setIngestingAstro] = useState(false);
+
+  useEffect(() => {
+    void getAstrometricCatalogSummary()
+      .then((s) => setAstroSummary(s))
+      .catch(() => {});
+  }, []);
+
+  const handleRunAstrometricIngest = async () => {
+    setIngestingAstro(true);
+    try {
+      const report = await runAstrometricIngest();
+      setAstroSummary(report.summary);
+    } finally {
+      setIngestingAstro(false);
+    }
+  };
 
   const controllerRef = useRef<GalaxySceneController | null>(null);
 
@@ -800,30 +828,65 @@ export function GalacticMapView() {
           </>
         )}
       </div>
-      <button
-        type="button"
-        onClick={() => setSidebarOpen((v) => !v)}
-        aria-expanded={sidebarOpen}
-        title={
-          sidebarOpen
-            ? "Collapse Galactic Map inspector"
-            : "Open Galactic Map inspector"
-        }
-        className={`min-h-[28px] px-2 py-1 border inline-flex items-center gap-1 text-micro uppercase tracking-wider cursor-pointer ${
-          sidebarOpen
-            ? "bg-surface-elevated border-accent text-accent-hi"
-            : "bg-surface-inset border-hairline text-ink-secondary hover:text-ink"
-        }`}
-      >
-        {sidebarOpen ? (
-          <PanelRightClose className="w-3.5 h-3.5" />
-        ) : (
-          <PanelRightOpen className="w-3.5 h-3.5" />
-        )}
-        <span className="hidden sm:inline">
-          {sidebarOpen ? "Hide Panel" : "Inspector"}
-        </span>
-      </button>
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          disabled={ingestingAstro}
+          onClick={() => void handleRunAstrometricIngest()}
+          title={
+            astroSummary
+              ? `Astrometric Catalog: ${astroSummary.anchorCount} anchors · ${astroSummary.totalSystems} systems · ${astroSummary.totalJumps} jumps (Click to sweep journals)`
+              : "Run Routine Astrometric Ingest (anchors + unbounded journal flight history)"
+          }
+          className="min-h-[28px] px-2 py-1 border border-hairline bg-surface-inset text-micro uppercase tracking-wider text-ink-secondary hover:text-accent-hi hover:border-accent inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+        >
+          <Database className="w-3.5 h-3.5" />
+          <span className="hidden md:inline">
+            {ingestingAstro
+              ? "Ingesting..."
+              : astroSummary
+                ? `Atlas ${astroSummary.totalSystems}`
+                : "Ingest"}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setBookmarksOpen((v) => !v)}
+          title="Open Multi-Scale Astrometric Bookmarks (Plan 96)"
+          className={`min-h-[28px] px-2 py-1 border inline-flex items-center gap-1 text-micro uppercase tracking-wider cursor-pointer ${
+            bookmarksOpen
+              ? "bg-surface-elevated border-accent text-accent-hi"
+              : "bg-surface-inset border-hairline text-ink-secondary hover:text-ink"
+          }`}
+        >
+          <Bookmark className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">Bookmarks</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSidebarOpen((v) => !v)}
+          aria-expanded={sidebarOpen}
+          title={
+            sidebarOpen
+              ? "Collapse Galactic Map inspector"
+              : "Open Galactic Map inspector"
+          }
+          className={`min-h-[28px] px-2 py-1 border inline-flex items-center gap-1 text-micro uppercase tracking-wider cursor-pointer ${
+            sidebarOpen
+              ? "bg-surface-elevated border-accent text-accent-hi"
+              : "bg-surface-inset border-hairline text-ink-secondary hover:text-ink"
+          }`}
+        >
+          {sidebarOpen ? (
+            <PanelRightClose className="w-3.5 h-3.5" />
+          ) : (
+            <PanelRightOpen className="w-3.5 h-3.5" />
+          )}
+          <span className="hidden sm:inline">
+            {sidebarOpen ? "Hide Panel" : "Inspector"}
+          </span>
+        </button>
+      </div>
     </div>
   );
 
@@ -1829,6 +1892,10 @@ export function GalacticMapView() {
           </aside>
         )}
       </div>
+      <BookmarksDrawer
+        open={bookmarksOpen}
+        onClose={() => setBookmarksOpen(false)}
+      />
     </div>
   );
 }

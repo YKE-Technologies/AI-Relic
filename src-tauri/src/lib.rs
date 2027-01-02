@@ -788,6 +788,13 @@ pub fn run() {
             commands::put_cached_comms_translation,
             // Plan 97: Faction Support & Donation Mission Ledger.
             commands::get_faction_donation_ledger,
+            // Plan 100 & Plan 96: Astrometric Ingest, Galactic Anchors & Multi-Scale Bookmarks.
+            commands::run_astrometric_ingest,
+            commands::get_astrometric_catalog_summary,
+            commands::list_galactic_anchors_catalog,
+            commands::list_bookmarks,
+            commands::upsert_bookmark,
+            commands::delete_bookmark,
         ])
         .build(tauri::generate_context!())
         .expect("error while building YKE Network Tauri application")

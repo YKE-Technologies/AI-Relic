@@ -1,14 +1,18 @@
 ---
 id: 100
 title: "Routine Astrometric Ingest Pipeline & Self-Owned Galactic Anchor Catalog"
-status: planned
+status: done
 target_version: v2.1
 priority: P1
 ai_connectivity: low
 depends_on: [22, 39, 79, 84]
-shipped_modules: []
+shipped_modules:
+  - "data/galactic_anchors.json"
+  - "src-tauri/src/sourcing/astrometric_ingest.rs"
+  - "src-tauri/src/commands/astrometry.rs"
+  - "src/lib/ipc/astrometry.ts"
 tags: [galaxy, astrometry, ingest, anchors, superpowers, journals, flight-history, spansh]
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # Plan 100: Routine Astrometric Ingest Pipeline & Self-Owned Galactic Anchor Catalog
