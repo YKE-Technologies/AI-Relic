@@ -29,6 +29,22 @@ function renderInlineBold(text: string): Array<string | { bold: string }> {
   return parts;
 }
 
+function extractSectionHeadings(body: string): Array<{ id: string; level: number; text: string }> {
+  const out: Array<{ id: string; level: number; text: string }> = [];
+  const blocks = body.split(/\n{2,}/);
+  blocks.forEach((rawBlock, idx) => {
+    const hMatch = rawBlock.trim().match(/^(#{2,4})\s+(.+)$/);
+    if (hMatch) {
+      out.push({
+        id: `wiki-sec-${idx}`,
+        level: hMatch[1].length,
+        text: hMatch[2].trim(),
+      });
+    }
+  });
+  return out;
+}
+
 function WikiMarkdownBody({ body }: { body: string }) {
   const blocks = useMemo(() => body.split(/\n{2,}/), [body]);
   return (
@@ -87,8 +103,9 @@ function WikiMarkdownBody({ body }: { body: string }) {
           const level = hMatch[1].length;
           return (
             <h3
+              id={`wiki-sec-${idx}`}
               key={idx}
-              className={`font-display font-semibold text-ink border-b border-hairline/60 pb-1 pt-2 ${
+              className={`font-display font-semibold text-ink border-b border-hairline/60 pb-1 pt-2 scroll-mt-4 ${
                 level === 2 ? "text-base" : "text-sm text-accent-hi"
               }`}
             >
@@ -196,6 +213,11 @@ export function WikiEncyclopediaPage() {
   const jumpToArticle = (slug: string) => {
     setSelectedSlug(slug);
   };
+
+  const sectionHeadings = useMemo(
+    () => (article ? extractSectionHeadings(article.body) : []),
+    [article]
+  );
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-surface-canvas">
@@ -435,9 +457,35 @@ export function WikiEncyclopediaPage() {
           )}
         </section>
 
-        {/* Right Connected Wikilinks Rail */}
+        {/* Right Connected Wikilinks & Section TOC Rail */}
         {article && (
           <aside className="hidden xl:flex w-72 border-l border-hairline bg-surface-inset flex-col overflow-y-auto shrink-0 p-4 space-y-5 font-mono-tabular">
+            {sectionHeadings.length > 0 && (
+              <div className="space-y-1.5 border-b border-hairline pb-4">
+                <div className="text-micro uppercase tracking-[0.14em] text-ink-secondary">
+                  Contents ({sectionHeadings.length})
+                </div>
+                <nav className="space-y-0.5">
+                  {sectionHeadings.map((h) => (
+                    <button
+                      key={h.id}
+                      type="button"
+                      onClick={() => {
+                        document
+                          .getElementById(h.id)
+                          ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                      }}
+                      className={`w-full text-left py-1 text-caption text-ink-secondary hover:text-accent-hi truncate cursor-pointer ${
+                        h.level >= 3 ? "pl-3 text-micro" : ""
+                      }`}
+                    >
+                      {h.text}
+                    </button>
+                  ))}
+                </nav>
+              </div>
+            )}
+
             <div className="space-y-2">
               <div className="text-micro uppercase tracking-[0.14em] text-ink-secondary flex items-center gap-1.5">
                 <Link2 className="w-3.5 h-3.5 text-accent-hi" />

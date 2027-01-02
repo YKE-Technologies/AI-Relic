@@ -21,7 +21,6 @@ import {
   Flag,
   Building2,
   Landmark,
-  Layers,
   LayoutDashboard,
   MapPin,
   MessageSquareLock,
@@ -52,6 +51,7 @@ import {
 } from "../../lib/uiPrefs";
 import { useCollapsibleSet } from "../../lib/useCollapsible";
 import { AiGate, useAiEnabled } from "../ai/AiGate";
+import { hasYtecCapability } from "../../lib/auth/roles";
 import { mapScaleForView } from "../../lib/galaxy/mapNav";
 import { useAppStore } from "../../store/appStore";
 
@@ -123,11 +123,10 @@ const PRIMARY_GROUPS: NavGroup[] = [
   {
     label: "Lore Archive",
     items: [
-      { id: "archive", label: "Cross-Ref Search", icon: Layers },
+      { id: "timeline", label: "Timeline", icon: Clock },
       { id: "wiki", label: "Encyclopedia", icon: Library },
       { id: "galnet", label: "GalNet", icon: Newspaper },
       { id: "corporations", label: "Corporations", icon: Landmark },
-      { id: "timeline", label: "Timeline", icon: Clock },
       { id: "codex", label: "Codex", icon: BookOpen },
       { id: "beacons", label: "Beacons", icon: Radio },
       { id: "field_logs", label: "Field Logs", icon: FileText },
@@ -169,13 +168,15 @@ export function NavRail() {
     (s) => s.snapshot?.activeProfile?.userId ?? "local:default"
   );
   const localOnlyMode = useAppStore((s) => s.snapshot?.localOnlyMode ?? false);
-  const isArchitectOnline = useAppStore(
-    (s) =>
-      Boolean(
-        s.authStatus?.ytec.signedIn &&
-          s.authStatus?.ytec.approved &&
-          s.authStatus?.ytec.role === "architect"
-      )
+  const isArchitectOnline = useAppStore((s) =>
+    Boolean(
+      s.authStatus?.ytec.signedIn &&
+        hasYtecCapability(
+          "approve_members",
+          s.authStatus.ytec.role,
+          s.authStatus.ytec.approved
+        )
+    )
   );
   const [uiPrefs, setUiPrefs] = useState<AccountUiPrefs>(() =>
     loadAccountUiPrefs(userId)

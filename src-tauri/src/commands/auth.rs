@@ -494,8 +494,8 @@ pub async fn sync_global_state(
     let mut pushed_regions_ok = false;
     let mut pushed_managed_ok = false;
 
-    // Architects propagate locally imported managed_systems & colony_regions only when changed
-    if session.role == "architect" {
+    // Architects & Admins propagate locally imported managed_systems & colony_regions only when changed
+    if session.is_architect_or_above() {
         if !colony_regions_local.is_empty()
             && prev_regions_dig.as_deref() != Some(regions_dig.as_str())
         {
@@ -574,6 +574,7 @@ pub async fn sync_global_state(
         g_comms,
         g_roleplay,
         g_collective,
+        g_lore_media,
     ) = tokio::join!(
         ytec_client::pull_colony_regions(&session),
         ytec_client::pull_managed_systems(&session),
@@ -589,6 +590,7 @@ pub async fn sync_global_state(
             wm_stations.as_deref(),
             wm_activity.as_deref(),
         ),
+        ytec_client::fetch_lore_media_remote(&session),
     );
     let (summary, local_initiatives_for_push, cmdr_for_push) = {
         let conn = state
@@ -643,6 +645,9 @@ pub async fn sync_global_state(
             &g_collective.2,
             &g_collective.3,
         );
+        if let Ok(ref media_items) = g_lore_media {
+            let _ = db::replace_lore_media_cache(&conn, media_items);
+        }
         // Plan 99 M99.1 & M99.2: Persist push digests (only on confirmed success) and advance pull watermarks.
         if pushed_regions_ok {
             let _ = db::set_sync_cursor(&conn, &dkey("colony_regions"), &regions_dig);

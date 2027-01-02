@@ -58,6 +58,7 @@ import { CommsDrawer } from "./components/social/CommsDrawer";
 import { GlobalSourcingDrawer } from "./components/construction/SourcingDrawer";
 import { Cartographic3DView } from "./components/map3d/Cartographic3DView";
 import { DashboardPage } from "./components/dashboard/DashboardPage";
+import { hasYtecCapability } from "./lib/auth/roles";
 import { useAppStore } from "./store/appStore";
 import { useToastStore } from "./store/toastStore";
 
@@ -154,11 +155,6 @@ const TouristBeaconsPage = lazy(() =>
 const CodexPage = lazy(() =>
   import("./components/archive/CodexPage").then((m) => ({
     default: m.CodexPage,
-  }))
-);
-const LoreArchivePage = lazy(() =>
-  import("./components/archive/LoreArchivePage").then((m) => ({
-    default: m.LoreArchivePage,
   }))
 );
 const TimelineView = lazy(() =>
@@ -762,13 +758,12 @@ export function App() {
                 {activeView === "galnet" && <GalnetPage />}
                 {activeView === "beacons" && <TouristBeaconsPage />}
                 {activeView === "codex" && <CodexPage />}
-                {activeView === "timeline" && <TimelineView />}
+                {(activeView === "timeline" || activeView === "archive") && <TimelineView />}
                 {activeView === "field_logs" && <FieldLogsView />}
                 {activeView === "wiki" && <WikiEncyclopediaPage />}
                 {activeView === "corporations" && <CorporationsPage />}
                 {activeView === "npc_encounters" && <NpcEncountersTab />}
                 {activeView === "field_manual" && <FieldManualRoute />}
-                {activeView === "archive" && <LoreArchivePage />}
                 {activeView === "relic" && IS_AI_CORE_BUILD && RelicChatPage && (
                   <AiGate>
                     <RelicChatPage />
@@ -869,7 +864,11 @@ function AppRealtimeAndWelcomeBridge() {
       resetSocialRuntimeState();
       return;
     }
-    const isArchitect = authStatus.ytec.role === "architect";
+    const isStaff = hasYtecCapability(
+      "approve_members",
+      authStatus.ytec.role,
+      authStatus.ytec.approved
+    );
     const curState = useAppStore.getState();
     const initProf = curState.snapshot?.activeProfile;
     const initAnchor = curState.liveTelemetry?.selfAnchor;
@@ -929,7 +928,7 @@ function AppRealtimeAndWelcomeBridge() {
           .catch(() => {});
       },
       {
-        subscribeMembers: isArchitect,
+        subscribeMembers: isStaff,
         initialPresence: {
           cmdrName: initProf?.cmdrName ?? authStatus.ytec.cmdrName ?? "YTEC Pilot",
           handle: initProf?.handle ?? null,

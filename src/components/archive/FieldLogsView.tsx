@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import { Compass, FileText, Radio, Search } from "lucide-react";
+import { Check, Compass, Copy, FileText, Radio, Search } from "lucide-react";
 import { logSilentError } from "../../lib/diagnostics/errorReporter";
 import { listFieldLogs } from "../../lib/ipc";
 import type { FieldLogEntry } from "../../lib/types";
 
 const KIND_LABELS: Record<string, string> = {
   generation_ship: "Generation Ships",
+  azimuth_site: "Azimuth & Project Seraph",
   inra_settlement: "INRA & Settlements",
+  formidine_rift: "Formidine Rift",
   listening_post: "Listening Posts",
   obelisk: "Guardian Obelisks",
 };
@@ -19,11 +21,18 @@ interface LogSeriesGroup {
   logs: FieldLogEntry[];
 }
 
+/**
+ * Plan 102 M102.5 — Black-Box Tape / Site Transcript Reader.
+ * Groups all recovered logs (Generation Ships, Azimuth/Project Seraph, INRA,
+ * Formidine Rift, Listening Posts, Guardian Obelisks) with sequential Part 1..N
+ * tape jump pills and calm 68ch terminal-framed verbatim playback.
+ */
 export function FieldLogsView() {
   const [logs, setLogs] = useState<FieldLogEntry[]>([]);
   const [activeKind, setActiveKind] = useState<string>("ALL");
   const [query, setQuery] = useState("");
   const [selectedSeriesId, setSelectedSeriesId] = useState<string | null>(null);
+  const [copiedSys, setCopiedSys] = useState(false);
   const [loadErr, setLoadErr] = useState<string | null>(null);
 
   useEffect(() => {
@@ -62,11 +71,13 @@ export function FieldLogsView() {
     for (const g of seriesGroups) {
       counts.set(g.kind, (counts.get(g.kind) ?? 0) + 1);
     }
+    const keys = [
+      ...Object.keys(KIND_LABELS).filter((k) => (counts.get(k) ?? 0) > 0),
+      ...Array.from(counts.keys()).filter((k) => !(k in KIND_LABELS)),
+    ];
     return [
       ["ALL", seriesGroups.length] as const,
-      ...Object.keys(KIND_LABELS).map(
-        (k) => [k, counts.get(k) ?? 0] as const
-      ),
+      ...keys.map((k) => [k, counts.get(k) ?? 0] as const),
     ];
   }, [seriesGroups]);
 
@@ -90,6 +101,13 @@ export function FieldLogsView() {
   const active =
     filtered.find((g) => g.seriesId === selectedSeriesId) ?? filtered[0] ?? null;
 
+  const copySystem = (sys: string) => {
+    if (!sys.trim()) return;
+    void navigator.clipboard.writeText(sys);
+    setCopiedSys(true);
+    window.setTimeout(() => setCopiedSys(false), 1500);
+  };
+
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-surface-canvas">
       <header className="border-b border-hairline bg-surface-panel/95 px-5 py-3 shrink-0 space-y-2.5">
@@ -97,14 +115,11 @@ export function FieldLogsView() {
           <div className="min-w-0">
             <h1 className="text-base font-display font-semibold text-ink flex items-center gap-2.5">
               <FileText className="w-4 h-4 text-accent-hi shrink-0" />
-              <span>Field &amp; Surface Logs</span>
+              <span>Black-Box Transcripts · Field Logs</span>
               <span className="text-micro font-mono-tabular uppercase tracking-[0.14em] text-ink-tertiary">
                 · {filtered.length} sites / {logs.length} logs
               </span>
             </h1>
-            <p className="text-xs text-ink-secondary mt-0.5">
-              Multi-part primary logs grouped by site: Generation Ships, INRA &amp; Abandoned Settlements, Listening Posts, and Guardian Obelisks.
-            </p>
           </div>
 
           <div className="relative font-mono-tabular">
@@ -113,7 +128,7 @@ export function FieldLogsView() {
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search site, system, or log text..."
+              placeholder="Search wreck, ship, system, or transcript..."
               className="w-60 sm:w-72 pl-8 pr-2.5 py-1.5 bg-surface-canvas border border-hairline text-xs text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-accent"
             />
           </div>
@@ -133,7 +148,7 @@ export function FieldLogsView() {
                     : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
                 }`}
               >
-                <span>{k === "ALL" ? "All Field Logs" : KIND_LABELS[k] ?? k}</span>
+                <span>{k === "ALL" ? "All Sites" : KIND_LABELS[k] ?? k}</span>
                 <span className="ml-1.5 text-ink-tertiary">{cnt}</span>
               </button>
             );
@@ -142,7 +157,8 @@ export function FieldLogsView() {
       </header>
 
       <div className="flex-1 min-h-0 flex overflow-hidden">
-        <aside className="w-72 sm:w-80 xl:w-96 border-r border-hairline bg-surface-inset/90 overflow-y-auto shrink-0 divide-y divide-hairline">
+        {/* Site Archive Index */}
+        <aside className="w-72 sm:w-80 border-r border-hairline bg-surface-inset/90 overflow-y-auto shrink-0 divide-y divide-hairline/75">
           {filtered.length === 0 ? (
             <div
               className={`p-5 text-xs font-mono-tabular ${loadErr && logs.length === 0 ? "text-status-warning" : "text-ink-tertiary"}`}
@@ -166,14 +182,14 @@ export function FieldLogsView() {
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2 text-micro font-mono-tabular uppercase">
-                    <span className="text-accent-hi">
+                    <span className="text-accent-hi truncate">
                       {KIND_LABELS[g.kind] ?? g.kind}
                     </span>
-                    <span className="text-ink-tertiary">
-                      {g.logs.length} log{g.logs.length === 1 ? "" : "s"}
+                    <span className="text-ink-tertiary shrink-0">
+                      {g.logs.length} tape{g.logs.length === 1 ? "" : "s"}
                     </span>
                   </div>
-                  <div className="text-xs font-medium text-ink mt-0.5 truncate">
+                  <div className="text-xs font-semibold text-ink mt-0.5 truncate">
                     {g.seriesTitle}
                   </div>
                   {g.systemName && (
@@ -187,48 +203,76 @@ export function FieldLogsView() {
           )}
         </aside>
 
-        <section className="flex-1 min-w-0 overflow-y-auto hud-grid-bg p-5 lg:p-6">
+        {/* Sequential Black-Box Tape Deck */}
+        <section className="flex-1 min-w-0 overflow-y-auto px-6 lg:px-12 py-6">
           {active ? (
-            <div className="space-y-4">
-              <div className="bg-surface-panel/92 border border-line-strong px-6 py-4 flex flex-wrap items-center justify-between gap-3">
-                <div>
+            <div className="max-w-[72ch] mx-auto space-y-6">
+              <header className="border-b-2 border-line-strong/80 pb-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-micro font-mono-tabular uppercase tracking-[0.16em] text-accent-hi inline-flex items-center gap-1.5">
                     <Radio className="w-3.5 h-3.5" />
                     <span>{KIND_LABELS[active.kind] ?? active.kind}</span>
                   </div>
-                  <h2 className="text-xl font-display font-semibold text-ink mt-1">
-                    {active.seriesTitle}
-                  </h2>
+                  {active.systemName && (
+                    <button
+                      type="button"
+                      onClick={() => copySystem(active.systemName)}
+                      className="px-2.5 py-1 border border-hairline bg-surface-panel text-micro font-mono-tabular text-status-complete hover:border-status-complete inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Compass className="w-3 h-3" />
+                      <span>{active.systemName}</span>
+                      {copiedSys ? (
+                        <Check className="w-3 h-3" />
+                      ) : (
+                        <Copy className="w-3 h-3 text-ink-tertiary" />
+                      )}
+                    </button>
+                  )}
                 </div>
-                {active.systemName && (
-                  <span className="text-xs font-mono-tabular text-status-complete inline-flex items-center gap-1.5">
-                    <Compass className="w-3.5 h-3.5" />
-                    <span>{active.systemName}</span>
-                  </span>
-                )}
-              </div>
 
-              {active.logs.map((log) => (
-                <article
-                  key={log.logId}
-                  className="bg-surface-panel/92 border border-hairline shadow-md"
-                >
-                  <div className="px-5 py-2.5 border-b border-hairline bg-surface-elevated/90 flex items-center justify-between gap-2 font-mono-tabular text-micro uppercase">
-                    <span className="text-ink">{log.title}</span>
-                    <span className="text-ink-tertiary">
-                      PART {log.partNum} OF {active.logs.length}
-                      {log.dateLabel ? ` · ${log.dateLabel}` : ""}
-                    </span>
+                <h2 className="text-2xl font-display font-semibold text-ink">
+                  {active.seriesTitle}
+                </h2>
+
+                {active.logs.length > 1 && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1 font-mono-tabular text-micro uppercase">
+                    {active.logs.map((log) => (
+                      <a
+                        key={log.logId}
+                        href={`#tape-${log.logId}`}
+                        className="px-2 py-0.5 border border-hairline bg-surface-panel text-ink-secondary hover:text-accent-hi hover:border-accent"
+                      >
+                        Tape {log.partNum}/{active.logs.length}
+                      </a>
+                    ))}
                   </div>
-                  <div className="p-5 text-body leading-7 text-ink whitespace-pre-wrap">
-                    {log.body}
-                  </div>
-                </article>
-              ))}
+                )}
+              </header>
+
+              <div className="space-y-6">
+                {active.logs.map((log) => (
+                  <article
+                    id={`tape-${log.logId}`}
+                    key={log.logId}
+                    className="border-l-2 border-accent/60 pl-5 space-y-2"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-micro uppercase text-ink-secondary">
+                      <span className="text-ink font-semibold">{log.title}</span>
+                      <span className="text-ink-tertiary">
+                        TAPE {log.partNum} OF {active.logs.length}
+                        {log.dateLabel ? ` · ${log.dateLabel}` : ""}
+                      </span>
+                    </div>
+                    <div className="text-body leading-7 text-ink whitespace-pre-wrap relic-prose">
+                      {log.body}
+                    </div>
+                  </article>
+                ))}
+              </div>
             </div>
           ) : (
-            <div className="p-6 border border-hairline bg-surface-panel/90 text-xs font-mono-tabular text-ink-secondary">
-              Select a site on the left to inspect its multi-part logs.
+            <div className="text-xs font-mono-tabular text-ink-secondary">
+              Select a recovered site on the left to inspect its black-box transcripts.
             </div>
           )}
         </section>

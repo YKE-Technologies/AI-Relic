@@ -773,8 +773,8 @@ pub async fn push_architect_plan_item(
     session: &YtecSession,
     item: &Value,
 ) -> Result<(), String> {
-    if !session.approved || session.role != "architect" {
-        return Err("Only an approved YTEC Architect can modify Global HIP 88323 plans.".to_string());
+    if !session.is_architect_or_above() {
+        return Err("Only an approved YTEC Architect or Admin can modify Global HIP 88323 plans.".to_string());
     }
     let client = crate::shared_http_client();
     let base = session.supabase_url.trim_end_matches('/');
@@ -795,8 +795,8 @@ pub async fn push_architect_plan_item(
 }
 
 pub async fn delete_architect_plan_item(session: &YtecSession, plan_id: &str) -> Result<(), String> {
-    if !session.approved || session.role != "architect" {
-        return Err("Only an approved YTEC Architect can delete Global HIP 88323 plans.".to_string());
+    if !session.is_architect_or_above() {
+        return Err("Only an approved YTEC Architect or Admin can delete Global HIP 88323 plans.".to_string());
     }
     let client = crate::shared_http_client();
     let base = session.supabase_url.trim_end_matches('/');
@@ -1823,7 +1823,7 @@ pub async fn push_squadron_profile(
     sq: &db::SquadronProfile,
     updated_by: &str,
 ) -> Result<(), String> {
-    if !session.approved || session.role != "architect" || session.supabase_url.trim().is_empty() {
+    if !session.is_architect_or_above() || session.supabase_url.trim().is_empty() {
         return Ok(());
     }
     let client = crate::shared_http_client();
@@ -1863,7 +1863,7 @@ pub async fn push_squadron_faction(
     fac: &db::SquadronFaction,
     updated_by: &str,
 ) -> Result<(), String> {
-    if !session.approved || session.role != "architect" || session.supabase_url.trim().is_empty() {
+    if !session.is_architect_or_above() || session.supabase_url.trim().is_empty() {
         return Ok(());
     }
     let client = crate::shared_http_client();
@@ -1903,7 +1903,7 @@ pub async fn delete_remote_squadron_faction(
     session: &YtecSession,
     id: &str,
 ) -> Result<(), String> {
-    if !session.approved || session.role != "architect" || session.supabase_url.trim().is_empty() {
+    if !session.is_architect_or_above() || session.supabase_url.trim().is_empty() {
         return Ok(());
     }
     let client = crate::shared_http_client();
@@ -1954,7 +1954,7 @@ pub async fn push_managed_system(
     sys: &db::ManagedSystem,
     adopted_by: Option<&str>,
 ) -> Result<(), String> {
-    if !session.approved || session.role != "architect" || session.supabase_url.trim().is_empty() {
+    if !session.is_architect_or_above() || session.supabase_url.trim().is_empty() {
         return Ok(());
     }
     let client = crate::shared_http_client();
@@ -2057,8 +2057,7 @@ pub async fn push_managed_systems_batch(
     systems: &[db::ManagedSystem],
     adopted_by: Option<&str>,
 ) -> Result<(), String> {
-    if !session.approved
-        || session.role != "architect"
+    if !session.is_architect_or_above()
         || session.supabase_url.trim().is_empty()
         || systems.is_empty()
     {
@@ -2116,7 +2115,7 @@ pub async fn delete_remote_managed_system(
     session: &YtecSession,
     system_address: i64,
 ) -> Result<(), String> {
-    if !session.approved || session.role != "architect" || session.supabase_url.trim().is_empty() {
+    if !session.is_architect_or_above() || session.supabase_url.trim().is_empty() {
         return Ok(());
     }
     let client = crate::shared_http_client();
@@ -2217,8 +2216,7 @@ pub async fn push_colony_regions_batch(
     regions: &[db::ColonyRegion],
     updated_by: Option<&str>,
 ) -> Result<(), String> {
-    if !session.approved
-        || session.role != "architect"
+    if !session.is_architect_or_above()
         || session.supabase_url.trim().is_empty()
         || regions.is_empty()
     {
@@ -2267,7 +2265,7 @@ pub async fn push_colony_region(
     reg: &db::ColonyRegion,
     updated_by: Option<&str>,
 ) -> Result<(), String> {
-    if !session.approved || session.role != "architect" || session.supabase_url.trim().is_empty() {
+    if !session.is_architect_or_above() || session.supabase_url.trim().is_empty() {
         return Ok(());
     }
     let client = crate::shared_http_client();
@@ -2822,8 +2820,8 @@ pub fn validate_member_approval_representation(
 pub async fn list_ytec_members_admin(
     session: &YtecSession,
 ) -> Result<Vec<YtecMemberAdminRow>, String> {
-    if !session.approved || session.role != "architect" {
-        return Err("Only approved YTEC Architects can manage squadron member approvals.".to_string());
+    if !session.is_staff() {
+        return Err("Only approved YTEC Admins, Moderators, or Architects can view the member approvals queue.".to_string());
     }
     let client = crate::shared_http_client();
     let base = session.supabase_url.trim_end_matches('/');
@@ -2906,13 +2904,18 @@ pub async fn list_ytec_members_admin(
     Ok(parse_ytec_members_admin_rows(&rows, &handles_by_uid))
 }
 
-/// Normalizes a member role against `public.ytec_members` CHECK constraint (`architect` | `hauler`).
+/// Normalizes a member role against `public.ytec_members` CHECK constraint
+/// (`admin` | `moderator` | `architect` | `hauler`).
 /// Pending approval is tracked via `approved = false`, so `"pending"` maps safely to `"hauler"`.
 pub fn normalize_ytec_member_role(role: &str) -> Result<&'static str, String> {
     match role.trim().to_ascii_lowercase().as_str() {
+        "admin" => Ok("admin"),
+        "moderator" => Ok("moderator"),
         "architect" => Ok("architect"),
         "hauler" | "pending" => Ok("hauler"),
-        _ => Err(format!("Invalid role '{role}'. Expected 'architect' or 'hauler'.")),
+        _ => Err(format!(
+            "Invalid role '{role}'. Expected 'admin', 'moderator', 'architect', or 'hauler'."
+        )),
     }
 }
 
@@ -2922,13 +2925,16 @@ pub async fn set_ytec_member_approval(
     approved: bool,
     role: &str,
 ) -> Result<(), String> {
-    if !session.approved || session.role != "architect" {
-        return Err("Only approved YTEC Architects can update member approvals.".to_string());
+    if !session.is_staff() {
+        return Err("Only approved YTEC staff (Admin, Moderator, or Architect) can update member approvals.".to_string());
     }
     if target_user_id == session.user_id && !approved {
-        return Err("You cannot revoke your own active Architect approval.".to_string());
+        return Err("You cannot revoke your own active approval.".to_string());
     }
     let clean_role = normalize_ytec_member_role(role)?;
+    if !session.is_admin() && clean_role != "hauler" {
+        return Err("Only a YTEC Admin can assign Admin, Moderator, or Architect roles.".to_string());
+    }
     let client = crate::shared_http_client();
     let base = session.supabase_url.trim_end_matches('/');
     let encoded_uid = url::form_urlencoded::byte_serialize(target_user_id.as_bytes())
@@ -2951,17 +2957,17 @@ pub async fn set_ytec_member_approval(
     validate_member_approval_representation(st.is_success(), st.as_u16(), &body, target_user_id)
 }
 
-/// Removes a member entry from `public.ytec_members` under Architect RLS (`ytec_members_architect_delete`).
-/// Prevents an Architect from accidentally deleting their own membership row.
+/// Removes a member entry from `public.ytec_members` under staff/admin RLS (`ytec_members_staff_delete`).
+/// Prevents an operator from accidentally deleting their own membership row.
 pub async fn remove_ytec_member_admin(
     session: &YtecSession,
     target_user_id: &str,
 ) -> Result<(), String> {
-    if !session.approved || session.role != "architect" {
-        return Err("Only approved YTEC Architects can remove member accounts.".to_string());
+    if !session.is_staff() {
+        return Err("Only approved YTEC staff can remove member accounts.".to_string());
     }
     if target_user_id == session.user_id {
-        return Err("You cannot remove your own Architect membership.".to_string());
+        return Err("You cannot remove your own membership.".to_string());
     }
     let client = crate::shared_http_client();
     let base = session.supabase_url.trim_end_matches('/');
@@ -3996,6 +4002,231 @@ pub fn merge_ytec_collective_into_sqlite(
     Ok(merged)
 }
 
+// =============================================================================
+// Plan 102 M102.2: Global Lore / Codex Media (Supabase Storage + ytec_lore_media)
+// =============================================================================
+
+pub fn sanitize_lore_media_storage_path(target_key: &str, mime_type: &str) -> Result<String, String> {
+    let trimmed = target_key.trim().to_ascii_lowercase();
+    if trimmed.is_empty() || trimmed.len() > 120 {
+        return Err("Invalid lore media target key.".to_string());
+    }
+    let ext = match mime_type.trim().to_ascii_lowercase().as_str() {
+        "image/webp" => "webp",
+        "image/png" => "png",
+        "image/jpeg" | "image/jpg" => "jpg",
+        other => {
+            return Err(format!(
+                "Unsupported portrait MIME type '{other}'. Expected image/webp, image/png, or image/jpeg."
+            ))
+        }
+    };
+    let (prefix, rest) = match trimmed.split_once(':') {
+        Some((p, r)) => (p, r),
+        None => ("codex", trimmed.as_str()),
+    };
+    let clean_seg = |s: &str| -> String {
+        s.chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect::<String>()
+            .trim_matches('_')
+            .to_string()
+    };
+    let p_clean = clean_seg(prefix);
+    let r_clean = clean_seg(rest);
+    if p_clean.is_empty() || r_clean.is_empty() {
+        return Err("Invalid lore media target key segments.".to_string());
+    }
+    Ok(format!("{p_clean}/{r_clean}.{ext}"))
+}
+
+pub async fn fetch_lore_media_remote(
+    session: &YtecSession,
+) -> Result<Vec<db::LoreMediaItem>, String> {
+    if !session.approved || session.supabase_url.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let client = crate::shared_http_client();
+    let base = session.supabase_url.trim_end_matches('/');
+    let resp = client
+        .get(format!(
+            "{base}/rest/v1/ytec_lore_media?select=target_key,media_url,storage_path,caption,credit,uploaded_by,updated_at&order=target_key.asc"
+        ))
+        .timeout(std::time::Duration::from_secs(12))
+        .header("apikey", &session.anon_key)
+        .bearer_auth(&session.access_token)
+        .send()
+        .await
+        .map_err(|e| format!("fetch ytec_lore_media: {e}"))?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("fetch ytec_lore_media HTTP {status}: {}", body.trim()));
+    }
+    let rows = resp
+        .json::<Vec<Value>>()
+        .await
+        .map_err(|e| format!("parse ytec_lore_media: {e}"))?;
+    let mut out = Vec::with_capacity(rows.len());
+    for r in rows {
+        let Some(target_key) = r.get("target_key").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(media_url) = r.get("media_url").and_then(Value::as_str) else {
+            continue;
+        };
+        out.push(db::LoreMediaItem {
+            target_key: target_key.to_string(),
+            media_url: media_url.to_string(),
+            storage_path: r
+                .get("storage_path")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            caption: r
+                .get("caption")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            credit: r
+                .get("credit")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            uploaded_by: r
+                .get("uploaded_by")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            updated_at: r
+                .get("updated_at")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+        });
+    }
+    Ok(out)
+}
+
+pub async fn upload_lore_media_portrait_remote(
+    session: &YtecSession,
+    target_key: &str,
+    image_bytes: Vec<u8>,
+    mime_type: &str,
+    caption: &str,
+    credit: &str,
+) -> Result<db::LoreMediaItem, String> {
+    if !session.is_moderator_or_above() {
+        return Err("Only YTEC Admins or Moderators can upload global Lore Archive media.".to_string());
+    }
+    if image_bytes.is_empty() || image_bytes.len() > 524_288 {
+        return Err("Portrait image must be between 1 byte and 512 KB.".to_string());
+    }
+    let storage_path = sanitize_lore_media_storage_path(target_key, mime_type)?;
+    let client = crate::shared_http_client();
+    let base = session.supabase_url.trim_end_matches('/');
+
+    let upload_url = format!("{base}/storage/v1/object/lore-media/{storage_path}");
+    let up_resp = client
+        .post(&upload_url)
+        .timeout(std::time::Duration::from_secs(20))
+        .header("apikey", &session.anon_key)
+        .bearer_auth(&session.access_token)
+        .header("Content-Type", mime_type)
+        .header("x-upsert", "true")
+        .header("cache-control", "public, max-age=86400")
+        .body(image_bytes)
+        .send()
+        .await
+        .map_err(|e| format!("upload lore-media portrait: {e}"))?;
+    if !up_resp.status().is_success() {
+        let st = up_resp.status();
+        let body = up_resp.text().await.unwrap_or_default();
+        return Err(format!("lore-media upload rejected (HTTP {st}): {}", body.trim()));
+    }
+
+    let now = Utc::now().to_rfc3339();
+    let ts_bust = Utc::now().timestamp();
+    let media_url = format!("{base}/storage/v1/object/public/lore-media/{storage_path}?v={ts_bust}");
+    let payload = json!({
+        "target_key": target_key.trim(),
+        "media_url": media_url,
+        "storage_path": storage_path,
+        "caption": caption.trim(),
+        "credit": credit.trim(),
+        "uploaded_by": session.user_id,
+        "updated_at": now,
+    });
+
+    let meta_resp = client
+        .post(format!("{base}/rest/v1/ytec_lore_media"))
+        .timeout(std::time::Duration::from_secs(12))
+        .header("apikey", &session.anon_key)
+        .bearer_auth(&session.access_token)
+        .header("Prefer", "resolution=merge-duplicates,return=representation")
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|e| format!("upsert ytec_lore_media: {e}"))?;
+    if !meta_resp.status().is_success() {
+        let st = meta_resp.status();
+        let body = meta_resp.text().await.unwrap_or_default();
+        return Err(format!("upsert ytec_lore_media rejected (HTTP {st}): {}", body.trim()));
+    }
+
+    Ok(db::LoreMediaItem {
+        target_key: target_key.trim().to_string(),
+        media_url,
+        storage_path,
+        caption: caption.trim().to_string(),
+        credit: credit.trim().to_string(),
+        uploaded_by: Some(session.user_id.clone()),
+        updated_at: now,
+    })
+}
+
+pub async fn delete_lore_media_remote(
+    session: &YtecSession,
+    target_key: &str,
+    storage_path: Option<&str>,
+) -> Result<(), String> {
+    if !session.is_moderator_or_above() {
+        return Err("Only YTEC Admins or Moderators can delete global Lore Archive media.".to_string());
+    }
+    let client = crate::shared_http_client();
+    let base = session.supabase_url.trim_end_matches('/');
+    let encoded_key = url::form_urlencoded::byte_serialize(target_key.trim().as_bytes())
+        .collect::<String>();
+    let resp = client
+        .delete(format!("{base}/rest/v1/ytec_lore_media?target_key=eq.{encoded_key}"))
+        .timeout(std::time::Duration::from_secs(12))
+        .header("apikey", &session.anon_key)
+        .bearer_auth(&session.access_token)
+        .send()
+        .await
+        .map_err(|e| format!("delete ytec_lore_media: {e}"))?;
+    if !resp.status().is_success() {
+        let st = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("delete ytec_lore_media rejected (HTTP {st}): {}", body.trim()));
+    }
+    if let Some(path) = storage_path.map(str::trim).filter(|s| !s.is_empty()) {
+        let _ = client
+            .delete(format!("{base}/storage/v1/object/lore-media/{path}"))
+            .timeout(std::time::Duration::from_secs(12))
+            .header("apikey", &session.anon_key)
+            .bearer_auth(&session.access_token)
+            .send()
+            .await;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod plan54_e2ee_comms_tests {
     use super::*;
@@ -4257,7 +4488,21 @@ mod plan54_e2ee_comms_tests {
         assert_eq!(normalize_ytec_member_role("pending").unwrap(), "hauler");
         assert_eq!(normalize_ytec_member_role("hauler").unwrap(), "hauler");
         assert_eq!(normalize_ytec_member_role("architect").unwrap(), "architect");
-        assert!(normalize_ytec_member_role("admin").is_err());
+        assert_eq!(normalize_ytec_member_role("moderator").unwrap(), "moderator");
+        assert_eq!(normalize_ytec_member_role("admin").unwrap(), "admin");
+        assert!(normalize_ytec_member_role("superadmin").is_err());
+
+        assert_eq!(
+            sanitize_lore_media_storage_path("codex:kb_individuals_aisling_duval", "image/webp")
+                .unwrap(),
+            "codex/kb_individuals_aisling_duval.webp"
+        );
+        assert_eq!(
+            sanitize_lore_media_storage_path("corp:yke-technologies", "image/png").unwrap(),
+            "corp/yke-technologies.png"
+        );
+        assert!(sanitize_lore_media_storage_path("codex:test", "image/svg+xml").is_err());
+        assert!(sanitize_lore_media_storage_path("", "image/webp").is_err());
     }
 
     #[test]

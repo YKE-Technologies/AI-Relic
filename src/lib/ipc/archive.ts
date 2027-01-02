@@ -194,3 +194,51 @@ export async function backfillNpcEncounters(): Promise<number> {
   return invoke<number>("backfill_npc_encounters");
 }
 
+// ---------------------------------------------------------------------------
+// Plan 102 M102.2: Global Lore Archive / Codex Portraits & Emblems
+// ---------------------------------------------------------------------------
+
+export interface LoreMediaItem {
+  targetKey: string;
+  mediaUrl: string;
+  storagePath: string;
+  caption: string;
+  credit: string;
+  uploadedBy: string | null;
+  updatedAt: string;
+}
+
+export async function listLoreMedia(): Promise<LoreMediaItem[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<LoreMediaItem[]>("list_lore_media");
+}
+
+export async function syncLoreMedia(): Promise<LoreMediaItem[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<LoreMediaItem[]>("sync_lore_media");
+}
+
+export async function uploadLoreMedia(input: {
+  targetKey: string;
+  dataBase64: string;
+  mimeType: string;
+  caption?: string;
+  credit?: string;
+}): Promise<LoreMediaItem> {
+  if (!isTauriRuntime()) {
+    throw new Error("Global Lore media uploads require the desktop runtime.");
+  }
+  return invoke<LoreMediaItem>("upload_lore_media", {
+    targetKey: input.targetKey,
+    dataBase64: input.dataBase64,
+    mimeType: input.mimeType,
+    caption: input.caption ?? null,
+    credit: input.credit ?? null,
+  });
+}
+
+export async function deleteLoreMedia(targetKey: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke<void>("delete_lore_media", { targetKey });
+}
+

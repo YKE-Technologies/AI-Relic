@@ -47,6 +47,7 @@ import { computePlanetSurveyGuidance } from "../../lib/orbital/sphereUnwrap";
 import { resolveSlotSurvey } from "../../lib/trailblazers/buildingSlots";
 import type { LatLonAlt, StationInfo, SurfacePoi, SystemBody } from "../../lib/types";
 import { useCollapsibleSet } from "../../lib/useCollapsible";
+import { hasYtecCapability } from "../../lib/auth/roles";
 import { useAppStore } from "../../store/appStore";
 import { MapScaleBreadcrumb } from "../galaxy/MapScaleBreadcrumb";
 import { disposeObjectTree, getPlanetColorHex } from "../map3d/sceneHelpers";
@@ -1621,7 +1622,11 @@ export function PlanetaryMapView() {
       <aside className="w-full lg:w-80 border-t lg:border-t-0 lg:border-l border-hairline bg-surface-panel flex flex-col min-h-0 max-h-[42vh] lg:max-h-none overflow-y-auto p-3.5 space-y-3 font-mono-tabular">
         {/* Dynamic Per-Planet Survey Capture Guide & Terrain Authoring (Dev / Architect only) */}
         {(import.meta.env.DEV ||
-          snapshot?.activeProfile?.role === "architect") && (
+          hasYtecCapability(
+            "author_survey_guides",
+            snapshot?.activeProfile?.role,
+            true
+          )) && (
         <section className="bg-surface-canvas border border-hairline p-3 space-y-2">
           <button
             type="button"

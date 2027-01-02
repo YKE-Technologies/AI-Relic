@@ -151,12 +151,12 @@ export async function syncGlobalState(): Promise<SyncSummary> {
 }
 
 
-/** Plan 88 M88.2: In-app Architect member approvals & role management (RLS-gated). */
+/** Plan 88 M88.2 & Plan 102 M102.1: In-app Staff/Admin member approvals & 4-tier role management (RLS-gated). */
 export interface YtecMemberAdminRow {
   userId: string;
   discordHandle: string | null;
   cmdrName: string | null;
-  role: "architect" | "hauler" | "pending" | string;
+  role: "admin" | "moderator" | "architect" | "hauler" | "pending" | string;
   approved: boolean;
   createdAt: string | null;
 }
@@ -169,7 +169,7 @@ export async function listYtecMembersAdmin(): Promise<YtecMemberAdminRow[]> {
 export async function setYtecMemberApproval(
   userId: string,
   approved: boolean,
-  role: "architect" | "hauler"
+  role: "admin" | "moderator" | "architect" | "hauler"
 ): Promise<void> {
   return invoke<void>("set_ytec_member_approval", { userId, approved, role });
 }

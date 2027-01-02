@@ -31,7 +31,7 @@ pub async fn get_squadron_overview(
     let squadron = db::load_squadron_profile(&conn)?;
     let factions = db::load_squadron_factions(&conn, &squadron.id)?;
     let (can_edit, member_role) = match session.as_ref() {
-        Some(s) if s.approved => (s.role == "architect", s.role.clone()),
+        Some(s) if s.approved => (s.is_architect_or_above(), s.role.clone()),
         Some(s) => (false, format!("pending ({})", s.role)),
         None => (true, "local-architect".to_string()),
     };
@@ -51,8 +51,8 @@ pub async fn update_squadron_profile(
 ) -> Result<db::SquadronProfile, String> {
     let session = discord_ytec::ensure_fresh_session().await;
     if let Some(ref s) = session {
-        if !s.approved || s.role != "architect" {
-            return Err("Only an approved Squadron Architect can edit the Squadron Charter.".to_string());
+        if !s.is_architect_or_above() {
+            return Err("Only an approved Squadron Architect or Admin can edit the Squadron Charter.".to_string());
         }
     }
     squadron.name = squadron.name.trim().to_string();
@@ -83,8 +83,8 @@ pub async fn upsert_squadron_faction(
 ) -> Result<Vec<db::SquadronFaction>, String> {
     let session = discord_ytec::ensure_fresh_session().await;
     if let Some(ref s) = session {
-        if !s.approved || s.role != "architect" {
-            return Err("Only an approved Squadron Architect can modify overseen minor factions.".to_string());
+        if !s.is_architect_or_above() {
+            return Err("Only an approved Squadron Architect or Admin can modify overseen minor factions.".to_string());
         }
     }
     faction.faction_name = faction.faction_name.trim().to_string();
@@ -129,8 +129,8 @@ pub async fn delete_squadron_faction(
 ) -> Result<Vec<db::SquadronFaction>, String> {
     let session = discord_ytec::ensure_fresh_session().await;
     if let Some(ref s) = session {
-        if !s.approved || s.role != "architect" {
-            return Err("Only an approved Squadron Architect can remove overseen minor factions.".to_string());
+        if !s.is_architect_or_above() {
+            return Err("Only an approved Squadron Architect or Admin can remove overseen minor factions.".to_string());
         }
     }
     let list = {
@@ -837,9 +837,9 @@ pub async fn import_all_controlled_systems(
         (all_managed, regions)
     };
 
-    // Best-effort batch propagate imported regions & controlled systems for Architects
+    // Best-effort batch propagate imported regions & controlled systems for Architects & Admins
     if let Some(session) = discord_ytec::ensure_fresh_session().await {
-        if session.approved && session.role == "architect" {
+        if session.is_architect_or_above() {
             let _ = ytec_client::push_colony_regions_batch(
                 &session,
                 &regions,
@@ -951,8 +951,8 @@ pub async fn update_colony_region(
 ) -> Result<Vec<db::ColonyRegion>, String> {
     let session = discord_ytec::ensure_fresh_session().await;
     if let Some(ref s) = session {
-        if s.role != "architect" {
-            return Err("Only Squadron Architects can customize shared Colony Regions.".to_string());
+        if !s.is_architect_or_above() {
+            return Err("Only Squadron Architects or Admins can customize shared Colony Regions.".to_string());
         }
     }
     let (regions, updated_reg) = {

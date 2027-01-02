@@ -55,6 +55,7 @@ import { HangarPanel } from "./HangarPanel";
 import { OnFootCrewPanel } from "./OnFootCrewPanel";
 import { CareerTelemetryStrip } from "./CareerTelemetryStrip";
 import { CareerDashboardPanel } from "./CareerDashboardPanel";
+import { hasYtecCapability } from "../../lib/auth/roles";
 import { MemberApprovalsPanel } from "./MemberApprovalsPanel";
 import { useBridgeSubTab } from "../../lib/bridge/useBridgeSubTab";
 import { logSilentError } from "../../lib/diagnostics/errorReporter";
@@ -1427,10 +1428,12 @@ export function ProfileRosterPage({
 
           return (
           <section className="space-y-4">
-            {/* Architect Member Approvals surfaced directly on Roster for zero-hunting access */}
+            {/* Staff Member Approvals surfaced directly on Roster for zero-hunting access */}
             <MemberApprovalsPanel
-              canManage={Boolean(
-                authStatus?.ytec.approved && authStatus.ytec.role === "architect"
+              canManage={hasYtecCapability(
+                "approve_members",
+                authStatus?.ytec.role,
+                Boolean(authStatus?.ytec.approved)
               )}
             />
 

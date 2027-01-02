@@ -77,6 +77,7 @@ import type {
   E2eeIdentityInfo,
   E2eeKeyBackupStatus,
 } from "../../lib/types";
+import { hasYtecCapability } from "../../lib/auth/roles";
 import { useAppStore } from "../../store/appStore";
 
 function buildSquadronChannels(systemName: string) {
@@ -1790,7 +1791,12 @@ export function CommsPage() {
                   </>
                 )}
                 {!isDmRoom &&
-                (!authStatus?.ytec.signedIn || authStatus.ytec.role === "architect") ? (
+                (!authStatus?.ytec.signedIn ||
+                  hasYtecCapability(
+                    "rotate_channel_keys",
+                    authStatus.ytec.role,
+                    authStatus.ytec.approved
+                  )) ? (
                   <button
                     type="button"
                     disabled={rotatingChannelKey}

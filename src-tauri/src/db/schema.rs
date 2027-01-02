@@ -456,6 +456,16 @@ pub fn initialize_schema_and_seed(conn: &Connection) -> Result<(), String> {
         CREATE INDEX IF NOT EXISTS idx_wiki_links_to
             ON wiki_links (to_slug);
 
+        CREATE TABLE IF NOT EXISTS lore_media_cache (
+            target_key TEXT PRIMARY KEY,
+            media_url TEXT NOT NULL,
+            storage_path TEXT NOT NULL DEFAULT '',
+            caption TEXT NOT NULL DEFAULT '',
+            credit TEXT NOT NULL DEFAULT '',
+            uploaded_by TEXT,
+            updated_at TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS ytec_systems (
             system_address INTEGER PRIMARY KEY,
             name TEXT NOT NULL,

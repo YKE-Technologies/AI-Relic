@@ -44,6 +44,7 @@ import { DynamicSystemProbeDrawer } from "../bgs/DynamicSystemProbeDrawer";
 import { GalacticRegionsPanel } from "../bgs/GalacticRegionsPanel";
 import { MissionInfluencePanel } from "../bgs/MissionInfluencePanel";
 import { CorporationContributionPanel } from "./CorporationContributionPanel";
+import { hasYtecCapability } from "../../lib/auth/roles";
 import { MemberApprovalsPanel } from "./MemberApprovalsPanel";
 import { SquadronInitiativesPanel } from "./SquadronInitiativesPanel";
 import { FlightChroniclePanel } from "./FlightChroniclePanel";
@@ -71,6 +72,7 @@ const COLOR_PRESETS = ["#3B9EFF", "#4FB39A", "#D99B38", "#D93848", "#A78BFA", "#
 
 export function SquadronPage() {
   const snapshot = useAppStore((s) => s.snapshot);
+  const authStatus = useAppStore((s) => s.authStatus);
   const localOnlyMode = snapshot?.localOnlyMode ?? false;
   const setActiveView = useAppStore((s) => s.setActiveView);
   const activeProfile = snapshot?.activeProfile ?? null;
@@ -606,8 +608,17 @@ export function SquadronPage() {
 
         {subTab === "charter" && (
         <>
-        {/* Plan 88 M88.2: In-app Architect Member Approvals & Role Manager */}
-        <MemberApprovalsPanel canManage={overview?.canEdit ?? false} />
+        {/* Plan 88 M88.2 & Plan 102 M102.1: In-app Staff/Admin Member Approvals & Role Manager */}
+        <MemberApprovalsPanel
+          canManage={Boolean(
+            overview?.canEdit ||
+              hasYtecCapability(
+                "approve_members",
+                authStatus?.ytec.role,
+                Boolean(authStatus?.ytec.approved)
+              )
+          )}
+        />
 
         {/* Main 2-Column Layout: Overseen Minor Factions + Dynamic Intake Field Test */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">

@@ -27,6 +27,14 @@ import {
   syncGlobalState,
   type YtecMemberAdminRow,
 } from "../../lib/ipc";
+import {
+  ASSIGNABLE_ROLES,
+  ROLE_META,
+  hasYtecCapability,
+  normalizeYtecRole,
+  roleBadgeClasses,
+  type YtecAssignableRole,
+} from "../../lib/auth/roles";
 import { useAppStore } from "../../store/appStore";
 
 function shortTs(iso: string | null | undefined): string {
@@ -40,7 +48,10 @@ export function MemberApprovalsPanel({ canManage }: { canManage: boolean }) {
   const localOnlyMode = useAppStore((s) => s.snapshot?.localOnlyMode ?? false);
   const signedIn = useAppStore((s) => s.authStatus?.ytec.signedIn ?? false);
   const approved = useAppStore((s) => s.authStatus?.ytec.approved ?? false);
+  const selfRole = useAppStore((s) => s.authStatus?.ytec.role ?? "guest");
   const selfUserId = useAppStore((s) => s.snapshot?.activeProfile?.userId ?? null);
+  const isAdmin = hasYtecCapability("manage_roles", selfRole, approved);
+  const canRotateKeys = hasYtecCapability("rotate_channel_keys", selfRole, approved);
 
   const [members, setMembers] = useState<YtecMemberAdminRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -76,7 +87,7 @@ export function MemberApprovalsPanel({ canManage }: { canManage: boolean }) {
   const handleUpdate = async (
     row: YtecMemberAdminRow,
     nextApproved: boolean,
-    nextRole: "architect" | "hauler"
+    nextRole: YtecAssignableRole
   ) => {
     setBusyId(row.userId);
     setConfirmRemoveId(null);
@@ -158,7 +169,7 @@ export function MemberApprovalsPanel({ canManage }: { canManage: boolean }) {
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2">
         <div className="flex items-center gap-2 text-xs uppercase tracking-[0.14em] text-ink font-semibold">
           <UserCheck className="w-4 h-4 text-accent-hi" />
-          <span>Architect Member Approvals &amp; Roles</span>
+          <span>{isAdmin ? "Admin Member Approvals & Roles" : "Staff Member Approvals"}</span>
           {pending.length > 0 && (
             <span className="px-1.5 py-0.2 text-micro border border-status-active/60 bg-status-active/15 text-status-active">
               {pending.length} pending
@@ -166,16 +177,18 @@ export function MemberApprovalsPanel({ canManage }: { canManage: boolean }) {
           )}
         </div>
         <div className="flex items-center gap-1.5 text-micro uppercase">
-          <button
-            type="button"
-            disabled={wrappingKeys || localOnlyMode || !signedIn}
-            onClick={() => void handleWrapKeys()}
-            title="Sync roster public keys and wrap the Squadron E2EE channel key for newly approved members"
-            className="px-2 py-1 border border-status-complete/55 bg-status-complete/12 text-status-complete hover:bg-status-complete/22 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
-          >
-            <KeyRound className="w-3 h-3" />
-            <span>{wrappingKeys ? "Wrapping..." : "Wrap E2EE Keys"}</span>
-          </button>
+          {canRotateKeys && (
+            <button
+              type="button"
+              disabled={wrappingKeys || localOnlyMode || !signedIn}
+              onClick={() => void handleWrapKeys()}
+              title="Sync roster public keys and wrap the Squadron E2EE channel key for newly approved members"
+              className="px-2 py-1 border border-status-complete/55 bg-status-complete/12 text-status-complete hover:bg-status-complete/22 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+            >
+              <KeyRound className="w-3 h-3" />
+              <span>{wrappingKeys ? "Wrapping..." : "Wrap E2EE Keys"}</span>
+            </button>
+          )}
           <button
             type="button"
             disabled={loading || localOnlyMode || !signedIn}
@@ -242,17 +255,29 @@ export function MemberApprovalsPanel({ canManage }: { canManage: boolean }) {
                         className="px-2 py-1 border border-status-complete/55 bg-status-complete/15 text-status-complete hover:bg-status-complete/25 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
                       >
                         <Check className="w-3 h-3" />
-                        <span>Approve (Hauler)</span>
+                        <span>Approve (Pilot)</span>
                       </button>
-                      <button
-                        type="button"
-                        disabled={busyId === m.userId}
-                        onClick={() => void handleUpdate(m, true, "architect")}
-                        className="px-2 py-1 border border-accent/55 bg-accent/15 text-accent-hi hover:bg-accent/25 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
-                      >
-                        <ShieldCheck className="w-3 h-3" />
-                        <span>Approve (Architect)</span>
-                      </button>
+                      {isAdmin && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={busyId === m.userId}
+                            onClick={() => void handleUpdate(m, true, "architect")}
+                            className="px-2 py-1 border border-accent/55 bg-accent/15 text-accent-hi hover:bg-accent/25 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                          >
+                            <ShieldCheck className="w-3 h-3" />
+                            <span>Architect</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyId === m.userId}
+                            onClick={() => void handleUpdate(m, true, "moderator")}
+                            className="px-2 py-1 border border-status-complete/45 bg-surface-panel text-status-complete hover:bg-status-complete/15 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                          >
+                            <span>Moderator</span>
+                          </button>
+                        </>
+                      )}
                       {confirmRemoveId === m.userId ? (
                         <button
                           type="button"
@@ -288,48 +313,69 @@ export function MemberApprovalsPanel({ canManage }: { canManage: boolean }) {
                 <span>Approved YTEC Accounts ({active.length})</span>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
-                {active.map((m) => (
+                {active.map((m) => {
+                  const currentNorm = normalizeYtecRole(m.role);
+                  const currentAssignable: YtecAssignableRole =
+                    currentNorm === "admin" ||
+                    currentNorm === "moderator" ||
+                    currentNorm === "architect"
+                      ? currentNorm
+                      : "hauler";
+                  const canModifyTarget = isAdmin || currentAssignable === "hauler";
+                  return (
                   <div
                     key={m.userId}
                     className="bg-surface-canvas border border-hairline px-3 py-2 flex items-center justify-between gap-2 text-caption"
                   >
                     <div className="min-w-0">
-                      <div className="text-ink font-semibold truncate">
-                        {m.cmdrName || m.discordHandle || m.userId.slice(0, 8)}
+                      <div className="text-ink font-semibold truncate flex items-center gap-1.5">
+                        <span className="truncate">
+                          {m.cmdrName || m.discordHandle || m.userId.slice(0, 8)}
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.2 text-micro border uppercase shrink-0 ${roleBadgeClasses(currentAssignable)}`}
+                        >
+                          {ROLE_META[currentAssignable].shortLabel}
+                        </span>
                       </div>
                       <div className="text-micro text-ink-tertiary truncate">
-                        {m.role.toUpperCase()} · Joined {shortTs(m.createdAt)}
+                        {ROLE_META[currentAssignable].label} · Joined {shortTs(m.createdAt)}
                       </div>
                     </div>
                     <div className="flex items-center gap-1 text-micro uppercase shrink-0">
-                      <button
-                        type="button"
-                        disabled={busyId === m.userId}
-                        onClick={() =>
-                          void handleUpdate(
-                            m,
-                            true,
-                            m.role === "architect" ? "hauler" : "architect"
-                          )
-                        }
-                        className="px-2 py-0.5 border border-hairline bg-surface-panel text-ink-secondary hover:text-accent-hi hover:border-accent/55 cursor-pointer disabled:opacity-40"
-                      >
-                        {m.role === "architect" ? "Make Hauler" : "Make Architect"}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyId === m.userId || m.userId === selfUserId}
-                        onClick={() => void handleUpdate(m, false, "hauler")}
-                        title={
-                          m.userId === selfUserId
-                            ? "You cannot revoke your own Architect approval"
-                            : "Revoke approval (moves back to Pending)"
-                        }
-                        className="p-1 border border-hairline bg-surface-panel text-ink-tertiary hover:text-status-warning hover:border-status-critical/55 cursor-pointer disabled:opacity-30"
-                      >
-                        <UserX className="w-3 h-3" />
-                      </button>
-                      {m.userId !== selfUserId && (
+                      {isAdmin && (
+                        <select
+                          aria-label={`Role for ${m.cmdrName || m.userId}`}
+                          disabled={busyId === m.userId || m.userId === selfUserId}
+                          value={currentAssignable}
+                          onChange={(e) =>
+                            void handleUpdate(m, true, e.target.value as YtecAssignableRole)
+                          }
+                          className="px-1.5 py-0.5 border border-hairline bg-surface-panel text-ink text-micro uppercase focus:outline-none focus:border-accent disabled:opacity-40 cursor-pointer"
+                        >
+                          {ASSIGNABLE_ROLES.map((r) => (
+                            <option key={r} value={r}>
+                              {ROLE_META[r].label}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      {canModifyTarget && (
+                        <button
+                          type="button"
+                          disabled={busyId === m.userId || m.userId === selfUserId}
+                          onClick={() => void handleUpdate(m, false, "hauler")}
+                          title={
+                            m.userId === selfUserId
+                              ? "You cannot revoke your own active approval"
+                              : "Revoke approval (moves back to Pending)"
+                          }
+                          className="p-1 border border-hairline bg-surface-panel text-ink-tertiary hover:text-status-warning hover:border-status-critical/55 cursor-pointer disabled:opacity-30"
+                        >
+                          <UserX className="w-3 h-3" />
+                        </button>
+                      )}
+                      {canModifyTarget && m.userId !== selfUserId && (
                         confirmRemoveId === m.userId ? (
                           <button
                             type="button"
@@ -353,7 +399,8 @@ export function MemberApprovalsPanel({ canManage }: { canManage: boolean }) {
                       )}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}

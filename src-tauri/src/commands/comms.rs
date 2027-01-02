@@ -248,8 +248,8 @@ pub async fn rotate_squadron_channel_key(
 ) -> Result<SquadronChannelKeyInfo, String> {
     let session = discord_ytec::ensure_fresh_session().await;
     if let Some(ref sess) = session {
-        if sess.role != "architect" {
-            return Err("Only Squadron Architects can rotate the shared Squadron Channel E2EE key.".to_string());
+        if !sess.is_architect_or_above() {
+            return Err("Only Squadron Architects or Admins can rotate the shared Squadron Channel E2EE key.".to_string());
         }
         retry_pending_channel_key_rewrap(&state, sess).await;
         // Pull latest remote channel keys and roster public keys before minting the next epoch
@@ -641,7 +641,7 @@ pub async fn send_channel_message(
     }
 
     let allow_mint = match session.as_ref() {
-        Some(sess) => sess.role == "architect",
+        Some(sess) => sess.is_architect_or_above(),
         None => true,
     };
 

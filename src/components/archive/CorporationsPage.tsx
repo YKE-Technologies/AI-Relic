@@ -10,7 +10,14 @@ import {
   Table2,
   Users,
 } from "lucide-react";
-import { listGalnetArticles, type GalnetArticle } from "../../lib/ipc";
+import {
+  listGalnetArticles,
+  listLoreMedia,
+  syncLoreMedia,
+  type GalnetArticle,
+  type LoreMediaItem,
+} from "../../lib/ipc";
+import { LorePortraitSlot } from "./LorePortraitSlot";
 import {
   CORPORATIONS_CATALOG,
   matchCorporationGalnetArticles,
@@ -43,11 +50,19 @@ export function CorporationsPage() {
     CORPORATIONS_CATALOG[0]?.id ?? "yke-technologies"
   );
   const [galnetArticles, setGalnetArticles] = useState<GalnetArticle[]>([]);
+  const [mediaMap, setMediaMap] = useState<Record<string, LoreMediaItem>>({});
 
   useEffect(() => {
     void listGalnetArticles(2500)
       .then(setGalnetArticles)
       .catch(() => {});
+    const apply = (rows: LoreMediaItem[]) => {
+      const next: Record<string, LoreMediaItem> = {};
+      for (const r of rows) next[r.targetKey] = r;
+      setMediaMap(next);
+    };
+    void listLoreMedia().then(apply).catch(() => {});
+    void syncLoreMedia().then(apply).catch(() => {});
   }, []);
 
   const filtered = useMemo(() => {
@@ -219,13 +234,30 @@ export function CorporationsPage() {
                 {/* Inline Dossier Header Ribbon (no heavy outer box) */}
                 <div className="border-b border-hairline pb-4 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <div className="text-micro font-mono-tabular uppercase tracking-[0.14em] text-accent-hi">
-                        {activeCorp.majorFactionAlignment} · {activeCorp.kind.replace(/_/g, " ")}
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <LorePortraitSlot
+                        targetKey={`corp:${activeCorp.id}`}
+                        title={activeCorp.name}
+                        subtitle={activeCorp.majorFactionAlignment}
+                        media={mediaMap[`corp:${activeCorp.id}`] ?? null}
+                        size="md"
+                        onUpdated={(item) =>
+                          setMediaMap((prev) => {
+                            const next = { ...prev };
+                            if (item) next[item.targetKey] = item;
+                            else delete next[`corp:${activeCorp.id}`];
+                            return next;
+                          })
+                        }
+                      />
+                      <div className="min-w-0">
+                        <div className="text-micro font-mono-tabular uppercase tracking-[0.14em] text-accent-hi">
+                          {activeCorp.majorFactionAlignment} · {activeCorp.kind.replace(/_/g, " ")}
+                        </div>
+                        <h2 className="text-2xl font-display font-semibold text-ink mt-0.5 truncate">
+                          {activeCorp.name}
+                        </h2>
                       </div>
-                      <h2 className="text-2xl font-display font-semibold text-ink mt-0.5">
-                        {activeCorp.name}
-                      </h2>
                     </div>
                     <span
                       className={`px-2 py-1 border text-micro font-mono-tabular uppercase ${ethicsTone(

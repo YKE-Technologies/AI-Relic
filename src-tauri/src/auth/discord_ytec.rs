@@ -71,6 +71,34 @@ pub struct YtecEmailSignUpResult {
 }
 
 impl YtecSession {
+    pub fn is_admin(&self) -> bool {
+        self.approved && self.role.eq_ignore_ascii_case("admin")
+    }
+
+    pub fn is_moderator_or_above(&self) -> bool {
+        self.approved
+            && matches!(
+                self.role.to_ascii_lowercase().as_str(),
+                "admin" | "moderator"
+            )
+    }
+
+    pub fn is_architect_or_above(&self) -> bool {
+        self.approved
+            && matches!(
+                self.role.to_ascii_lowercase().as_str(),
+                "admin" | "architect"
+            )
+    }
+
+    pub fn is_staff(&self) -> bool {
+        self.approved
+            && matches!(
+                self.role.to_ascii_lowercase().as_str(),
+                "admin" | "moderator" | "architect"
+            )
+    }
+
     pub fn to_auth_status(&self) -> YtecAuthStatus {
         YtecAuthStatus {
             signed_in: true,

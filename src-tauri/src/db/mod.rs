@@ -122,8 +122,11 @@ fn locate_lore_seed_path() -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.is_file())
 }
 
+const LORE_SEED_REVISION: &str = "plan102-v1";
+
 /// Hydrates fresh or upgraded installs with the bundled offline lore seed (`lore_seed.sqlite`)
-/// whenever Codex, Beacons, Timeline, or Wiki Encyclopedia tables are empty, then rebuilds `lore_fts`.
+/// whenever Codex, Beacons, Timeline, or Wiki Encyclopedia tables are empty, or when the seed
+/// revision advances (e.g. Plan 102 field_logs / community_goals / codex enrichment), then rebuilds `lore_fts`.
 pub fn hydrate_lore_seed_if_empty(conn: &Connection) {
     let codex_cnt: i64 = conn
         .query_row("SELECT COUNT(*) FROM codex_entries", [], |r| r.get(0))
@@ -137,7 +140,9 @@ pub fn hydrate_lore_seed_if_empty(conn: &Connection) {
     let wiki_cnt: i64 = conn
         .query_row("SELECT COUNT(*) FROM wiki_articles", [], |r| r.get(0))
         .unwrap_or(0);
-    if codex_cnt > 0 && beacon_cnt > 0 && timeline_cnt > 0 && wiki_cnt > 0 {
+    let synced_rev = get_setting_str(conn, "lore_seed_revision");
+    let up_to_date = synced_rev.as_deref() == Some(LORE_SEED_REVISION);
+    if codex_cnt > 0 && beacon_cnt > 0 && timeline_cnt > 0 && wiki_cnt > 0 && up_to_date {
         return;
     }
 
@@ -154,13 +159,13 @@ pub fn hydrate_lore_seed_if_empty(conn: &Connection) {
 
     let copy_sql = "
         INSERT OR IGNORE INTO galnet_articles SELECT * FROM lore_seed.galnet_articles;
-        INSERT OR IGNORE INTO tourist_beacons SELECT * FROM lore_seed.tourist_beacons;
-        INSERT OR IGNORE INTO codex_entries SELECT * FROM lore_seed.codex_entries;
-        INSERT OR IGNORE INTO lore_registry SELECT * FROM lore_seed.lore_registry;
-        INSERT OR IGNORE INTO timeline_events SELECT * FROM lore_seed.timeline_events;
-        INSERT OR IGNORE INTO field_logs SELECT * FROM lore_seed.field_logs;
-        INSERT OR IGNORE INTO community_goals SELECT * FROM lore_seed.community_goals;
-        INSERT OR IGNORE INTO entity_aliases SELECT * FROM lore_seed.entity_aliases;
+        INSERT OR REPLACE INTO tourist_beacons SELECT * FROM lore_seed.tourist_beacons;
+        INSERT OR REPLACE INTO codex_entries SELECT * FROM lore_seed.codex_entries;
+        INSERT OR REPLACE INTO lore_registry SELECT * FROM lore_seed.lore_registry;
+        INSERT OR REPLACE INTO timeline_events SELECT * FROM lore_seed.timeline_events;
+        INSERT OR REPLACE INTO field_logs SELECT * FROM lore_seed.field_logs;
+        INSERT OR REPLACE INTO community_goals SELECT * FROM lore_seed.community_goals;
+        INSERT OR REPLACE INTO entity_aliases SELECT * FROM lore_seed.entity_aliases;
     ";
     let _ = conn.execute_batch(copy_sql);
 
@@ -173,8 +178,8 @@ pub fn hydrate_lore_seed_if_empty(conn: &Connection) {
         .unwrap_or(false);
     if seed_has_wiki {
         let _ = conn.execute_batch(
-            "INSERT OR IGNORE INTO wiki_articles SELECT * FROM lore_seed.wiki_articles;
-             INSERT OR IGNORE INTO wiki_links SELECT * FROM lore_seed.wiki_links;",
+            "INSERT OR REPLACE INTO wiki_articles SELECT * FROM lore_seed.wiki_articles;
+             INSERT OR REPLACE INTO wiki_links SELECT * FROM lore_seed.wiki_links;",
         );
     }
 
@@ -213,6 +218,7 @@ pub fn hydrate_lore_seed_if_empty(conn: &Connection) {
     ";
     let _ = conn.execute_batch(fts_sql);
     let _ = conn.execute_batch("DETACH DATABASE lore_seed;");
+    let _ = set_setting_str(conn, "lore_seed_revision", LORE_SEED_REVISION);
 }
 
 /// Keeps high-frequency log tables and the SQLite WAL bounded over months of operation.
@@ -3319,6 +3325,118 @@ pub fn get_wiki_article(conn: &Connection, slug: &str) -> Result<Option<WikiArti
     }
 
     Ok(Some(detail))
+}
+
+// ---------------------------------------------------------------------------
+// Plan 102 M102.2: Global Lore / Codex Media Cache (offline SQLite mirror)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoreMediaItem {
+    pub target_key: String,
+    pub media_url: String,
+    pub storage_path: String,
+    pub caption: String,
+    pub credit: String,
+    pub uploaded_by: Option<String>,
+    pub updated_at: String,
+}
+
+pub fn list_lore_media_cache(conn: &Connection) -> Result<Vec<LoreMediaItem>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT target_key, media_url, storage_path, caption, credit, uploaded_by, updated_at
+             FROM lore_media_cache
+             ORDER BY target_key ASC",
+        )
+        .map_err(|e| format!("prepare list_lore_media_cache: {e}"))?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(LoreMediaItem {
+                target_key: r.get(0)?,
+                media_url: r.get(1)?,
+                storage_path: r.get(2)?,
+                caption: r.get(3)?,
+                credit: r.get(4)?,
+                uploaded_by: r.get(5)?,
+                updated_at: r.get(6)?,
+            })
+        })
+        .map_err(|e| format!("query list_lore_media_cache: {e}"))?
+        .filter_map(Result::ok)
+        .collect();
+    Ok(rows)
+}
+
+pub fn upsert_lore_media_cache(conn: &Connection, item: &LoreMediaItem) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO lore_media_cache (
+            target_key, media_url, storage_path, caption, credit, uploaded_by, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT(target_key) DO UPDATE SET
+            media_url = excluded.media_url,
+            storage_path = excluded.storage_path,
+            caption = excluded.caption,
+            credit = excluded.credit,
+            uploaded_by = excluded.uploaded_by,
+            updated_at = excluded.updated_at",
+        params![
+            item.target_key,
+            item.media_url,
+            item.storage_path,
+            item.caption,
+            item.credit,
+            item.uploaded_by,
+            item.updated_at
+        ],
+    )
+    .map_err(|e| format!("upsert_lore_media_cache: {e}"))?;
+    Ok(())
+}
+
+pub fn delete_lore_media_cache(conn: &Connection, target_key: &str) -> Result<Option<String>, String> {
+    let existing_path: Option<String> = conn
+        .query_row(
+            "SELECT storage_path FROM lore_media_cache WHERE target_key = ?1",
+            params![target_key],
+            |r| r.get(0),
+        )
+        .ok();
+    conn.execute(
+        "DELETE FROM lore_media_cache WHERE target_key = ?1",
+        params![target_key],
+    )
+    .map_err(|e| format!("delete_lore_media_cache: {e}"))?;
+    Ok(existing_path)
+}
+
+pub fn replace_lore_media_cache(conn: &Connection, items: &[LoreMediaItem]) -> Result<(), String> {
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|e| format!("begin replace_lore_media_cache: {e}"))?;
+    tx.execute("DELETE FROM lore_media_cache", [])
+        .map_err(|e| format!("clear lore_media_cache: {e}"))?;
+    for item in items {
+        tx.execute(
+            "INSERT INTO lore_media_cache (
+                target_key, media_url, storage_path, caption, credit, uploaded_by, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                item.target_key,
+                item.media_url,
+                item.storage_path,
+                item.caption,
+                item.credit,
+                item.uploaded_by,
+                item.updated_at
+            ],
+        )
+        .map_err(|e| format!("insert lore_media_cache: {e}"))?;
+    }
+    tx.commit()
+        .map_err(|e| format!("commit replace_lore_media_cache: {e}"))?;
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

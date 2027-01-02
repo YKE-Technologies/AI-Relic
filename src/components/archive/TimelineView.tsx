@@ -1,30 +1,125 @@
 import { useEffect, useMemo, useState } from "react";
-import { logSilentError } from "../../lib/diagnostics/errorReporter";
 import {
   ArrowUpDown,
   BookOpen,
   Box,
   Building2,
-  ChevronLeft,
-  ChevronRight,
+  Check,
   Clock,
   Compass,
+  Copy,
   FileText,
+  Layers,
   Search,
+  Send,
   User,
   X,
 } from "lucide-react";
-import { getLoreSourceRecord, listTimelineEvents } from "../../lib/ipc";
+import { logSilentError } from "../../lib/diagnostics/errorReporter";
+import {
+  getLoreSourceRecord,
+  listTimelineEvents,
+  searchLoreCrossRef,
+} from "../../lib/ipc";
 import { parseLoreBlocks } from "../../lib/archive/formatLoreText";
-import type { CrossRefHit, TimelineEvent } from "../../lib/types";
+import { shareOpsCardToComms } from "../../lib/comms/shareCard";
+import type {
+  CrossRefHit,
+  CrossRefSearchResult,
+  TimelineEvent,
+} from "../../lib/types";
 
 type SigFilter = "all" | "major_era" | "arc_milestone";
+type LaneKey =
+  | "milestone"
+  | "galnet"
+  | "cg"
+  | "field_log"
+  | "beacon"
+  | "registry"
+  | "codex"
+  | "wiki";
+
+const QUICK_TOPICS = [
+  "Thargoid",
+  "Guardian",
+  "Aegis",
+  "Azimuth",
+  "Colonia",
+  "Raxxla",
+  "Jameson",
+  "Brewer",
+  "HIP 88323",
+];
+
+const LANE_META: Record<LaneKey, { label: string; badgeClass: string; dotClass: string }> = {
+  milestone: {
+    label: "Milestones",
+    badgeClass: "border-accent/55 bg-accent/15 text-accent-hi",
+    dotClass: "bg-accent",
+  },
+  galnet: {
+    label: "GalNet",
+    badgeClass: "border-status-active/55 bg-status-active/12 text-status-active",
+    dotClass: "bg-status-active",
+  },
+  cg: {
+    label: "Comm Goals",
+    badgeClass: "border-status-critical/55 bg-status-critical/12 text-status-warning",
+    dotClass: "bg-status-warning",
+  },
+  field_log: {
+    label: "Field Logs",
+    badgeClass: "border-accent-hi/55 bg-accent-hi/12 text-accent-hi",
+    dotClass: "bg-accent-hi",
+  },
+  beacon: {
+    label: "Beacons",
+    badgeClass: "border-status-complete/55 bg-status-complete/12 text-status-complete",
+    dotClass: "bg-status-complete",
+  },
+  registry: {
+    label: "Registry",
+    badgeClass: "border-line-strong bg-surface-elevated text-ink",
+    dotClass: "bg-ink-secondary",
+  },
+  codex: {
+    label: "Codex",
+    badgeClass: "border-accent/45 bg-accent/10 text-accent-hi",
+    dotClass: "bg-accent-hi",
+  },
+  wiki: {
+    label: "Encyclopedia",
+    badgeClass: "border-status-complete/45 bg-status-complete/10 text-status-complete",
+    dotClass: "bg-status-complete",
+  },
+};
+
+export interface UnifiedSpineEntry {
+  key: string;
+  lane: LaneKey;
+  year: number;
+  dateLabel: string;
+  title: string;
+  summary: string;
+  era?: string;
+  milestone?: TimelineEvent;
+  crossRef?: CrossRefHit;
+}
+
+export function extractGalacticYearFromMeta(text: string | null | undefined): number | null {
+  if (!text) return null;
+  const matches = text.match(/\b(20\d{2}|21\d{2}|22\d{2}|2[3-9]\d{2}|3[0-3]\d{2})\b/g);
+  if (!matches || matches.length === 0) return null;
+  const yr = Number.parseInt(matches[matches.length - 1], 10);
+  return Number.isFinite(yr) && yr >= 2020 && yr <= 3325 ? yr : null;
+}
 
 function sigBadge(sig: string): { label: string; dot: string; pill: string } {
   if (sig === "major_era") {
     return {
       label: "MAJOR ERA",
-      dot: "bg-status-warning shadow-[0_0_8px_rgba(240,78,94,0.7)]",
+      dot: "bg-status-warning",
       pill: "border-status-critical/60 bg-status-critical/15 text-status-warning",
     };
   }
@@ -44,17 +139,34 @@ function sigBadge(sig: string): { label: string; dot: string; pill: string } {
 
 export function TimelineView() {
   const [events, setEvents] = useState<TimelineEvent[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
   const [activeEra, setActiveEra] = useState<string>("ALL");
   const [sigFilter, setSigFilter] = useState<SigFilter>("all");
   const [entityFilter, setEntityFilter] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
   const [newestFirst, setNewestFirst] = useState(false);
+  const [enabledLanes, setEnabledLanes] = useState<Set<LaneKey>>(
+    () =>
+      new Set<LaneKey>([
+        "milestone",
+        "galnet",
+        "cg",
+        "field_log",
+        "beacon",
+        "registry",
+        "codex",
+        "wiki",
+      ])
+  );
 
-  // Loaded primary source records for the active event
+  // Unified cross-reference query result across all 7 archive tables
+  const [crossRefResult, setCrossRefResult] = useState<CrossRefSearchResult | null>(null);
+  const [searchingCrossRef, setSearchingCrossRef] = useState(false);
+
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [selectedEvergreen, setSelectedEvergreen] = useState<CrossRefHit | null>(null);
   const [loadedSources, setLoadedSources] = useState<CrossRefHit[]>([]);
   const [expandedSourceId, setExpandedSourceId] = useState<string | null>(null);
-
+  const [copiedCite, setCopiedCite] = useState(false);
   const [loadErr, setLoadErr] = useState<string | null>(null);
 
   useEffect(() => {
@@ -62,13 +174,53 @@ export function TimelineView() {
       .then((rows) => {
         setEvents(rows);
         setLoadErr(null);
-        if (rows.length > 0) setSelectedId(rows[0].eventId);
+        if (rows.length > 0) setSelectedKey(`ms:${rows[0].eventId}`);
       })
       .catch((err) => {
         logSilentError("timeline:listTimelineEvents", err);
         setLoadErr("Couldn't load timeline events.");
       });
   }, []);
+
+  // Debounced unified Cross-Ref FTS query whenever user enters a search term or entity filter
+  const effectiveSearchTerm = (entityFilter ?? query).trim();
+  useEffect(() => {
+    if (effectiveSearchTerm.length < 2) {
+      setCrossRefResult(null);
+      setSearchingCrossRef(false);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setSearchingCrossRef(true);
+      void searchLoreCrossRef(effectiveSearchTerm, 40)
+        .then((res) => {
+          if (!cancelled) setCrossRefResult(res);
+        })
+        .catch((err) => {
+          logSilentError("timeline:searchLoreCrossRef", err);
+        })
+        .finally(() => {
+          if (!cancelled) setSearchingCrossRef(false);
+        });
+    }, 170);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [effectiveSearchTerm]);
+
+  const toggleLane = (lane: LaneKey) => {
+    setEnabledLanes((prev) => {
+      const next = new Set(prev);
+      if (next.has(lane)) {
+        if (next.size > 1) next.delete(lane);
+      } else {
+        next.add(lane);
+      }
+      return next;
+    });
+  };
 
   const eraOptions = useMemo(() => {
     const order: string[] = [];
@@ -83,113 +235,140 @@ export function TimelineView() {
     ];
   }, [events]);
 
-  const filtered = useMemo(() => {
+  const maxEraCount = useMemo(
+    () => Math.max(1, ...eraOptions.slice(1).map(([, c]) => c)),
+    [eraOptions]
+  );
+
+  // Split cross-ref hits into DATED (plotted onto chronological spine) vs EVERGREEN (Codex/Wiki/undated reference)
+  const { datedCrossRefs, evergreenHits } = useMemo(() => {
+    const dated: UnifiedSpineEntry[] = [];
+    const evergreen: CrossRefHit[] = [];
+    if (!crossRefResult) return { datedCrossRefs: dated, evergreenHits: evergreen };
+    for (const hit of crossRefResult.hits) {
+      const lane = hit.source as LaneKey;
+      if (!enabledLanes.has(lane)) continue;
+      if (lane === "codex" || lane === "wiki") {
+        evergreen.push(hit);
+        continue;
+      }
+      const yr =
+        extractGalacticYearFromMeta(hit.dateOrMeta) ??
+        extractGalacticYearFromMeta(hit.subtitle) ??
+        extractGalacticYearFromMeta(hit.title);
+      if (yr !== null) {
+        dated.push({
+          key: `xr:${hit.id}`,
+          lane,
+          year: yr,
+          dateLabel: hit.dateOrMeta || String(yr),
+          title: hit.title,
+          summary: hit.body.slice(0, 220),
+          crossRef: hit,
+        });
+      } else {
+        evergreen.push(hit);
+      }
+    }
+    return { datedCrossRefs: dated, evergreenHits: evergreen };
+  }, [crossRefResult, enabledLanes]);
+
+  // Unified chronological spine: filtered milestones + dated cross-ref hits
+  const spineEntries = useMemo(() => {
     const q = query.trim().toLowerCase();
     const ef = entityFilter?.toLowerCase() ?? null;
-    const list = events.filter((ev) => {
-      if (activeEra !== "ALL" && ev.era !== activeEra) return false;
-      if (sigFilter === "major_era" && ev.significance !== "major_era") return false;
-      if (
-        sigFilter === "arc_milestone" &&
-        ev.significance !== "major_era" &&
-        ev.significance !== "arc_milestone"
-      ) {
-        return false;
+    const merged: UnifiedSpineEntry[] = [];
+
+    if (enabledLanes.has("milestone")) {
+      for (const ev of events) {
+        if (activeEra !== "ALL" && ev.era !== activeEra) continue;
+        if (sigFilter === "major_era" && ev.significance !== "major_era") continue;
+        if (
+          sigFilter === "arc_milestone" &&
+          ev.significance !== "major_era" &&
+          ev.significance !== "arc_milestone"
+        ) {
+          continue;
+        }
+        if (ef) {
+          const allEnts = [
+            ...ev.entities.persons,
+            ...ev.entities.orgs,
+            ...ev.entities.systems,
+            ...ev.entities.artifacts,
+          ].map((x) => x.toLowerCase());
+          if (!allEnts.includes(ef)) continue;
+        }
+        if (q) {
+          const hay = `${ev.title} ${ev.summary} ${ev.dateLabel} ${ev.yearStart}`.toLowerCase();
+          if (!hay.includes(q)) continue;
+        }
+        merged.push({
+          key: `ms:${ev.eventId}`,
+          lane: "milestone",
+          year: ev.yearStart,
+          dateLabel: ev.dateLabel,
+          title: ev.title,
+          summary: ev.summary,
+          era: ev.era,
+          milestone: ev,
+        });
       }
-      if (ef) {
-        const allEnts = [
-          ...ev.entities.persons,
-          ...ev.entities.orgs,
-          ...ev.entities.systems,
-          ...ev.entities.artifacts,
-        ].map((x) => x.toLowerCase());
-        if (!allEnts.includes(ef)) return false;
-      }
-      if (!q) return true;
-      return (
-        ev.title.toLowerCase().includes(q) ||
-        ev.summary.toLowerCase().includes(q) ||
-        ev.dateLabel.toLowerCase().includes(q) ||
-        String(ev.yearStart).includes(q)
-      );
-    });
-    return newestFirst ? [...list].reverse() : list;
-  }, [events, activeEra, sigFilter, entityFilter, query, newestFirst]);
+    }
 
-  const activeIdx = useMemo(() => {
-    if (filtered.length === 0) return -1;
-    const idx = filtered.findIndex((e) => e.eventId === selectedId);
-    return idx >= 0 ? idx : 0;
-  }, [filtered, selectedId]);
+    if (activeEra === "ALL") {
+      merged.push(...datedCrossRefs);
+    }
 
-  const active = activeIdx >= 0 ? filtered[activeIdx] : null;
+    merged.sort((a, b) =>
+      newestFirst ? b.year - a.year : a.year - b.year
+    );
+    return merged;
+  }, [events, datedCrossRefs, enabledLanes, activeEra, sigFilter, entityFilter, query, newestFirst]);
 
+  const activeSpine = useMemo(() => {
+    if (spineEntries.length === 0) return null;
+    return spineEntries.find((s) => s.key === selectedKey) ?? spineEntries[0];
+  }, [spineEntries, selectedKey]);
+
+  // Load linked verbatim primary sources when a Milestone is selected
   useEffect(() => {
     let cancelled = false;
     setLoadedSources([]);
     setExpandedSourceId(null);
-    if (!active || active.sources.length === 0) return;
-    void Promise.all(active.sources.map((ref) => getLoreSourceRecord(ref))).then(
-      (res) => {
-        if (cancelled) return;
-        const valid = res.filter((r): r is CrossRefHit => r !== null);
-        setLoadedSources(valid);
-        if (valid.length > 0) setExpandedSourceId(valid[0].id);
-      }
-    );
+    const ms = activeSpine?.milestone;
+    if (!ms || ms.sources.length === 0) return;
+    void Promise.all(ms.sources.map((ref) => getLoreSourceRecord(ref))).then((res) => {
+      if (cancelled) return;
+      const valid = res.filter((r): r is CrossRefHit => r !== null);
+      setLoadedSources(valid);
+      if (valid.length > 0) setExpandedSourceId(valid[0].id);
+    });
     return () => {
       cancelled = true;
     };
-  }, [active]);
+  }, [activeSpine]);
 
-  // Related timeline events sharing at least one entity with the active event
-  const relatedEvents = useMemo(() => {
-    if (!active) return [];
-    const activeSet = new Set(
-      [
-        ...active.entities.persons,
-        ...active.entities.orgs,
-        ...active.entities.systems,
-        ...active.entities.artifacts,
-      ].map((x) => x.toLowerCase())
-    );
-    if (activeSet.size === 0) return [];
-    return events
-      .filter((ev) => {
-        if (ev.eventId === active.eventId) return false;
-        const ents = [
-          ...ev.entities.persons,
-          ...ev.entities.orgs,
-          ...ev.entities.systems,
-          ...ev.entities.artifacts,
-        ];
-        return ents.some((x) => activeSet.has(x.toLowerCase()));
-      })
-      .slice(0, 7);
-  }, [events, active]);
-
-  const stepEvent = (delta: number) => {
-    if (filtered.length === 0) return;
-    const next = (activeIdx + delta + filtered.length) % filtered.length;
-    setSelectedId(filtered[next].eventId);
+  const handleCopyCitation = (title: string, meta: string, body: string) => {
+    void navigator.clipboard.writeText(`${title} (${meta})\n\n${body}`);
+    setCopiedCite(true);
+    window.setTimeout(() => setCopiedCite(false), 1500);
   };
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-surface-canvas">
-      {/* Timeline Header + Era Pills + Significance & Entity Filters */}
+      {/* Unified Omni-Search Header + Era Scrubber Strip */}
       <header className="border-b border-hairline bg-surface-panel/95 px-5 py-3 shrink-0 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <h1 className="text-base font-display font-semibold text-ink flex items-center gap-2.5">
               <Clock className="w-4 h-4 text-accent-hi shrink-0" />
-              <span>Galactic History Timeline (2026–3312)</span>
+              <span>Unified Timeline &amp; Cross-Reference</span>
               <span className="text-micro font-mono-tabular uppercase tracking-[0.14em] text-ink-tertiary">
-                · {filtered.length} / {events.length} events
+                · {spineEntries.length} dated
+                {evergreenHits.length > 0 ? ` · ${evergreenHits.length} evergreen` : ""}
               </span>
             </h1>
-            <p className="text-xs text-ink-secondary mt-0.5">
-              Chronological spine from World War III to HIP 88323 Trailblazers, linked to primary Codex, Beacon, and GalNet records.
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-xs">
@@ -198,20 +377,36 @@ export function TimelineView() {
               <input
                 type="text"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Filter year, event, or summary..."
-                className="w-52 sm:w-64 pl-8 pr-2.5 py-1.5 bg-surface-canvas border border-hairline text-xs text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-accent"
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setSelectedEvergreen(null);
+                }}
+                placeholder="Cross-ref all archives (2026-3312)..."
+                className="w-60 sm:w-80 pl-8 pr-7 py-1.5 bg-surface-canvas border border-hairline text-xs text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-accent"
               />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery("");
+                    setSelectedEvergreen(null);
+                  }}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-tertiary hover:text-ink cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
 
             <select
               value={sigFilter}
               onChange={(e) => setSigFilter(e.target.value as SigFilter)}
-              className="px-2.5 py-1.5 bg-surface-canvas border border-hairline text-caption text-ink focus:outline-none focus:border-accent"
+              className="px-2 py-1.5 bg-surface-canvas border border-hairline text-caption text-ink focus:outline-none focus:border-accent"
             >
-              <option value="all">Depth: All Events</option>
-              <option value="arc_milestone">Depth: Major + Arc Milestones</option>
-              <option value="major_era">Depth: Major Era Turning Points</option>
+              <option value="all">All Milestones</option>
+              <option value="arc_milestone">Major + Arc</option>
+              <option value="major_era">Major Eras Only</option>
             </select>
 
             <button
@@ -220,37 +415,110 @@ export function TimelineView() {
               className="px-2.5 py-1.5 border border-hairline bg-surface-canvas text-micro uppercase text-ink-secondary hover:text-accent-hi hover:border-accent inline-flex items-center gap-1.5 cursor-pointer"
             >
               <ArrowUpDown className="w-3 h-3" />
-              <span>{newestFirst ? "3312 → 2026" : "2026 → 3312"}</span>
+              <span>{newestFirst ? "3312 -> 2026" : "2026 -> 3312"}</span>
             </button>
           </div>
         </div>
 
-        {/* Era Jump Pills + Active Entity Filter */}
-        <div className="flex flex-wrap items-center gap-1.5 font-mono-tabular text-micro uppercase">
+        {/* Multi-Lane Source Toggles + Quick Topic Chips */}
+        <div className="flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-micro">
+          <div className="flex flex-wrap items-center gap-1 uppercase">
+            <span className="text-ink-tertiary mr-1 inline-flex items-center gap-1">
+              <Layers className="w-3 h-3" />
+              <span>Lanes:</span>
+            </span>
+            {(Object.keys(LANE_META) as LaneKey[]).map((lane) => {
+              const active = enabledLanes.has(lane);
+              const count =
+                lane === "milestone"
+                  ? events.length
+                  : lane === "galnet"
+                    ? crossRefResult?.galnetCount
+                    : lane === "cg"
+                      ? crossRefResult?.cgCount
+                      : lane === "field_log"
+                        ? crossRefResult?.fieldLogCount
+                        : lane === "beacon"
+                          ? crossRefResult?.beaconCount
+                          : lane === "codex"
+                            ? crossRefResult?.codexCount
+                            : lane === "wiki"
+                              ? crossRefResult?.wikiCount
+                              : crossRefResult?.registryCount;
+              return (
+                <button
+                  key={lane}
+                  type="button"
+                  onClick={() => toggleLane(lane)}
+                  className={`px-2 py-0.5 border transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                    active
+                      ? LANE_META[lane].badgeClass
+                      : "border-hairline bg-surface-canvas text-ink-tertiary opacity-60 hover:opacity-100"
+                  }`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${LANE_META[lane].dotClass}`} />
+                  <span>{LANE_META[lane].label}</span>
+                  {typeof count === "number" && count > 0 && (
+                    <span className="opacity-75">{count}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1">
+            {QUICK_TOPICS.map((topic) => (
+              <button
+                key={topic}
+                type="button"
+                onClick={() => {
+                  setQuery(topic);
+                  setActiveEra("ALL");
+                  setEntityFilter(null);
+                  setSelectedEvergreen(null);
+                }}
+                className="px-2 py-0.5 border border-hairline bg-surface-canvas text-ink-secondary hover:text-accent-hi hover:border-accent/50 cursor-pointer"
+              >
+                {topic}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Horizontal Era Scrubber Bar */}
+        <div className="flex items-stretch gap-1 overflow-x-auto pb-0.5 font-mono-tabular text-micro uppercase">
           {eraOptions.map(([era, count]) => {
             const isActive = activeEra === era;
+            const fillPct = era === "ALL" ? 100 : Math.max(14, Math.round((count / maxEraCount) * 100));
             return (
               <button
                 key={era}
                 type="button"
                 onClick={() => setActiveEra(era)}
-                className={`px-2.5 py-1 border transition-colors cursor-pointer ${
+                className={`px-2.5 py-1 border shrink-0 transition-colors cursor-pointer flex flex-col gap-1 min-w-[78px] text-left ${
                   isActive
-                    ? "border-accent bg-accent/18 text-ink"
+                    ? "border-accent bg-accent/15 text-ink"
                     : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink hover:border-line-strong"
                 }`}
               >
-                <span>{era}</span>
-                <span className="ml-1.5 text-ink-tertiary">{count}</span>
+                <div className="flex items-center justify-between gap-2 w-full">
+                  <span className="truncate">{era}</span>
+                  <span className="text-ink-tertiary">{count}</span>
+                </div>
+                <div className="w-full h-1 bg-surface-inset overflow-hidden">
+                  <div
+                    className={isActive ? "h-full bg-accent" : "h-full bg-ink-tertiary/45"}
+                    style={{ width: `${fillPct}%` }}
+                  />
+                </div>
               </button>
             );
           })}
-
           {entityFilter && (
             <button
               type="button"
               onClick={() => setEntityFilter(null)}
-              className="ml-auto px-2.5 py-1 border border-status-complete bg-status-complete/15 text-status-complete inline-flex items-center gap-1.5 cursor-pointer"
+              className="ml-auto px-2.5 py-1 border border-status-complete bg-status-complete/15 text-status-complete inline-flex items-center gap-1 shrink-0 cursor-pointer"
             >
               <span>ENTITY: {entityFilter}</span>
               <X className="w-3 h-3" />
@@ -259,288 +527,333 @@ export function TimelineView() {
         </div>
       </header>
 
-      {/* 3-Column Chronological Spine / Story Card / Related Rail */}
-      <div className="flex-1 min-h-0 flex overflow-hidden">
-        {/* Left Vertical Timeline Spine */}
-        <aside className="w-72 sm:w-80 xl:w-96 border-r border-hairline bg-surface-inset/90 overflow-y-auto shrink-0 divide-y divide-hairline">
-          {filtered.length === 0 ? (
+      {/* 2-Zone Chronological Stage: Continuous Vertical Spine + Dossier & Evergreen Reference Drawer */}
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+        {/* Left: Continuous Chronological Spine */}
+        <section className="lg:w-[46%] xl:w-[48%] border-b lg:border-b-0 lg:border-r border-hairline bg-surface-inset/75 overflow-y-auto px-4 py-4 shrink-0">
+          {searchingCrossRef && (
+            <div className="mb-3 px-3 py-1.5 border border-accent/40 bg-accent/10 text-micro font-mono-tabular text-accent-hi uppercase">
+              Plotting cross-archive matches for &quot;{effectiveSearchTerm}&quot;...
+            </div>
+          )}
+
+          {spineEntries.length === 0 ? (
             <div
               className={`p-5 text-xs font-mono-tabular ${loadErr && events.length === 0 ? "text-status-warning" : "text-ink-tertiary"}`}
             >
               {loadErr && events.length === 0
                 ? loadErr
-                : "No timeline events match your current filters."}
+                : "No dated events match the active search or era filter."}
             </div>
           ) : (
-            filtered.map((ev) => {
-              const isSelected = active?.eventId === ev.eventId;
-              const sb = sigBadge(ev.significance);
-              return (
-                <button
-                  key={ev.eventId}
-                  type="button"
-                  onClick={() => setSelectedId(ev.eventId)}
-                  className={`w-full text-left px-4 py-2.5 transition-colors cursor-pointer flex items-start gap-3 ${
-                    isSelected
-                      ? "bg-accent/14 border-l-2 border-accent"
-                      : "hover:bg-surface-panel/70 border-l-2 border-transparent"
-                  }`}
-                >
-                  <div className="pt-1.5 shrink-0">
-                    <span className={`block w-2 h-2 rounded-full ${sb.dot}`} />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2 text-micro font-mono-tabular uppercase">
-                      <span className="text-accent-hi font-semibold">
-                        {ev.dateLabel}
-                      </span>
-                      <span className="text-ink-tertiary text-micro truncate">
-                        {sb.label}
-                      </span>
-                    </div>
-                    <div className="text-xs font-medium text-ink mt-0.5 line-clamp-2">
-                      {ev.title}
-                    </div>
-                  </div>
-                </button>
-              );
-            })
-          )}
-        </aside>
-
-        {/* Center + Right Full-Bleed Event Stage */}
-        <div className="flex-1 min-w-0 flex flex-col xl:flex-row overflow-y-auto xl:overflow-hidden hud-grid-bg">
-          {/* Center Story Card + Expandable Primary Sources */}
-          <section className="flex-1 min-w-0 xl:overflow-y-auto p-5 lg:p-6 space-y-4">
-            {active ? (
-              <>
-                <article className="flex flex-col bg-surface-panel/92 border border-line-strong shadow-[0_12px_36px_rgba(0,0,0,0.45)]">
-                  <div className="px-5 py-3 border-b border-hairline bg-surface-elevated/90 flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-micro uppercase tracking-[0.16em]">
-                    <span className="text-accent-hi">{active.era}</span>
-                    <div className="flex items-center gap-1.5">
+            <div className="relative pl-5 border-l border-line-strong/70 space-y-1.5">
+              {spineEntries.map((item, idx) => {
+                const isSelected = !selectedEvergreen && activeSpine?.key === item.key;
+                const prevYear = idx > 0 ? spineEntries[idx - 1].year : null;
+                const showYearHeader = prevYear !== item.year;
+                const laneMeta = LANE_META[item.lane];
+                return (
+                  <div key={item.key}>
+                    {showYearHeader && (
+                      <div className="relative -ml-5 pl-5 pt-2 pb-1 flex items-center gap-2 font-mono-tabular text-micro uppercase tracking-[0.16em] text-ink-tertiary">
+                        <span className="w-2 h-2 -ml-[25px] bg-surface-canvas border border-line-strong rotate-45 shrink-0" />
+                        <span className="text-ink font-semibold">{item.year}</span>
+                        <span className="flex-1 h-px bg-hairline/70" />
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedEvergreen(null);
+                        setSelectedKey(item.key);
+                      }}
+                      className={`relative w-full text-left px-3.5 py-2.5 border transition-colors cursor-pointer ${
+                        isSelected
+                          ? "border-accent bg-accent/14"
+                          : "border-transparent hover:border-hairline hover:bg-surface-panel/80"
+                      }`}
+                    >
                       <span
-                        className={`px-2 py-0.5 border ${sigBadge(active.significance).pill}`}
-                      >
-                        {sigBadge(active.significance).label}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => stepEvent(-1)}
-                        title="Previous event"
-                        className="p-1 border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink hover:border-accent cursor-pointer"
-                      >
-                        <ChevronLeft className="w-3.5 h-3.5" />
-                      </button>
-                      <span className="text-micro text-ink-tertiary px-1">
-                        {activeIdx + 1}/{filtered.length}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => stepEvent(1)}
-                        title="Next event"
-                        className="p-1 border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink hover:border-accent cursor-pointer"
-                      >
-                        <ChevronRight className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                        className={`w-2 h-2 rounded-full absolute -left-[25px] top-3.5 ${
+                          item.milestone
+                            ? sigBadge(item.milestone.significance).dot
+                            : laneMeta.dotClass
+                        }`}
+                      />
+                      <div className="flex items-center justify-between gap-2 text-micro font-mono-tabular uppercase">
+                        <span className="text-accent-hi font-semibold truncate">
+                          {item.dateLabel}
+                        </span>
+                        <span className={`px-1.5 py-0.2 border shrink-0 ${laneMeta.badgeClass}`}>
+                          {laneMeta.label}
+                        </span>
+                      </div>
+                      <div className="text-xs font-medium text-ink mt-0.5 line-clamp-2">
+                        {item.title}
+                      </div>
+                    </button>
                   </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
 
-                  <div className="px-6 py-5 border-b border-hairline/80 space-y-1">
-                    <div className="text-xs font-mono-tabular text-status-complete uppercase tracking-[0.16em]">
-                      {active.dateLabel}
-                    </div>
-                    <h2 className="text-xl font-display font-semibold text-ink tracking-wide">
-                      {active.title}
-                    </h2>
-                  </div>
-
-                  <div className="p-6 text-body leading-7 text-ink">
-                    {active.summary}
-                  </div>
-
-                  {/* 4-Bucket Clickable Entity Pills (Filter Timeline On Click) */}
-                  {(active.entities.persons.length > 0 ||
-                    active.entities.orgs.length > 0 ||
-                    active.entities.systems.length > 0 ||
-                    active.entities.artifacts.length > 0) && (
-                    <div className="px-6 pb-5 pt-3 border-t border-hairline/70 flex flex-wrap gap-2 font-mono-tabular text-micro">
-                      {active.entities.persons.map((p) => (
-                        <button
-                          key={`p-${p}`}
-                          type="button"
-                          onClick={() => setEntityFilter(p)}
-                          className="px-2 py-0.5 border border-accent-hi/40 bg-accent/10 text-accent-hi hover:border-accent-hi inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <User className="w-3 h-3" />
-                          <span>{p}</span>
-                        </button>
-                      ))}
-                      {active.entities.orgs.map((o) => (
-                        <button
-                          key={`o-${o}`}
-                          type="button"
-                          onClick={() => setEntityFilter(o)}
-                          className="px-2 py-0.5 border border-status-active/40 bg-status-active/10 text-status-active hover:border-status-active inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Building2 className="w-3 h-3" />
-                          <span>{o}</span>
-                        </button>
-                      ))}
-                      {active.entities.systems.map((s) => (
-                        <button
-                          key={`s-${s}`}
-                          type="button"
-                          onClick={() => setEntityFilter(s)}
-                          className="px-2 py-0.5 border border-status-complete/40 bg-status-complete/10 text-status-complete hover:border-status-complete inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Compass className="w-3 h-3" />
-                          <span>{s}</span>
-                        </button>
-                      ))}
-                      {active.entities.artifacts.map((a) => (
-                        <button
-                          key={`a-${a}`}
-                          type="button"
-                          onClick={() => setEntityFilter(a)}
-                          className="px-2 py-0.5 border border-accent-hi/40 bg-accent-hi/10 text-accent-hi hover:border-accent-hi inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Box className="w-3 h-3" />
-                          <span>{a}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </article>
-
-                {/* Primary Source Proof Records (Expandable Verbatim Text) */}
-                {loadedSources.length > 0 && (
-                  <div className="space-y-2.5">
-                    <div className="text-micro font-mono-tabular uppercase tracking-[0.16em] text-ink-secondary flex items-center gap-1.5">
-                      <BookOpen className="w-3.5 h-3.5 text-accent-hi" />
-                      <span>Primary Archive Sources ({loadedSources.length})</span>
-                    </div>
-                    {loadedSources.map((src) => {
-                      const open = expandedSourceId === src.id;
-                      return (
-                        <div
-                          key={src.id}
-                          className="border border-hairline bg-surface-panel/92"
-                        >
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setExpandedSourceId(open ? null : src.id)
-                            }
-                            className="w-full px-4 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-surface-hover cursor-pointer font-mono-tabular text-caption"
-                          >
-                            <span className="inline-flex items-center gap-2 min-w-0">
-                              <FileText className="w-3.5 h-3.5 text-accent-hi shrink-0" />
-                              <span className="text-ink truncate">
-                                {src.title}
-                              </span>
-                            </span>
-                            <span className="text-micro text-ink-tertiary uppercase shrink-0">
-                              {src.source} · {open ? "HIDE" : "READ"}
-                            </span>
-                          </button>
-                          {open && (
-                            <div className="px-5 py-4 border-t border-hairline text-body-sm leading-6 text-ink space-y-3">
-                              {parseLoreBlocks(src.body, src.source).map((blk, bi) =>
-                                blk.kind === "quote" ? (
-                                  <blockquote
-                                    key={bi}
-                                    className="border-l-2 border-accent/55 bg-surface-canvas/70 px-4 py-2.5 space-y-1 text-ink-secondary italic"
-                                  >
-                                    {blk.lines.map((line, li) => (
-                                      <p key={li} className="leading-relaxed">
-                                        {line}
-                                      </p>
-                                    ))}
-                                    {blk.attribution && (
-                                      <footer className="pt-1 text-micro font-mono-tabular not-italic text-ink-tertiary">
-                                        - {blk.attribution}
-                                      </footer>
-                                    )}
-                                  </blockquote>
-                                ) : (
-                                  <p key={bi} className="leading-relaxed">
-                                    {blk.lines.join(" ")}
-                                  </p>
-                                )
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </>
-            ) : (
-              <div className="p-6 border border-hairline bg-surface-panel/90 text-xs font-mono-tabular text-ink-secondary">
-                Select an event on the timeline spine to inspect its details and primary sources.
+        {/* Right: Calm Editorial Event Dossier + Evergreen Reference Drawer */}
+        <section className="flex-1 min-w-0 overflow-y-auto px-6 lg:px-10 py-6 space-y-6">
+          {selectedEvergreen ? (
+            <div className="max-w-[70ch] mx-auto space-y-5">
+              <div className="flex items-center justify-between gap-2 font-mono-tabular text-micro uppercase border-b border-hairline pb-3">
+                <span className="text-status-complete">
+                  EVERGREEN REFERENCE // {selectedEvergreen.source.toUpperCase()}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedEvergreen(null)}
+                  className="px-2 py-0.5 border border-hairline bg-surface-panel text-ink-secondary hover:text-ink cursor-pointer"
+                >
+                  Back to Spine Event
+                </button>
               </div>
-            )}
-          </section>
+              <h2 className="text-2xl font-display font-semibold text-ink">
+                {selectedEvergreen.title}
+              </h2>
+              <div className="text-caption font-mono-tabular text-ink-secondary">
+                {selectedEvergreen.subtitle}
+              </div>
+              <div className="text-body leading-7 text-ink space-y-3.5 relic-prose whitespace-pre-wrap">
+                {selectedEvergreen.body}
+              </div>
+            </div>
+          ) : activeSpine?.milestone ? (
+            <div className="max-w-[70ch] mx-auto space-y-6">
+              <header className="border-b border-hairline pb-4 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-micro uppercase tracking-[0.14em]">
+                  <span className="text-accent-hi">{activeSpine.milestone.era}</span>
+                  <span
+                    className={`px-2 py-0.5 border ${sigBadge(activeSpine.milestone.significance).pill}`}
+                  >
+                    {sigBadge(activeSpine.milestone.significance).label}
+                  </span>
+                </div>
+                <div className="text-xs font-mono-tabular text-status-complete uppercase tracking-[0.14em]">
+                  {activeSpine.milestone.dateLabel}
+                </div>
+                <h2 className="text-2xl font-display font-semibold text-ink">
+                  {activeSpine.milestone.title}
+                </h2>
+              </header>
 
-          {/* Right Related Events Rail */}
-          <aside className="xl:w-80 2xl:w-96 border-t xl:border-t-0 xl:border-l border-hairline bg-surface-inset/90 p-4 space-y-4 shrink-0 xl:overflow-y-auto font-mono-tabular">
-            {active && (
-              <>
-                <div className="border border-hairline bg-surface-panel p-3.5 space-y-2 text-caption">
-                  <div className="text-micro uppercase tracking-[0.14em] text-ink">
-                    Event Dossier
+              <p className="text-body leading-7 text-ink">
+                {activeSpine.milestone.summary}
+              </p>
+
+              {/* Clickable Entity Pills */}
+              {(activeSpine.milestone.entities.persons.length > 0 ||
+                activeSpine.milestone.entities.orgs.length > 0 ||
+                activeSpine.milestone.entities.systems.length > 0 ||
+                activeSpine.milestone.entities.artifacts.length > 0) && (
+                <div className="pt-3 border-t border-hairline/70 flex flex-wrap gap-1.5 font-mono-tabular text-micro">
+                  {activeSpine.milestone.entities.persons.map((p) => (
+                    <button
+                      key={`p-${p}`}
+                      type="button"
+                      onClick={() => setEntityFilter(p)}
+                      className="px-2 py-0.5 border border-accent-hi/40 bg-accent/10 text-accent-hi hover:border-accent-hi inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <User className="w-3 h-3" />
+                      <span>{p}</span>
+                    </button>
+                  ))}
+                  {activeSpine.milestone.entities.orgs.map((o) => (
+                    <button
+                      key={`o-${o}`}
+                      type="button"
+                      onClick={() => setEntityFilter(o)}
+                      className="px-2 py-0.5 border border-status-active/40 bg-status-active/10 text-status-active hover:border-status-active inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Building2 className="w-3 h-3" />
+                      <span>{o}</span>
+                    </button>
+                  ))}
+                  {activeSpine.milestone.entities.systems.map((s) => (
+                    <button
+                      key={`s-${s}`}
+                      type="button"
+                      onClick={() => setEntityFilter(s)}
+                      className="px-2 py-0.5 border border-status-complete/40 bg-status-complete/10 text-status-complete hover:border-status-complete inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Compass className="w-3 h-3" />
+                      <span>{s}</span>
+                    </button>
+                  ))}
+                  {activeSpine.milestone.entities.artifacts.map((a) => (
+                    <button
+                      key={`a-${a}`}
+                      type="button"
+                      onClick={() => setEntityFilter(a)}
+                      className="px-2 py-0.5 border border-accent-hi/40 bg-accent-hi/10 text-accent-hi hover:border-accent-hi inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Box className="w-3 h-3" />
+                      <span>{a}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Primary Source Proof Drawers */}
+              {loadedSources.length > 0 && (
+                <div className="space-y-2.5 pt-2">
+                  <div className="text-micro font-mono-tabular uppercase tracking-[0.14em] text-ink-secondary flex items-center gap-1.5">
+                    <BookOpen className="w-3.5 h-3.5 text-accent-hi" />
+                    <span>Primary Archive Sources ({loadedSources.length})</span>
                   </div>
-                  <div className="flex justify-between gap-2 text-ink-secondary">
-                    <span>Year</span>
-                    <span className="text-accent-hi">{active.yearStart}</span>
-                  </div>
-                  <div className="flex justify-between gap-2 text-ink-secondary">
-                    <span>Significance</span>
-                    <span className="text-ink uppercase">
-                      {active.significance.replace("_", " ")}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-2 text-ink-secondary">
-                    <span>Linked Sources</span>
-                    <span className="text-status-complete">{loadedSources.length}</span>
-                  </div>
-                  <div className="text-micro text-ink-tertiary pt-1 border-t border-hairline/70">
-                    Click any Person, Org, System, or Artifact pill on the card to isolate its full timeline.
+                  {loadedSources.map((src) => {
+                    const open = expandedSourceId === src.id;
+                    return (
+                      <div key={src.id} className="border border-hairline bg-surface-panel/85">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedSourceId(open ? null : src.id)}
+                          className="w-full px-4 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-surface-hover cursor-pointer font-mono-tabular text-caption"
+                        >
+                          <span className="inline-flex items-center gap-2 min-w-0">
+                            <FileText className="w-3.5 h-3.5 text-accent-hi shrink-0" />
+                            <span className="text-ink truncate">{src.title}</span>
+                          </span>
+                          <span className="text-micro text-ink-tertiary uppercase shrink-0">
+                            {src.source} · {open ? "HIDE" : "READ"}
+                          </span>
+                        </button>
+                        {open && (
+                          <div className="px-5 py-4 border-t border-hairline text-body-sm leading-6 text-ink space-y-3">
+                            {parseLoreBlocks(src.body, src.source).map((blk, bi) =>
+                              blk.kind === "quote" ? (
+                                <blockquote
+                                  key={bi}
+                                  className="border-l-2 border-accent/55 bg-surface-canvas/70 px-4 py-2.5 space-y-1 text-ink-secondary italic"
+                                >
+                                  {blk.lines.map((line, li) => (
+                                    <p key={li} className="leading-relaxed">
+                                      {line}
+                                    </p>
+                                  ))}
+                                  {blk.attribution && (
+                                    <footer className="pt-1 text-micro font-mono-tabular not-italic text-ink-tertiary">
+                                      - {blk.attribution}
+                                    </footer>
+                                  )}
+                                </blockquote>
+                              ) : (
+                                <p key={bi} className="leading-relaxed">
+                                  {blk.lines.join(" ")}
+                                </p>
+                              )
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : activeSpine?.crossRef ? (
+            <div className="max-w-[70ch] mx-auto space-y-5">
+              <header className="border-b border-hairline pb-4 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-micro uppercase">
+                  <span className={`px-2 py-0.5 border ${LANE_META[activeSpine.lane].badgeClass}`}>
+                    {LANE_META[activeSpine.lane].label} · {activeSpine.dateLabel}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCopyCitation(
+                          activeSpine.crossRef!.title,
+                          activeSpine.crossRef!.subtitle,
+                          activeSpine.crossRef!.body
+                        )
+                      }
+                      className="px-2 py-1 border border-hairline bg-surface-panel text-ink-secondary hover:text-ink inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      {copiedCite ? (
+                        <Check className="w-3 h-3 text-status-complete" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                      <span>{copiedCite ? "Copied" : "Cite"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void shareOpsCardToComms({
+                          tag: activeSpine.crossRef!.source,
+                          title: activeSpine.crossRef!.title,
+                          summary: `${activeSpine.crossRef!.subtitle} — ${activeSpine.crossRef!.body.slice(0, 320)}`,
+                          jumpView: "timeline",
+                        })
+                      }
+                      className="px-2 py-1 border border-hairline bg-surface-panel text-ink-secondary hover:text-accent-hi inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Send className="w-3 h-3" />
+                      <span>Comms</span>
+                    </button>
                   </div>
                 </div>
+                <h2 className="text-2xl font-display font-semibold text-ink">
+                  {activeSpine.crossRef.title}
+                </h2>
+                <div className="text-caption font-mono-tabular text-ink-secondary">
+                  {activeSpine.crossRef.subtitle}
+                </div>
+              </header>
+              <div className="text-body leading-7 text-ink space-y-3.5 relic-prose whitespace-pre-wrap">
+                {activeSpine.crossRef.body}
+              </div>
+            </div>
+          ) : (
+            <div className="p-6 text-xs font-mono-tabular text-ink-secondary">
+              Select an entry on the chronological spine to inspect its details and primary sources.
+            </div>
+          )}
 
-                {relatedEvents.length > 0 && (
-                  <div className="border border-hairline bg-surface-panel p-3.5 space-y-2">
-                    <div className="text-micro uppercase tracking-[0.14em] text-status-complete">
-                      Connected Across Time ({relatedEvents.length})
+          {/* Evergreen Reference Drawer (Undated Codex / Encyclopedia / Beacon matches for active search) */}
+          {evergreenHits.length > 0 && (
+            <div className="max-w-[70ch] mx-auto pt-6 border-t border-hairline space-y-3">
+              <div className="flex items-center justify-between gap-2 font-mono-tabular text-micro uppercase tracking-[0.14em] text-status-complete">
+                <span>
+                  Evergreen Reference Matches ({evergreenHits.length}) for &quot;{effectiveSearchTerm}&quot;
+                </span>
+                <span className="text-ink-tertiary">Codex · Encyclopedia · Undated</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {evergreenHits.slice(0, 14).map((hit) => (
+                  <button
+                    key={hit.id}
+                    type="button"
+                    onClick={() => setSelectedEvergreen(hit)}
+                    className={`p-3 border text-left transition-colors cursor-pointer ${
+                      selectedEvergreen?.id === hit.id
+                        ? "border-status-complete bg-status-complete/12"
+                        : "border-hairline bg-surface-panel/80 hover:border-line-strong"
+                    }`}
+                  >
+                    <div className="text-micro font-mono-tabular uppercase text-status-complete">
+                      {hit.source} · {hit.subtitle}
                     </div>
-                    <div className="space-y-1.5">
-                      {relatedEvents.map((ev) => (
-                        <button
-                          key={ev.eventId}
-                          type="button"
-                          onClick={() => {
-                            setActiveEra("ALL");
-                            setSelectedId(ev.eventId);
-                          }}
-                          className="w-full text-left p-2 border border-hairline bg-surface-canvas hover:border-accent cursor-pointer"
-                        >
-                          <div className="text-micro text-accent-hi">
-                            {ev.dateLabel}
-                          </div>
-                          <div className="text-caption text-ink line-clamp-2 mt-0.5">
-                            {ev.title}
-                          </div>
-                        </button>
-                      ))}
+                    <div className="text-xs font-semibold text-ink truncate mt-0.5">
+                      {hit.title}
                     </div>
-                  </div>
-                )}
-              </>
-            )}
-          </aside>
-        </div>
+                    <div className="text-caption text-ink-secondary line-clamp-2 mt-1">
+                      {hit.body.slice(0, 110)}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
       </div>
     </div>
   );

@@ -433,141 +433,163 @@ export function GalnetPage() {
           </aside>
         </div>
       ) : (
-        /* Feed & PF Alerts Split Reader */
-        <div className="flex-1 min-h-0 flex overflow-hidden">
-          <aside className="w-72 sm:w-80 xl:w-96 border-r border-hairline bg-surface-inset/90 overflow-y-auto shrink-0 divide-y divide-hairline">
-            {filtered.length === 0 ? (
-              <div className="p-5 text-xs font-mono-tabular text-ink-tertiary">
-                {articles.length === 0
-                  ? "No GalNet dispatches cached yet. Click Sync Live."
-                  : "No dispatches match your current filter."}
+        /* Broadsheet / Newsroom Wire (Pinned PF Alert Banner + 2-Column Wire & Broadsheet) */
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          {/* Pinned Latest Pilots' Federation Alert Ticker */}
+          {tab === "feed" && (() => {
+            const latestPf = enrichedArticles.find((a) => a.isPfAlert);
+            if (!latestPf) return null;
+            return (
+              <div className="border-b border-status-critical/40 bg-status-critical/10 px-5 py-2 flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-micro shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveYear("ALL");
+                    setQuery("");
+                    setSelectedUid(latestPf.uid);
+                  }}
+                  className="inline-flex items-center gap-2 text-left text-ink hover:text-accent-hi cursor-pointer min-w-0"
+                >
+                  <span className="px-1.5 py-0.5 border border-status-critical/65 bg-status-critical/18 text-status-critical uppercase shrink-0 inline-flex items-center gap-1">
+                    <AlertTriangle className="w-3 h-3" />
+                    <span>Latest PF Alert</span>
+                  </span>
+                  <span className="text-ink-tertiary shrink-0">{latestPf.galnetDate}</span>
+                  <span className="font-sans text-xs font-medium truncate">{latestPf.cleanTitle}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab("pf_alerts")}
+                  className="text-status-critical hover:underline uppercase shrink-0 cursor-pointer"
+                >
+                  All {pfAlertCount} Alerts -&gt;
+                </button>
               </div>
-            ) : (
-              filtered.map((a) => {
-                const isSelected = active?.uid === a.uid;
-                return (
-                  <button
-                    key={a.uid}
-                    type="button"
-                    onClick={() => setSelectedUid(a.uid)}
-                    className={`w-full text-left px-4 py-2.5 transition-colors cursor-pointer ${
-                      isSelected
-                        ? "bg-accent/14 border-l-2 border-accent"
-                        : "hover:bg-surface-panel/70 border-l-2 border-transparent"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 text-micro font-mono-tabular uppercase">
-                      <span className="text-accent-hi">{a.galnetDate}</span>
-                      {a.isPfAlert && (
-                        <span className="px-1 border border-status-critical/55 bg-status-critical/12 text-status-critical">
-                          PF ALERT
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-xs font-medium text-ink mt-0.5 line-clamp-2">
-                      {a.cleanTitle}
-                    </div>
-                  </button>
-                );
-              })
-            )}
-          </aside>
+            );
+          })()}
 
-          <div className="flex-1 min-w-0 flex flex-col xl:flex-row overflow-y-auto xl:overflow-hidden">
-            <section className="flex-1 min-w-0 xl:overflow-y-auto px-6 lg:px-10 py-6">
+          <div className="flex-1 min-h-0 flex overflow-hidden">
+            {/* Compact Chronological Wire */}
+            <aside className="w-80 xl:w-[390px] border-r border-hairline bg-surface-inset/90 overflow-y-auto shrink-0 divide-y divide-hairline/75">
+              {filtered.length === 0 ? (
+                <div className="p-5 text-xs font-mono-tabular text-ink-tertiary">
+                  {articles.length === 0
+                    ? "No GalNet dispatches cached yet. Click Sync Live."
+                    : "No dispatches match your current filter."}
+                </div>
+              ) : (
+                filtered.map((a) => {
+                  const isSelected = active?.uid === a.uid;
+                  const snippet = a.cleanBody.replace(/\s+/g, " ").trim().slice(0, 88);
+                  return (
+                    <button
+                      key={a.uid}
+                      type="button"
+                      onClick={() => setSelectedUid(a.uid)}
+                      className={`w-full text-left px-4 py-3 transition-colors cursor-pointer ${
+                        isSelected
+                          ? "bg-accent/14 border-l-2 border-accent"
+                          : "hover:bg-surface-panel/70 border-l-2 border-transparent"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-micro font-mono-tabular uppercase">
+                        <span className="text-accent-hi font-semibold">{a.galnetDate}</span>
+                        {a.isPfAlert && (
+                          <span className="px-1 border border-status-critical/55 bg-status-critical/12 text-status-critical">
+                            PF ALERT
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs font-semibold text-ink mt-0.5 line-clamp-2 leading-snug">
+                        {a.cleanTitle}
+                      </div>
+                      {snippet && (
+                        <div className="text-micro text-ink-tertiary mt-1 line-clamp-1 font-sans">
+                          {snippet}
+                        </div>
+                      )}
+                    </button>
+                  );
+                })
+              )}
+            </aside>
+
+            {/* Editorial Broadsheet Article Reader */}
+            <section className="flex-1 min-w-0 overflow-y-auto px-6 lg:px-12 py-7">
               {active ? (
-                <article className="max-w-3xl space-y-4">
-                  <div className="pb-3 border-b border-hairline flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-micro uppercase tracking-[0.14em]">
-                    <span className="inline-flex items-center gap-2 text-accent-hi">
-                      {active.isPfAlert ? (
-                        <span className="px-1.5 py-0.5 border border-status-critical/60 bg-status-critical/15 text-status-critical inline-flex items-center gap-1">
-                          <AlertTriangle className="w-3 h-3" />
-                          <span>Pilot&apos;s Federation Alert</span>
-                        </span>
-                      ) : (
-                        <Newspaper className="w-3.5 h-3.5" />
-                      )}
-                      <span>{active.galnetDate}</span>
-                    </span>
-
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => stepDispatch(-1)}
-                        title="Newer dispatch"
-                        className="p-1 border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink hover:border-accent cursor-pointer"
-                      >
-                        <ChevronLeft className="w-3.5 h-3.5" />
-                      </button>
-                      <span className="text-micro text-ink-tertiary px-1">
-                        {activeIdx + 1}/{filtered.length}
+                <article className="max-w-[68ch] mx-auto space-y-6">
+                  <header className="pb-4 border-b-2 border-line-strong/80 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-micro uppercase tracking-[0.14em]">
+                      <span className="inline-flex items-center gap-2 text-accent-hi">
+                        {active.isPfAlert ? (
+                          <span className="px-2 py-0.5 border border-status-critical/60 bg-status-critical/15 text-status-critical inline-flex items-center gap-1">
+                            <AlertTriangle className="w-3 h-3" />
+                            <span>Pilots&apos; Federation Alert</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 text-ink-secondary">
+                            <Newspaper className="w-3.5 h-3.5 text-accent-hi" />
+                            <span>GalNet Broadsheet Dispatch</span>
+                          </span>
+                        )}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => stepDispatch(1)}
-                        title="Older dispatch"
-                        className="p-1 border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink hover:border-accent cursor-pointer"
-                      >
-                        <ChevronRight className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
 
-                  <h2 className="text-2xl font-display font-semibold text-ink tracking-tight leading-snug">
-                    {active.cleanTitle}
-                  </h2>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => stepDispatch(-1)}
+                          title="Newer dispatch"
+                          className="p-1 border border-hairline bg-surface-panel text-ink-secondary hover:text-ink hover:border-accent cursor-pointer"
+                        >
+                          <ChevronLeft className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="text-micro text-ink-tertiary px-1">
+                          {activeIdx + 1}/{filtered.length}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => stepDispatch(1)}
+                          title="Older dispatch"
+                          className="p-1 border border-hairline bg-surface-panel text-ink-secondary hover:text-ink hover:border-accent cursor-pointer"
+                        >
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <h2 className="text-2xl font-display font-semibold text-ink tracking-tight leading-snug">
+                      {active.cleanTitle}
+                    </h2>
+
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-micro font-mono-tabular uppercase text-ink-tertiary">
+                      <span className="text-accent-hi">{active.galnetDate}</span>
+                      <span>·</span>
+                      <span>{active.body.trim().split(/\s+/).length} words</span>
+                      <span>·</span>
+                      <span>{active.isPfAlert ? "Priority Broadcast" : "General Wire"}</span>
+                    </div>
+                  </header>
 
                   <div className="text-body leading-7 text-ink whitespace-pre-wrap relic-prose">
                     {active.cleanBody}
                   </div>
-                </article>
-              ) : (
-                <div className="text-xs font-mono-tabular text-ink-secondary">
-                  Select a GalNet dispatch from the list to read its transmission.
-                </div>
-              )}
-            </section>
-
-            <aside className="xl:w-72 border-t xl:border-t-0 xl:border-l border-hairline bg-surface-inset p-4 space-y-4 shrink-0 xl:overflow-y-auto font-mono-tabular">
-              {active && (
-                <>
-                  <div className="space-y-1.5 text-caption pb-3 border-b border-hairline">
-                    <div className="text-micro uppercase tracking-[0.14em] text-ink-secondary">
-                      Dispatch Metadata
-                    </div>
-                    <div className="flex justify-between gap-2 text-ink-secondary">
-                      <span>Date</span>
-                      <span className="text-accent-hi">{active.galnetDate}</span>
-                    </div>
-                    <div className="flex justify-between gap-2 text-ink-secondary">
-                      <span>Classification</span>
-                      <span className={active.isPfAlert ? "text-status-critical" : "text-ink"}>
-                        {active.isPfAlert ? "PF Alert" : "Standard"}
-                      </span>
-                    </div>
-                    <div className="flex justify-between gap-2 text-ink-secondary">
-                      <span>Length</span>
-                      <span className="text-ink">
-                        {active.body.trim().split(/\s+/).length} words
-                      </span>
-                    </div>
-                  </div>
 
                   {adjacentDispatches.length > 0 && (
-                    <div className="space-y-1.5">
-                      <div className="text-micro uppercase tracking-[0.14em] text-ink-secondary">
-                        Adjacent Dispatches
+                    <footer className="pt-6 border-t border-hairline space-y-2.5">
+                      <div className="text-micro font-mono-tabular uppercase tracking-[0.14em] text-ink-secondary">
+                        Nearby Wire Dispatches
                       </div>
-                      <div className="divide-y divide-hairline/60">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {adjacentDispatches.map((a) => (
                           <button
                             key={a.uid}
                             type="button"
                             onClick={() => setSelectedUid(a.uid)}
-                            className="w-full text-left py-2 hover:text-accent-hi cursor-pointer"
+                            className="p-2.5 border border-hairline bg-surface-panel/75 hover:border-accent text-left cursor-pointer"
                           >
-                            <div className="text-micro text-accent-hi">
+                            <div className="text-micro font-mono-tabular uppercase text-accent-hi">
                               {a.galnetDate}
+                              {a.isPfAlert ? " · PF ALERT" : ""}
                             </div>
                             <div className="text-caption text-ink line-clamp-2 mt-0.5">
                               {a.cleanTitle}
@@ -575,11 +597,15 @@ export function GalnetPage() {
                           </button>
                         ))}
                       </div>
-                    </div>
+                    </footer>
                   )}
-                </>
+                </article>
+              ) : (
+                <div className="text-xs font-mono-tabular text-ink-secondary">
+                  Select a GalNet dispatch from the wire to read its transmission.
+                </div>
               )}
-            </aside>
+            </section>
           </div>
         </div>
       )}

@@ -662,3 +662,107 @@ pub async fn sync_npc_encounters(
     })
 }
 
+// ---------------------------------------------------------------------------
+// Plan 102 M102.2: Global Lore Archive / Codex Portraits & Emblems
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn list_lore_media(state: State<'_, AppState>) -> Result<Vec<db::LoreMediaItem>, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::list_lore_media_cache(&conn)
+}
+
+#[tauri::command]
+pub async fn sync_lore_media(state: State<'_, AppState>) -> Result<Vec<db::LoreMediaItem>, String> {
+    {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        if db::get_setting_bool(&conn, "local_only_mode").unwrap_or(false) {
+            return db::list_lore_media_cache(&conn);
+        }
+    }
+    let Some(session) = discord_ytec::ensure_fresh_session().await else {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        return db::list_lore_media_cache(&conn);
+    };
+    if !session.approved {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        return db::list_lore_media_cache(&conn);
+    }
+    let remote = ytec_client::fetch_lore_media_remote(&session).await?;
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    db::replace_lore_media_cache(&conn, &remote)?;
+    db::list_lore_media_cache(&conn)
+}
+
+#[tauri::command]
+pub async fn upload_lore_media(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    target_key: String,
+    data_base64: String,
+    mime_type: String,
+    caption: Option<String>,
+    credit: Option<String>,
+) -> Result<db::LoreMediaItem, String> {
+    {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        db::require_online_mode(&conn)?;
+    }
+    let session = discord_ytec::ensure_fresh_session()
+        .await
+        .ok_or_else(|| "Sign in to an approved YTEC Admin or Moderator account to upload global portraits.".to_string())?;
+    use base64::Engine;
+    let raw_b64 = data_base64
+        .split_once(',')
+        .map(|(_, rhs)| rhs)
+        .unwrap_or(&data_base64)
+        .trim();
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(raw_b64)
+        .map_err(|e| format!("decode portrait image base64: {e}"))?;
+    let item = ytec_client::upload_lore_media_portrait_remote(
+        &session,
+        &target_key,
+        bytes,
+        &mime_type,
+        caption.as_deref().unwrap_or(""),
+        credit.as_deref().unwrap_or(""),
+    )
+    .await?;
+    {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        db::upsert_lore_media_cache(&conn, &item)?;
+    }
+    let _ = app.emit("lore-media://updated", &item);
+    Ok(item)
+}
+
+#[tauri::command]
+pub async fn delete_lore_media(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    target_key: String,
+) -> Result<(), String> {
+    {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        db::require_online_mode(&conn)?;
+    }
+    let session = discord_ytec::ensure_fresh_session()
+        .await
+        .ok_or_else(|| "Sign in to an approved YTEC Admin or Moderator account to remove global portraits.".to_string())?;
+    let existing_path = {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        db::list_lore_media_cache(&conn)
+            .ok()
+            .and_then(|rows| rows.into_iter().find(|r| r.target_key == target_key))
+            .map(|r| r.storage_path)
+    };
+    ytec_client::delete_lore_media_remote(&session, &target_key, existing_path.as_deref()).await?;
+    {
+        let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let _ = db::delete_lore_media_cache(&conn, &target_key)?;
+    }
+    let _ = app.emit("lore-media://updated", &target_key);
+    Ok(())
+}
+

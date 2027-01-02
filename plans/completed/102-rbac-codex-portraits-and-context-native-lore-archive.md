@@ -1,12 +1,27 @@
 ---
 id: 102
 title: "Role-Based Access Control (Admin/Moderator/Architect/Member), Global Codex Portraits & Context-Native Lore Archive Redesign"
-status: planned
+status: completed
 target_version: v2.1
 priority: P1
 ai_connectivity: low
 depends_on: [88, 91, 93]
-shipped_modules: []
+shipped_modules:
+  - supabase/migrations/0026_rbac_and_lore_media.sql
+  - src/lib/auth/roles.ts
+  - src/components/auth/RoleGate.tsx
+  - src/lib/archive/portraitEncoder.ts
+  - src/components/archive/LorePortraitSlot.tsx
+  - src/components/archive/CodexPage.tsx
+  - src/components/archive/TimelineView.tsx
+  - src/components/archive/GalnetPage.tsx
+  - src/components/archive/TouristBeaconsPage.tsx
+  - src/components/archive/FieldLogsView.tsx
+  - src/components/archive/WikiEncyclopediaPage.tsx
+  - src/components/archive/CorporationsPage.tsx
+  - relic-lab/scripts/enrich_lore_seed.py
+  - src-tauri/resources/lore_seed.sqlite
+  - src/lib/auth/__tests__/plan102RbacAndTimeline.test.ts
 tags: [rbac, admin, moderator, codex, portraits, supabase-storage, lore-archive, timeline, ux, design]
 updated: 2027-01-01
 ---
