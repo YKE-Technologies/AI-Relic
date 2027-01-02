@@ -285,45 +285,10 @@ def enrich() -> None:
             cg_filled += 1
 
     # ------------------------------------------------------------------
-    # 4. Rebuild lore_fts inside lore_seed.sqlite
+    # 4. Drop redundant FTS index from seed bundle (Rust rebuilds `lore_fts`
+    #    inside user's local `relic.db` on hydration, saving ~27 MB in installer)
     # ------------------------------------------------------------------
-    cur.executescript(
-        """
-        DROP TABLE IF EXISTS lore_fts;
-        CREATE VIRTUAL TABLE lore_fts USING fts5(
-            ref_id UNINDEXED,
-            source UNINDEXED,
-            title,
-            subtitle,
-            date_or_meta,
-            body,
-            tokenize='porter unicode61'
-        );
-        INSERT INTO lore_fts (ref_id, source, title, subtitle, date_or_meta, body)
-        SELECT 'codex:' || entry_id, 'codex', title,
-               CASE WHEN subcategory = '' THEN category ELSE category || ' // ' || subcategory END,
-               category, body FROM codex_entries;
-        INSERT INTO lore_fts (ref_id, source, title, subtitle, date_or_meta, body)
-        SELECT 'beacon:' || beacon_id, 'beacon', '#' || beacon_id || ' · ' || name,
-               CASE WHEN distance_ls = '' THEN system_name ELSE system_name || ' (' || distance_ls || ')' END,
-               CASE WHEN beacon_set = '' THEN 'Tourist Beacon' ELSE beacon_set END, body FROM tourist_beacons;
-        INSERT INTO lore_fts (ref_id, source, title, subtitle, date_or_meta, body)
-        SELECT 'galnet:' || uid, 'galnet', title, 'GalNet Dispatch // ' || galnet_date, galnet_date, body FROM galnet_articles;
-        INSERT INTO lore_fts (ref_id, source, title, subtitle, date_or_meta, body)
-        SELECT 'registry:' || entry_id, 'registry', title, 'Galactic Registry // ' || kind,
-               COALESCE(CAST(year_galactic AS TEXT), kind), body FROM lore_registry;
-        INSERT INTO lore_fts (ref_id, source, title, subtitle, date_or_meta, body)
-        SELECT 'field_log:' || log_id, 'field_log', series_title || ' - ' || title,
-               CASE WHEN system_name = '' THEN kind ELSE system_name || ' // ' || kind END,
-               CASE WHEN date_label = '' THEN 'Part ' || part_num ELSE date_label END, body FROM field_logs;
-        INSERT INTO lore_fts (ref_id, source, title, subtitle, date_or_meta, body)
-        SELECT 'cg:' || cg_id, 'cg', title,
-               CASE WHEN system_name = '' THEN 'Community Goal // ' || date_label ELSE system_name || ' // ' || date_label END,
-               outcome, body FROM community_goals;
-        INSERT INTO lore_fts (ref_id, source, title, subtitle, date_or_meta, body)
-        SELECT 'wiki:' || slug, 'wiki', title, category || ' // ' || tier, license, body FROM wiki_articles;
-        """
-    )
+    cur.execute("DROP TABLE IF EXISTS lore_fts")
 
     conn.commit()
     conn.execute("VACUUM")
