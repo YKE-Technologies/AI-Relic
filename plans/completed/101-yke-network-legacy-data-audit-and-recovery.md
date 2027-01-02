@@ -1,14 +1,24 @@
 ---
 id: 101
 title: "Legacy YKE-Network Forensic Audit, Data Extraction & Selective Recovery"
-status: planned
+status: done
 target_version: v2.1
 priority: P2
 ai_connectivity: low
 depends_on: [93, 94, 100]
-shipped_modules: []
+shipped_modules:
+  - "plans/research/yke-network-recovery-inventory.md"
+  - "data/recovered/galactic_regions.json"
+  - "data/recovered/canonn_barnacles_catalog.json"
+  - "data/recovered/ed_asset_catalog.json"
+  - "data/recovered/elite_dangerous_mathematics.json"
+  - "data/recovered/elite_dangerous_color_palette.json"
+  - "data/recovered/ytec_physical_constants.json"
+  - "data/recovered/ytec_ephemeris_elements.json"
+  - "data/recovered/ytec_state_history.json"
+  - "data/recovered/ytec_daisy_chain_main_bridge.csv"
 tags: [recovery, archive, datasets, galnet, regions, yke-network, astrometry, lore, audit]
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # Plan 101: Legacy `YKE-Network-main` Forensic Audit, Data Extraction & Selective Recovery

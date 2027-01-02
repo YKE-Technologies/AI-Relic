@@ -1,0 +1,391 @@
+{
+  "2100105": {
+    "atmosComposition": [], 
+    "atmosphereType": [
+      "Thin Oxygen", 
+      "Thin Water", 
+      "Thin Sulphur dioxide", 
+      "Thin Argon", 
+      "Thin Methane", 
+      "Thin Neon", 
+      "Thin Neon-rich", 
+      "Thin Nitrogen", 
+      "Thin Carbon dioxide", 
+      "Thin Ammonia"
+    ], 
+    "bodies": [
+      "Rocky Ice world", 
+      "High metal content world", 
+      "Rocky body", 
+      "Icy body"
+    ], 
+    "count": 57, 
+    "fdevname": "$Codex_Ent_Thargoid_Barnacle_Matrix_Name;", 
+    "histograms": {
+      "atmos_types": {
+        "Thin Ammonia": 6, 
+        "Thin Argon": 10, 
+        "Thin Carbon dioxide": 3, 
+        "Thin Methane": 3, 
+        "Thin Neon": 9, 
+        "Thin Neon-rich": 8, 
+        "Thin Nitrogen": 1, 
+        "Thin Oxygen": 1, 
+        "Thin Sulphur dioxide": 3, 
+        "Thin Water": 1
+      }, 
+      "body_types": {
+        "High metal content world": 5, 
+        "Icy body": 27, 
+        "Rocky Ice world": 5, 
+        "Rocky body": 8
+      }, 
+      "distance": [
+        {
+          "max": 748.5274430833334, 
+          "min": 36.335734, 
+          "value": 17
+        }, 
+        {
+          "max": 1460.7191521666668, 
+          "min": 748.5274430833334, 
+          "value": 11
+        }, 
+        {
+          "max": 2172.9108612500004, 
+          "min": 1460.7191521666668, 
+          "value": 5
+        }, 
+        {
+          "max": 2885.102570333334, 
+          "min": 2172.9108612500004, 
+          "value": 4
+        }, 
+        {
+          "max": 3597.294279416667, 
+          "min": 2885.1025703333335, 
+          "value": 1
+        }, 
+        {
+          "max": 4309.4859885000005, 
+          "min": 3597.2942794166675, 
+          "value": 1
+        }, 
+        {
+          "max": 5021.677697583334, 
+          "min": 4309.4859885000005, 
+          "value": 1
+        }, 
+        {
+          "max": 5733.869406666668, 
+          "min": 5021.6776975833345, 
+          "value": 1
+        }, 
+        {
+          "max": 6446.061115750001, 
+          "min": 5733.869406666668, 
+          "value": 2
+        }, 
+        {}, 
+        {}, 
+        {
+          "max": 8582.636243, 
+          "min": 7870.444533916668, 
+          "value": 2
+        }
+      ], 
+      "gravity": [
+        {
+          "max": 0.08582338295775133, 
+          "min": 0.0364463138574488, 
+          "value": 5
+        }, 
+        {
+          "max": 0.13520045205805384, 
+          "min": 0.08582338295775133, 
+          "value": 4
+        }, 
+        {
+          "max": 0.18457752115835635, 
+          "min": 0.13520045205805384, 
+          "value": 3
+        }, 
+        {
+          "max": 0.23395459025865886, 
+          "min": 0.18457752115835635, 
+          "value": 5
+        }, 
+        {
+          "max": 0.28333165935896143, 
+          "min": 0.2339545902586589, 
+          "value": 3
+        }, 
+        {
+          "max": 0.3327087284592639, 
+          "min": 0.2833316593589614, 
+          "value": 3
+        }, 
+        {
+          "max": 0.38208579755956645, 
+          "min": 0.3327087284592639, 
+          "value": 5
+        }, 
+        {
+          "max": 0.43146286665986894, 
+          "min": 0.3820857975595664, 
+          "value": 6
+        }, 
+        {
+          "max": 0.4808399357601715, 
+          "min": 0.43146286665986894, 
+          "value": 3
+        }, 
+        {
+          "max": 0.530217004860474, 
+          "min": 0.4808399357601715, 
+          "value": 4
+        }, 
+        {
+          "max": 0.5795940739607764, 
+          "min": 0.530217004860474, 
+          "value": 2
+        }, 
+        {
+          "max": 0.6289711430610789, 
+          "min": 0.5795940739607764, 
+          "value": 1
+        }
+      ], 
+      "local_stars": {
+        "F (White) Star": 2, 
+        "G (White-Yellow) Star": 4, 
+        "K (Yellow-Orange) Star": 6, 
+        "L (Brown dwarf) Star": 6, 
+        "M (Red dwarf) Star": 26, 
+        "T (Brown dwarf) Star": 1
+      }, 
+      "materials": {
+        "Antimony": 6, 
+        "Arsenic": 7, 
+        "Cadmium": 14, 
+        "Carbon": 45, 
+        "Chromium": 26, 
+        "Germanium": 22, 
+        "Iron": 45, 
+        "Manganese": 22, 
+        "Mercury": 13, 
+        "Molybdenum": 18, 
+        "Nickel": 45, 
+        "Niobium": 14, 
+        "Phosphorus": 45, 
+        "Polonium": 4, 
+        "Ruthenium": 12, 
+        "Selenium": 11, 
+        "Sulphur": 45, 
+        "Technetium": 4, 
+        "Tellurium": 6, 
+        "Tin": 16, 
+        "Tungsten": 15, 
+        "Vanadium": 24, 
+        "Yttrium": 13, 
+        "Zinc": 13, 
+        "Zirconium": 10
+      }, 
+      "pressure": [
+        {
+          "max": 0.009059114988897114, 
+          "min": 0.00103715996052307, 
+          "value": 27
+        }, 
+        {
+          "max": 0.017081070017271157, 
+          "min": 0.009059114988897114, 
+          "value": 4
+        }, 
+        {
+          "max": 0.0251030250456452, 
+          "min": 0.017081070017271157, 
+          "value": 2
+        }, 
+        {
+          "max": 0.03312498007401925, 
+          "min": 0.0251030250456452, 
+          "value": 2
+        }, 
+        {}, 
+        {}, 
+        {}, 
+        {
+          "max": 0.06521280018751541, 
+          "min": 0.05719084515914137, 
+          "value": 2
+        }, 
+        {
+          "max": 0.07323475521588946, 
+          "min": 0.06521280018751542, 
+          "value": 2
+        }, 
+        {}, 
+        {
+          "max": 0.08927866527263756, 
+          "min": 0.08125671024426351, 
+          "value": 3
+        }, 
+        {
+          "max": 0.09730062030101158, 
+          "min": 0.08927866527263754, 
+          "value": 2
+        }
+      ], 
+      "primary_stars": {
+        "F (White) Star": 3, 
+        "G (White-Yellow) Star": 5, 
+        "K (Yellow-Orange) Star": 8, 
+        "L (Brown dwarf) Star": 7, 
+        "M (Red dwarf) Star": 34
+      }, 
+      "system_bodies": {
+        "Class I gas giant": 22, 
+        "Class II gas giant": 7, 
+        "Class III gas giant": 15, 
+        "Class IV gas giant": 2, 
+        "F (White) Star": 3, 
+        "G (White-Yellow) Star": 5, 
+        "Gas giant with ammonia-based life": 4, 
+        "Gas giant with water-based life": 5, 
+        "High metal content world": 31, 
+        "Icy body": 54, 
+        "K (Yellow-Orange) Star": 11, 
+        "L (Brown dwarf) Star": 16, 
+        "M (Red dwarf) Star": 38, 
+        "Metal-rich body": 4, 
+        "Rocky Ice world": 23, 
+        "Rocky body": 17, 
+        "T (Brown dwarf) Star": 4, 
+        "Water giant": 4, 
+        "Water world": 5, 
+        "Y (Brown dwarf) Star": 4, 
+        "null": 30
+      }, 
+      "temperature": [
+        {
+          "max": 61.35228408333334, 
+          "min": 29.585737, 
+          "value": 16
+        }, 
+        {
+          "max": 93.11883116666667, 
+          "min": 61.35228408333334, 
+          "value": 12
+        }, 
+        {
+          "max": 124.88537825, 
+          "min": 93.11883116666667, 
+          "value": 2
+        }, 
+        {
+          "max": 156.65192533333334, 
+          "min": 124.88537825, 
+          "value": 1
+        }, 
+        {
+          "max": 188.41847241666667, 
+          "min": 156.65192533333334, 
+          "value": 8
+        }, 
+        {
+          "max": 220.1850195, 
+          "min": 188.41847241666667, 
+          "value": 1
+        }, 
+        {
+          "max": 251.95156658333335, 
+          "min": 220.1850195, 
+          "value": 1
+        }, 
+        {
+          "max": 283.7181136666667, 
+          "min": 251.95156658333335, 
+          "value": 1
+        }, 
+        {
+          "max": 315.48466075, 
+          "min": 283.7181136666667, 
+          "value": 1
+        }, 
+        {}, 
+        {
+          "max": 379.0177549166667, 
+          "min": 347.25120783333335, 
+          "value": 1
+        }, 
+        {
+          "max": 410.784302, 
+          "min": 379.0177549166667, 
+          "value": 1
+        }
+      ], 
+      "volcanic_body_types": {
+        "High metal content world - No volcanism": 5, 
+        "Icy body - Minor Ammonia Magma": 1, 
+        "Icy body - Minor Carbon Dioxide Geysers": 1, 
+        "Icy body - Minor Water Magma": 1, 
+        "Icy body - No volcanism": 23, 
+        "Icy body - Water Magma": 1, 
+        "Rocky Ice world - No volcanism": 5, 
+        "Rocky body - No volcanism": 8
+      }
+    }, 
+    "hud_category": "Thargoid", 
+    "id": "$Codex_Ent_Thargoid_Barnacle_Matrix_Name;", 
+    "localStars": [
+      "T (Brown dwarf) Star", 
+      "G (White-Yellow) Star", 
+      "F (White) Star", 
+      "L (Brown dwarf) Star", 
+      "K (Yellow-Orange) Star", 
+      "M (Red dwarf) Star"
+    ], 
+    "materials": [
+      "Iron", 
+      "Carbon", 
+      "Nickel", 
+      "Sulphur", 
+      "Phosphorus"
+    ], 
+    "maxd": 8582.636243, 
+    "maxg": 0.628971143061079, 
+    "maxp": 0.0973006203010116, 
+    "maxt": 410.784302, 
+    "mind": 36.335734, 
+    "ming": 0.0364463138574488, 
+    "minp": 0.00103715996052307, 
+    "mint": 29.585737, 
+    "name": "Thargoid Mega Barnacles", 
+    "platform": null, 
+    "primaryStars": [
+      "G (White-Yellow) Star", 
+      "F (White) Star", 
+      "L (Brown dwarf) Star", 
+      "K (Yellow-Orange) Star", 
+      "M (Red dwarf) Star"
+    ], 
+    "regions": [
+      "Inner Orion Spur"
+    ], 
+    "reward": 2313500, 
+    "solidComposition": [
+      "Metal", 
+      "Rock", 
+      "Ice"
+    ], 
+    "systemBodyTypes": [], 
+    "volcanism": [
+      "Minor Ammonia Magma", 
+      "Water Magma", 
+      "Minor Carbon Dioxide Geysers", 
+      "No volcanism", 
+      "Minor Water Magma"
+    ]
+  }
+}

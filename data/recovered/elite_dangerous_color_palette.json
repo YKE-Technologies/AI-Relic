@@ -1,0 +1,569 @@
+[
+  {
+    "date": null,
+    "title": "Color Palette — Index and Color Space Reference",
+    "body": "This index documents all known Elite Dangerous color values across every major digital and physical color space. It covers: the core UI/asset palette (from official game assets), all ten Powerplay faction colors (hardcoded in the game client, extracted by the community), species-level color identities, and superpower visual identities. No official Frontier style guide exists — these values are extracted from game client assets and are considered de facto canonical.\n\nCOLOR SPACES DOCUMENTED:\n\nHEX: Hexadecimal RGB notation (#RRGGBB). Web standard. 16.7 million possible colors. Base-16 encoding of three 8-bit channels. Most commonly referenced in digital contexts.\n\nRGB (0-255): Red/Green/Blue additive color model. Three integer channels 0-255. Native to digital displays (monitors emit light). Additive: all channels at max = white. All at 0 = black. The fundamental language of screens.\n\nRGB (0-1): Normalized float form of RGB. Used in shader code, game engines (including Elite's own HUD matrix values), and scientific computing. Frontier's GraphicsConfigurationOverride.xml uses this format for HUD matrix entries.\n\nHSV (Hue/Saturation/Value): Hue in degrees (0-360°, where 0/360=red, 120=green, 240=blue). Saturation = purity from grey (0%) to full color (100%). Value = brightness (0%=black, 100%=full brightness). Also called HSB (Hue/Saturation/Brightness). More intuitive for human perception than RGB. Best for: picking colors, understanding relationships, analyzing design intent.\n\nHSL (Hue/Saturation/Lightness): Similar to HSV but Lightness is linear: 0%=black, 50%=pure hue, 100%=white. This means a pure saturated color is always at L=50%, which HSV does not guarantee. Used in CSS color(). Better than HSV for perceptual uniformity.\n\nCMYK (Cyan/Magenta/Yellow/Key/Black): Subtractive color model for physical printing. Ink absorbs light rather than emitting it. K (Key/Black) is added to improve shadow depth and reduce ink cost. Values as percentages 0-100%. Note: RGB colors cannot always be perfectly reproduced in CMYK — the CMYK gamut is smaller than the sRGB gamut. Many of these highly saturated game colors (especially pure primaries) fall outside printable CMYK range.\n\nADDITIONAL COLOR SPACES NOT YET DOCUMENTED (flagged for future expansion):\nLab (CIELAB): Perceptually uniform — equal numerical distances = equal perceived differences. The gold standard for color comparison. Used in professional color management.\nXYZ (CIEXYZ): The foundation of all modern color science, derived from human cone response curves (1931 CIE standard observer). All other spaces convert through XYZ.\nOKLab/OKLCH: Modern perceptual space (2020) correcting hue shift errors in original Lab. Increasingly used in CSS Color Level 4.\nLCH (Lightness/Chroma/Hue): Cylindrical form of Lab. More intuitive than Lab. Best for color interpolation and accessible design.\nP3 (Display-P3): Wide gamut space used by Apple displays and modern HDR screens. Many ED colors, being fully saturated primaries, exist in P3 but not in standard sRGB.\nRec.2020: HDR broadcast standard. Even wider gamut than P3.\nPantone: Physical ink matching system. No direct mapping for most ED colors (most are too saturated for Pantone standard inks).\nRAL: European physical color standard for industrial paints. Used in manufacturing but not applicable here.\nMunsell: Pre-digital perceptual system based on Hue, Value, Chroma. Historically important — see Ancient Color Systems entry.\n\nANCIENT COLOR SYSTEMS (see dedicated entry at end of this file).",
+    "source": "color_palette",
+    "meta": {
+      "category": "index_header",
+      "color_spaces_documented": ["HEX", "RGB_0_255", "RGB_0_1", "HSV", "HSL", "CMYK"],
+      "color_spaces_pending": ["CIELAB", "CIEXYZ", "OKLCH", "LCH", "Display-P3", "Rec2020", "Pantone", "Munsell"],
+      "schema_version": "architect_blueprint_v002_compatible",
+      "source_authority": "Game client asset extraction — no official Frontier style guide exists",
+      "ed_hud_matrix_note": "Frontier uses RGB 0-1 float format in GraphicsConfigurationOverride.xml. Identity matrix = 1,0,0 / 0,1,0 / 0,0,1 = default orange HUD."
+    }
+  },
+  {
+    "date": null,
+    "title": "UI Color — Light Blue (#00b3f7)",
+    "body": "Light blue used across Elite Dangerous UI assets. Appears in: informational UI elements, station services highlights, exploration-related color coding. This is the lighter of the two blues in the asset palette — closer to cyan than royal blue. At H=196.5° it sits squarely in the cyan-blue range, between cyan (180°) and azure (210°). High saturation (S=100%) and high value (V=96.9%) makes it a vivid, luminous color appropriate for a space-game UI element representing information rather than danger.",
+    "source": "color_palette",
+    "meta": {
+      "category": "ui_color",
+      "label": "Light Blue",
+      "origin": "ED official UI assets",
+      "colorspaces": {
+        "hex": "#00b3f7",
+        "rgb_255": {"r": 0, "g": 179, "b": 247},
+        "rgb_01": {"r": 0.0, "g": 0.702, "b": 0.9686},
+        "hsv": {"h_deg": 196.5, "s_pct": 100.0, "v_pct": 96.9},
+        "hsl": {"h_deg": 196.5, "s_pct": 100.0, "l_pct": 48.4},
+        "cmyk_pct": {"c": 100.0, "m": 27.5, "y": 0.0, "k": 3.1}
+      },
+      "hue_name": "Vivid sky blue / Capri",
+      "color_temperature": "Cool",
+      "perceptual_notes": "High luminosity, maximally saturated cyan-blue. The near-zero K value in CMYK means it prints cleanly without black ink contamination. The L=48.4% in HSL confirms it sits at near-peak color saturation with no significant lightening toward white."
+    }
+  },
+  {
+    "date": null,
+    "title": "UI Color — Blue (#0a8bd6)",
+    "body": "Medium blue used in Elite Dangerous UI assets. The darker, more subdued companion to Light Blue. At H=202.1° it is slightly greener than pure azure but still clearly blue. The reduced value (V=83.9%) and near-maximum saturation (S=95.3%) give it a deeper, more authoritative character than the light blue — appropriate for primary UI chrome or selected state indicators. CMYK shows a significant K=16.1% component meaning it would print with a darker base tone.",
+    "source": "color_palette",
+    "meta": {
+      "category": "ui_color",
+      "label": "Blue",
+      "origin": "ED official UI assets",
+      "colorspaces": {
+        "hex": "#0a8bd6",
+        "rgb_255": {"r": 10, "g": 139, "b": 214},
+        "rgb_01": {"r": 0.0392, "g": 0.5451, "b": 0.8392},
+        "hsv": {"h_deg": 202.1, "s_pct": 95.3, "v_pct": 83.9},
+        "hsl": {"h_deg": 202.1, "s_pct": 91.2, "l_pct": 43.9},
+        "cmyk_pct": {"c": 95.3, "m": 35.0, "y": 0.0, "k": 16.1}
+      },
+      "hue_name": "Dodger blue / Azure",
+      "color_temperature": "Cool",
+      "perceptual_notes": "Darker and more saturated than the Light Blue. The 16.1% K value indicates this would be difficult to reproduce exactly in print without black ink. HSL L=43.9% confirms it is slightly darker than a pure hue midpoint."
+    }
+  },
+  {
+    "date": null,
+    "title": "UI Color — Green (#029e4c)",
+    "body": "The core green used in Elite Dangerous UI assets. At H=148.5° this sits in the emerald/green range — not yellow-green (Archon Delaine), not pure green (Edmund Mahon), but a naturalistic forest-adjacent green. The lower value (V=62.0%) and near-maximum saturation (S=98.7%) make it a dark, rich green — appropriate for active/operational status indicators. In ED's universal combat scanner, green = friendly/ally. This may be the systemic friendly color.",
+    "source": "color_palette",
+    "meta": {
+      "category": "ui_color",
+      "label": "Green",
+      "origin": "ED official UI assets",
+      "colorspaces": {
+        "hex": "#029e4c",
+        "rgb_255": {"r": 2, "g": 158, "b": 76},
+        "rgb_01": {"r": 0.0078, "g": 0.6196, "b": 0.298},
+        "hsv": {"h_deg": 148.5, "s_pct": 98.7, "v_pct": 62.0},
+        "hsl": {"h_deg": 148.5, "s_pct": 97.5, "l_pct": 31.4},
+        "cmyk_pct": {"c": 98.7, "m": 0.0, "y": 51.9, "k": 38.0}
+      },
+      "hue_name": "Shamrock / Emerald",
+      "color_temperature": "Cool-neutral",
+      "perceptual_notes": "The K=38.0% in CMYK indicates significant darkness — this would require substantial black ink in print. L=31.4% in HSL confirms this is a dark green, not a bright one. The near-zero R value (2/255) means it is essentially a cyan-green primary with black mixed in."
+    }
+  },
+  {
+    "date": null,
+    "title": "UI Color — Red (#ff0000)",
+    "body": "Pure red. The maximum possible red in the sRGB gamut. H=0°, S=100%, V=100% — mathematically the purest expressible red. This is the standard hostile/danger indicator used throughout ED's combat scanner, warning systems, and emergency alerts. Red at full saturation and value is the most attention-demanding color in human vision due to its long wavelength (~700nm) and cultural universality as a danger signal. Shared exactly with Zachary Hudson's Powerplay color.",
+    "source": "color_palette",
+    "meta": {
+      "category": "ui_color",
+      "label": "Red",
+      "origin": "ED official UI assets",
+      "colorspaces": {
+        "hex": "#ff0000",
+        "rgb_255": {"r": 255, "g": 0, "b": 0},
+        "rgb_01": {"r": 1.0, "g": 0.0, "b": 0.0},
+        "hsv": {"h_deg": 0.0, "s_pct": 100.0, "v_pct": 100.0},
+        "hsl": {"h_deg": 0.0, "s_pct": 100.0, "l_pct": 50.0},
+        "cmyk_pct": {"c": 0.0, "m": 100.0, "y": 100.0, "k": 0.0}
+      },
+      "hue_name": "Pure red / Carmine",
+      "color_temperature": "Warm",
+      "perceptual_notes": "The most saturated expressible red in sRGB. L=50.0% in HSL is the hallmark of a pure, unmodified primary hue. CMYK requires equal M and Y at 100% — in print this produces a warm red that may appear slightly orange due to ink overlap. This color is outside the printable Pantone range for pure red — standard Pantone 485 is the closest match."
+    }
+  },
+  {
+    "date": null,
+    "title": "UI Color — Dark Orange (#ff7100)",
+    "body": "Dark orange used in UI assets. H=26.6° places it between orange (30°) and red-orange (15°) — a warm, energetic orange closer to red than to yellow. At full saturation and value this is a vivid, aggressive orange. Appears in warning states, heat indicators, and danger-adjacent UI elements. The 'Dark' label despite V=100% is relative to the orange-family — it is 'dark' only in comparison to Light Orange, not in absolute brightness terms.",
+    "source": "color_palette",
+    "meta": {
+      "category": "ui_color",
+      "label": "Dark Orange",
+      "origin": "ED official UI assets",
+      "colorspaces": {
+        "hex": "#ff7100",
+        "rgb_255": {"r": 255, "g": 113, "b": 0},
+        "rgb_01": {"r": 1.0, "g": 0.4431, "b": 0.0},
+        "hsv": {"h_deg": 26.6, "s_pct": 100.0, "v_pct": 100.0},
+        "hsl": {"h_deg": 26.6, "s_pct": 100.0, "l_pct": 50.0},
+        "cmyk_pct": {"c": 0.0, "m": 55.7, "y": 100.0, "k": 0.0}
+      },
+      "hue_name": "Tangerine / Burnt orange",
+      "color_temperature": "Warm",
+      "perceptual_notes": "Sits between orange and red-orange on the hue wheel. The G channel at 113/255 (44.3%) provides the yellow component that distinguishes orange from red. CMYK shows 0% C and K — a pure warm color requiring only M and Y inks."
+    }
+  },
+  {
+    "date": null,
+    "title": "UI Color — Light Orange (#ffb000)",
+    "body": "Light orange / amber used in UI assets. H=41.4° places this firmly in the amber/golden-orange range — significantly yellower than the Dark Orange (26.6°). This is the warm, approachable orange family used for informational highlights and the general UI amber tone. At full saturation and value it is vivid. The G channel at 176/255 (69%) gives it the yellow component that makes it feel golden rather than danger-orange.",
+    "source": "color_palette",
+    "meta": {
+      "category": "ui_color",
+      "label": "Light Orange",
+      "origin": "ED official UI assets",
+      "colorspaces": {
+        "hex": "#ffb000",
+        "rgb_255": {"r": 255, "g": 176, "b": 0},
+        "rgb_01": {"r": 1.0, "g": 0.6902, "b": 0.0},
+        "hsv": {"h_deg": 41.4, "s_pct": 100.0, "v_pct": 100.0},
+        "hsl": {"h_deg": 41.4, "s_pct": 100.0, "l_pct": 50.0},
+        "cmyk_pct": {"c": 0.0, "m": 31.0, "y": 100.0, "k": 0.0}
+      },
+      "hue_name": "Amber / Golden orange",
+      "color_temperature": "Warm",
+      "perceptual_notes": "The reduced M (31%) vs the Dark Orange (55.7%) is what shifts the hue from orange toward gold. Zero C and K confirms pure warm color. Notably close to the default HUD orange (#ff6600, H=24°) — Light Orange is a slightly yellower variant of the base HUD family."
+    }
+  },
+  {
+    "date": null,
+    "title": "UI Color — Orange Website (#f07b05)",
+    "body": "The orange used specifically on Frontier's official website and marketing assets. H=30.1° is essentially at the definition of 'orange' on the hue wheel (orange = 30°). The slightly reduced value (V=94.1%) and near-maximum saturation (S=97.9%) give it a slightly less aggressive character than pure saturated orange. The K=5.9% in CMYK indicates a small amount of darkening. This is Frontier's brand orange for web contexts — distinct from the in-game HUD orange (#ff6600) by approximately 6° of hue.",
+    "source": "color_palette",
+    "meta": {
+      "category": "ui_color",
+      "label": "Orange Website",
+      "origin": "Frontier Developments official website brand color",
+      "colorspaces": {
+        "hex": "#f07b05",
+        "rgb_255": {"r": 240, "g": 123, "b": 5},
+        "rgb_01": {"r": 0.9412, "g": 0.4824, "b": 0.0196},
+        "hsv": {"h_deg": 30.1, "s_pct": 97.9, "v_pct": 94.1},
+        "hsl": {"h_deg": 30.1, "s_pct": 95.9, "l_pct": 48.0},
+        "cmyk_pct": {"c": 0.0, "m": 48.7, "y": 97.9, "k": 5.9}
+      },
+      "hue_name": "Orange / Pumpkin",
+      "color_temperature": "Warm",
+      "perceptual_notes": "Frontier's website brand orange. The small K component and slight V reduction place it just below maximum brightness — a deliberate choice to prevent it from appearing too aggressive on screen. The 97.9% Y in CMYK means it would print as near-maximum yellow, with M providing the red component."
+    }
+  },
+  {
+    "date": null,
+    "title": "Powerplay — Aisling Duval (#0099ff)",
+    "body": "The official Powerplay map color for Aisling Duval. Sky blue / cornflower blue family. H=204° places this in the azure-blue range — cooler than cyan (180°) and warmer than true blue (240°). Pure maximum saturation and value — this is a vivid, unmodified blue. Aisling Duval is the 'humanitarian' face of the Empire, and the softer, more approachable blue color contrasts with the cold violet of Arissa and the deep cobalt of Torval. In the designer's color-wheel superpower grouping: all Imperial Powers occupy the blue-violet quadrant (180°-270°), while Federation uses red-orange and Alliance uses green.",
+    "source": "color_palette",
+    "meta": {
+      "category": "powerplay_color",
+      "label": "Aisling Duval",
+      "superpower": "Empire",
+      "ideology": "Humanitarian reformist — anti-slavery, celebrity diplomat",
+      "origin": "Hardcoded in Elite Dangerous game client for Powerplay galaxy map territory overlay",
+      "colorspaces": {
+        "hex": "#0099ff",
+        "rgb_255": {"r": 0, "g": 153, "b": 255},
+        "rgb_01": {"r": 0.0, "g": 0.6, "b": 1.0},
+        "hsv": {"h_deg": 204.0, "s_pct": 100.0, "v_pct": 100.0},
+        "hsl": {"h_deg": 204.0, "s_pct": 100.0, "l_pct": 50.0},
+        "cmyk_pct": {"c": 100.0, "m": 40.0, "y": 0.0, "k": 0.0}
+      },
+      "hue_name": "Dodger blue / Azure",
+      "color_temperature": "Cool",
+      "design_intent": "Softest and most approachable of the Imperial blues — reflects Aisling's populist/humanitarian positioning vs Arissa's austere violet",
+      "hue_wheel_position_deg": 204,
+      "superpower_group_range_deg": "180-270 (Blue-Violet = Empire)"
+    }
+  },
+  {
+    "date": null,
+    "title": "Powerplay — Archon Delaine (#7fff00)",
+    "body": "The official Powerplay map color for Archon Delaine. Chartreuse / spring green family. H=90.1° sits exactly halfway between green (120°) and yellow (60°) — the definition of chartreuse. This is the maximum saturation and value possible at this hue. Archon Delaine is the independent pirate lord of the Kumo Crew — his yellow-green color reflects neither Alliance green nor any Imperial or Federal hue, visually marking him as an outsider. The high-energy chartreuse is visually aggressive and distinctive on the galaxy map, appropriate for pirate territory.",
+    "source": "color_palette",
+    "meta": {
+      "category": "powerplay_color",
+      "label": "Archon Delaine",
+      "superpower": "Independent (Pirate)",
+      "ideology": "Kumo Crew criminal cartel — extortion, piracy, territorial expansion",
+      "origin": "Hardcoded in Elite Dangerous game client for Powerplay galaxy map territory overlay",
+      "colorspaces": {
+        "hex": "#7fff00",
+        "rgb_255": {"r": 127, "g": 255, "b": 0},
+        "rgb_01": {"r": 0.498, "g": 1.0, "b": 0.0},
+        "hsv": {"h_deg": 90.1, "s_pct": 100.0, "v_pct": 100.0},
+        "hsl": {"h_deg": 90.1, "s_pct": 100.0, "l_pct": 50.0},
+        "cmyk_pct": {"c": 50.2, "m": 0.0, "y": 100.0, "k": 0.0}
+      },
+      "hue_name": "Chartreuse / Lawn green",
+      "color_temperature": "Cool-warm transition",
+      "design_intent": "Visually independent from all three superpower hue groups. High energy, slightly unnatural — appropriate for piracy",
+      "hue_wheel_position_deg": 90,
+      "superpower_group_range_deg": "N/A — Independent, hue chosen to avoid all superpower ranges"
+    }
+  },
+  {
+    "date": null,
+    "title": "Powerplay — Arissa Lavigny-Duval (#7f00ff)",
+    "body": "The official Powerplay map color for Arissa Lavigny-Duval, Emperor of the Empire. Violet / purple family. H=269.9° places this at the violet extreme of the spectrum — almost exactly at 270° (the definition of violet/blue-violet). This is the deepest and most regal of the Imperial colors. As the reigning Emperor, Arissa's purple directly references the historical association of purple with royalty (Tyrian purple, Imperial Roman purple) — a color so expensive to produce in antiquity that only emperors could afford it. Maximum saturation and value at this hue produces the most vivid possible violet.",
+    "source": "color_palette",
+    "meta": {
+      "category": "powerplay_color",
+      "label": "Arissa Lavigny-Duval",
+      "superpower": "Empire",
+      "ideology": "Imperial law enforcement — anti-slavery, traditional Imperial authority",
+      "origin": "Hardcoded in Elite Dangerous game client for Powerplay galaxy map territory overlay",
+      "colorspaces": {
+        "hex": "#7f00ff",
+        "rgb_255": {"r": 127, "g": 0, "b": 255},
+        "rgb_01": {"r": 0.498, "g": 0.0, "b": 1.0},
+        "hsv": {"h_deg": 269.9, "s_pct": 100.0, "v_pct": 100.0},
+        "hsl": {"h_deg": 269.9, "s_pct": 100.0, "l_pct": 50.0},
+        "cmyk_pct": {"c": 50.2, "m": 100.0, "y": 0.0, "k": 0.0}
+      },
+      "hue_name": "Violet / Electric violet",
+      "color_temperature": "Cool",
+      "design_intent": "Purple = royalty across virtually all Western and Eastern historical traditions. The Emperor's color. Tyrian purple reference.",
+      "historical_color_reference": "Tyrian purple (dibromindigo) — extracted from Murex sea snails in antiquity. Cost more than gold by weight. Reserved for emperors and high priests. The color that power literally looked like in the ancient world.",
+      "hue_wheel_position_deg": 270,
+      "superpower_group_range_deg": "180-270 (Blue-Violet = Empire)"
+    }
+  },
+  {
+    "date": null,
+    "title": "Powerplay — Denton Patreus (#00ffff)",
+    "body": "The official Powerplay map color for Denton Patreus. Pure cyan. H=180°, the definition of cyan — exactly between blue and green. Maximum saturation and value. Cyan is the complementary color of red, meaning it is the most visually contrasting color to danger/Federation red on the galaxy map. Patreus is the aggressive military expansionist senator — the use of pure cyan (cold, clinical, aquamarine) may reflect his calculating, precise nature. CMYK is 100% C only — the purest possible subtractive cyan, requiring only one ink in printing.",
+    "source": "color_palette",
+    "meta": {
+      "category": "powerplay_color",
+      "label": "Denton Patreus",
+      "superpower": "Empire",
+      "ideology": "Military expansionism — debt enforcement, silver Universal PLC",
+      "origin": "Hardcoded in Elite Dangerous game client for Powerplay galaxy map territory overlay",
+      "colorspaces": {
+        "hex": "#00ffff",
+        "rgb_255": {"r": 0, "g": 255, "b": 255},
+        "rgb_01": {"r": 0.0, "g": 1.0, "b": 1.0},
+        "hsv": {"h_deg": 180.0, "s_pct": 100.0, "v_pct": 100.0},
+        "hsl": {"h_deg": 180.0, "s_pct": 100.0, "l_pct": 50.0},
+        "cmyk_pct": {"c": 100.0, "m": 0.0, "y": 0.0, "k": 0.0}
+      },
+      "hue_name": "Cyan / Aqua",
+      "color_temperature": "Cool",
+      "design_intent": "Pure primary cyan — complementary to Federation red. Boundary of the Imperial blue-violet group.",
+      "complementary_hex": "#ff0000",
+      "complementary_label": "Zachary Hudson / UI Red",
+      "hue_wheel_position_deg": 180,
+      "superpower_group_range_deg": "180-270 (Blue-Violet = Empire) — at the extreme cool boundary"
+    }
+  },
+  {
+    "date": null,
+    "title": "Powerplay — Edmund Mahon (#00ff00)",
+    "body": "The official Powerplay map color for Edmund Mahon, Prime Minister of the Alliance. Pure green. H=120°, the definition of green — exactly between cyan (180°) and yellow (60°). Maximum saturation and value. Green = Alliance is the most consistent color association in all of Elite Dangerous. The Alliance HUD community presets, Alliance ship liveries, and the galaxy map all converge on green as the Alliance identity. CMYK requires both C and Y at 100% with zero M and K — a two-ink pure secondary color in print.",
+    "source": "color_palette",
+    "meta": {
+      "category": "powerplay_color",
+      "label": "Edmund Mahon",
+      "superpower": "Alliance",
+      "ideology": "Trade and diplomacy — Alliance Prime Minister, economic cooperation",
+      "origin": "Hardcoded in Elite Dangerous game client for Powerplay galaxy map territory overlay",
+      "colorspaces": {
+        "hex": "#00ff00",
+        "rgb_255": {"r": 0, "g": 255, "b": 0},
+        "rgb_01": {"r": 0.0, "g": 1.0, "b": 0.0},
+        "hsv": {"h_deg": 120.0, "s_pct": 100.0, "v_pct": 100.0},
+        "hsl": {"h_deg": 120.0, "s_pct": 100.0, "l_pct": 50.0},
+        "cmyk_pct": {"c": 100.0, "m": 0.0, "y": 100.0, "k": 0.0}
+      },
+      "hue_name": "Lime / Electric green",
+      "color_temperature": "Cool-neutral",
+      "design_intent": "Pure primary green = Alliance identity throughout all ED contexts. Green as nature, growth, cooperation — aligned with Alliance's peaceful trade ideology.",
+      "complementary_hex": "#ff00ff",
+      "complementary_label": "Magenta (not used in ED palette)",
+      "hue_wheel_position_deg": 120,
+      "superpower_group_range_deg": "90-150 (Green = Alliance)"
+    }
+  },
+  {
+    "date": null,
+    "title": "Powerplay — Felicia Winters (#ff7f00)",
+    "body": "The official Powerplay map color for Felicia Winters, Federal President. Orange / amber family. H=29.9° — essentially pure orange (30°). This places her color adjacent to the default ED HUD orange (#ff6600, H=24°) and to Dark Orange (#ff7100, H=26.6°). Winters is the liberal, humanitarian wing of the Federation — her orange sits between the aggressive red of Hudson (war hawk) and the yellow-green of independent powers, visually representing her centrist-liberal position within the Federal bloc. CMYK is exactly 50% M and 100% Y — the textbook print definition of orange.",
+    "source": "color_palette",
+    "meta": {
+      "category": "powerplay_color",
+      "label": "Felicia Winters",
+      "superpower": "Federation",
+      "ideology": "Liberal Federal President — social welfare, diplomacy",
+      "origin": "Hardcoded in Elite Dangerous game client for Powerplay galaxy map territory overlay",
+      "colorspaces": {
+        "hex": "#ff7f00",
+        "rgb_255": {"r": 255, "g": 127, "b": 0},
+        "rgb_01": {"r": 1.0, "g": 0.498, "b": 0.0},
+        "hsv": {"h_deg": 29.9, "s_pct": 100.0, "v_pct": 100.0},
+        "hsl": {"h_deg": 29.9, "s_pct": 100.0, "l_pct": 50.0},
+        "cmyk_pct": {"c": 0.0, "m": 50.2, "y": 100.0, "k": 0.0}
+      },
+      "hue_name": "Orange / Pumpkin",
+      "color_temperature": "Warm",
+      "design_intent": "Orange = moderate warmth. Less aggressive than Hudson red, warmer than green/teal. Reflects liberal/centrist political positioning within Federal red-orange group.",
+      "hue_wheel_position_deg": 30,
+      "superpower_group_range_deg": "0-60 (Red-Orange = Federation)"
+    }
+  },
+  {
+    "date": null,
+    "title": "Powerplay — Li Yong-Rui (#bfff00)",
+    "body": "The official Powerplay map color for Li Yong-Rui, CEO of Sirius Corporation. Yellow-green / chartreuse family. H=75.1° — significantly yellower than both Archon Delaine (90.1°) and Edmund Mahon (120°). This is the least saturated-feeling of the independent colors due to its high yellow component (G=255 at full value). Li Yong-Rui represents corporate independence — his color sits at the boundary between yellow (wealth, corporate) and green (growth, life), appropriate for the galaxy's most powerful corporation. Sirius Corporation's independence from all superpowers is reflected by a color that belongs to none of the three superpower hue groups.",
+    "source": "color_palette",
+    "meta": {
+      "category": "powerplay_color",
+      "label": "Li Yong-Rui",
+      "superpower": "Independent (Corporate)",
+      "ideology": "Sirius Corporation CEO — corporate governance, technological monopoly",
+      "origin": "Hardcoded in Elite Dangerous game client for Powerplay galaxy map territory overlay",
+      "colorspaces": {
+        "hex": "#bfff00",
+        "rgb_255": {"r": 191, "g": 255, "b": 0},
+        "rgb_01": {"r": 0.749, "g": 1.0, "b": 0.0},
+        "hsv": {"h_deg": 75.1, "s_pct": 100.0, "v_pct": 100.0},
+        "hsl": {"h_deg": 75.1, "s_pct": 100.0, "l_pct": 50.0},
+        "cmyk_pct": {"c": 25.1, "m": 0.0, "y": 100.0, "k": 0.0}
+      },
+      "hue_name": "Yellow-green / Green-yellow",
+      "color_temperature": "Warm-cool transition",
+      "design_intent": "Corporate yellow-green. Wealth (yellow) + growth (green). Independent from all superpower hue ranges.",
+      "hue_wheel_position_deg": 75,
+      "superpower_group_range_deg": "60-90 (Yellow-Green = Independent zone between Federation orange and Alliance green)"
+    }
+  },
+  {
+    "date": null,
+    "title": "Powerplay — Pranav Antal (#ffff00)",
+    "body": "The official Powerplay map color for Pranav Antal, head of Utopia. Pure yellow. H=60°, the definition of yellow — exactly between green (120°) and red (0°). Maximum saturation and value. Yellow is the most distinctive of the Powerplay colors because it sits at the peak of human luminous efficiency — the eye is most sensitive to ~555nm light, which appears yellow-green. This makes Antal's territory instantly visible on the galaxy map. Utopia is described as a post-scarcity utopian commune — yellow's associations with optimism, warmth, and enlightenment are fitting. CMYK: pure Y=100% with zero CMK — the most economically printable color possible (single ink).",
+    "source": "color_palette",
+    "meta": {
+      "category": "powerplay_color",
+      "label": "Pranav Antal",
+      "superpower": "Independent (Utopian)",
+      "ideology": "Post-scarcity commune — technology sharing, utopian philosophy",
+      "origin": "Hardcoded in Elite Dangerous game client for Powerplay galaxy map territory overlay",
+      "colorspaces": {
+        "hex": "#ffff00",
+        "rgb_255": {"r": 255, "g": 255, "b": 0},
+        "rgb_01": {"r": 1.0, "g": 1.0, "b": 0.0},
+        "hsv": {"h_deg": 60.0, "s_pct": 100.0, "v_pct": 100.0},
+        "hsl": {"h_deg": 60.0, "s_pct": 100.0, "l_pct": 50.0},
+        "cmyk_pct": {"c": 0.0, "m": 0.0, "y": 100.0, "k": 0.0}
+      },
+      "hue_name": "Yellow / Canary",
+      "color_temperature": "Warm-neutral",
+      "design_intent": "Maximum luminosity color — most visible on dark galaxy map. Utopian optimism. Enlightenment. Pure single-ink printability (Y only).",
+      "human_luminosity_note": "Human vision peaks at ~555nm (yellow-green). Pure yellow at 570-580nm is the most physiologically attention-demanding non-red color.",
+      "complementary_hex": "#0000ff",
+      "complementary_label": "Blue (not used as independent color in ED palette)",
+      "hue_wheel_position_deg": 60,
+      "superpower_group_range_deg": "60 — boundary point between Federation warm and Alliance cool groups; Antal is truly independent"
+    }
+  },
+  {
+    "date": null,
+    "title": "Powerplay — Zachary Hudson (#ff0000)",
+    "body": "The official Powerplay map color for Zachary Hudson, Federal President. Pure red — identical to the UI Red. H=0°, S=100%, V=100%. Zachary Hudson is the hawkish, militarist Federal president — and red is the universal signal for aggression, danger, and military power. The use of pure red rather than any tinted variant makes his territorial markings maximally aggressive on the galaxy map. This is the only Powerplay color that is exactly identical to a core UI color (the hostile/danger indicator), which may be intentional — Hudson's expansionist militarism aligns with the 'shoot on sight' color.",
+    "source": "color_palette",
+    "meta": {
+      "category": "powerplay_color",
+      "label": "Zachary Hudson",
+      "superpower": "Federation",
+      "ideology": "Conservative militarist Federal President — security, expansionism, bounty hunting",
+      "origin": "Hardcoded in Elite Dangerous game client for Powerplay galaxy map territory overlay",
+      "colorspaces": {
+        "hex": "#ff0000",
+        "rgb_255": {"r": 255, "g": 0, "b": 0},
+        "rgb_01": {"r": 1.0, "g": 0.0, "b": 0.0},
+        "hsv": {"h_deg": 0.0, "s_pct": 100.0, "v_pct": 100.0},
+        "hsl": {"h_deg": 0.0, "s_pct": 100.0, "l_pct": 50.0},
+        "cmyk_pct": {"c": 0.0, "m": 100.0, "y": 100.0, "k": 0.0}
+      },
+      "hue_name": "Pure red / Carmine",
+      "color_temperature": "Warm",
+      "design_intent": "Identical to hostile/danger UI red. Maximum aggression. Military power. Federation = America in space — red stripe of the American flag.",
+      "ui_identity_note": "Exact match to core hostile-target UI color. No other Power color doubles as a combat-critical UI indicator.",
+      "hue_wheel_position_deg": 0,
+      "superpower_group_range_deg": "0-60 (Red-Orange = Federation)"
+    }
+  },
+  {
+    "date": null,
+    "title": "Powerplay — Zemina Torval (#0040ff)",
+    "body": "The official Powerplay map color for Zemina Torval. Deep royal blue / cobalt. H=224.9° places this in the mid-blue range — neither cyan nor violet but solidly in the 'classic blue' territory. This is the darkest and most formally 'blue' of the Imperial colors. Torval is the conservative Imperial senator and major slaver — her deep, cold cobalt blue reflects authority, conservatism, and establishment power. CMYK requires 100% C and 74.9% M — a blue that needs both cyan and magenta ink, making it a rich, complex printed blue.",
+    "source": "color_palette",
+    "meta": {
+      "category": "powerplay_color",
+      "label": "Zemina Torval",
+      "superpower": "Empire",
+      "ideology": "Conservative Imperial senator — pro-slavery, mining, Silver Universal PLC ally",
+      "origin": "Hardcoded in Elite Dangerous game client for Powerplay galaxy map territory overlay",
+      "colorspaces": {
+        "hex": "#0040ff",
+        "rgb_255": {"r": 0, "g": 64, "b": 255},
+        "rgb_01": {"r": 0.0, "g": 0.251, "b": 1.0},
+        "hsv": {"h_deg": 224.9, "s_pct": 100.0, "v_pct": 100.0},
+        "hsl": {"h_deg": 224.9, "s_pct": 100.0, "l_pct": 50.0},
+        "cmyk_pct": {"c": 100.0, "m": 74.9, "y": 0.0, "k": 0.0}
+      },
+      "hue_name": "Royal blue / Cobalt",
+      "color_temperature": "Cool",
+      "design_intent": "Classic power-authority blue. Conservative, establishment, deep tradition. The most 'serious' blue in the Imperial group.",
+      "hue_wheel_position_deg": 225,
+      "superpower_group_range_deg": "180-270 (Blue-Violet = Empire)"
+    }
+  },
+  {
+    "date": null,
+    "title": "System — HUD Default Orange (#ff6600)",
+    "body": "The default Elite Dangerous HUD color. H=24°, the red-orange range. This is Frontier's signature game color — the orange that defines Elite's visual identity across all marketing, screenshots, and default gameplay. The GraphicsConfigurationOverride.xml identity matrix (1,0,0 / 0,1,0 / 0,0,1) produces this color when applied to the game's orange base layer. The HUD is the visual interface of the Pilots Federation — this orange is therefore the Pilots Federation's de facto color. The choice of orange (rather than red or blue) was deliberate: orange is energetic without being aggressive (red), warm without being passive (yellow), and evokes fire, thruster glow, and cockpit instrument panels from the original 1984 Elite.",
+    "source": "color_palette",
+    "meta": {
+      "category": "system_color",
+      "label": "HUD Default Orange",
+      "origin": "Frontier Developments default HUD color — base game, no modification",
+      "represents": "Pilots Federation / default human technology aesthetic",
+      "colorspaces": {
+        "hex": "#ff6600",
+        "rgb_255": {"r": 255, "g": 102, "b": 0},
+        "rgb_01": {"r": 1.0, "g": 0.4, "b": 0.0},
+        "hsv": {"h_deg": 24.0, "s_pct": 100.0, "v_pct": 100.0},
+        "hsl": {"h_deg": 24.0, "s_pct": 100.0, "l_pct": 50.0},
+        "cmyk_pct": {"c": 0.0, "m": 60.0, "y": 100.0, "k": 0.0}
+      },
+      "hue_name": "Orange-red / Safety orange",
+      "color_temperature": "Warm",
+      "historical_lineage": "The original 1984 Elite on BBC Micro displayed in monochrome or limited palette. The orange HUD emerged as a cockpit/console aesthetic in the series — evoking the orange electroluminescent displays used in 1980s aviation cockpits.",
+      "hud_matrix_xml": "<MatrixRed> 1, 0, 0 </MatrixRed>\n<MatrixGreen> 0, 1, 0 </MatrixGreen>\n<MatrixBlue> 0, 0, 1 </MatrixBlue>"
+    }
+  },
+  {
+    "date": null,
+    "title": "Species — Thargoid Acid Green (#39ff14)",
+    "body": "The visual identity color of the Thargoids — their ship glow, barnacle residue, corrosive cloud emissions, caustic enzyme trails, and hyperdiction energy fields are all variants of an acid green. The Hydra variant is specifically described as 'acid green colouration' in official documentation. H=110.6° places this between pure green (120°) and yellow-green (90°) — the unsettling, biological, slightly-wrong green associated with toxicity and alien biology. This is a high-energy, almost fluorescent green — the kind that appears in nature as a warning signal (poison dart frogs, toxic plants). S=92.2% and V=100% with slight warm deviation from pure green gives it an organic, caustic character distinct from the clean electric greens of human technology.",
+    "source": "color_palette",
+    "meta": {
+      "category": "species_color",
+      "label": "Thargoid Acid Green",
+      "species": "Thargoid",
+      "origin": "Community consensus from game visual analysis — not an official Frontier hex code. Derived from Thargoid ship glow, barnacle sites, corrosive damage effects, and Hydra colouration description in ED Wiki.",
+      "colorspaces": {
+        "hex": "#39ff14",
+        "rgb_255": {"r": 57, "g": 255, "b": 20},
+        "rgb_01": {"r": 0.2235, "g": 1.0, "b": 0.0784},
+        "hsv": {"h_deg": 110.6, "s_pct": 92.2, "v_pct": 100.0},
+        "hsl": {"h_deg": 110.6, "s_pct": 100.0, "l_pct": 54.1},
+        "cmyk_pct": {"c": 77.6, "m": 0.0, "y": 92.2, "k": 0.0}
+      },
+      "hue_name": "Neon green / Acid green / Radioactive green",
+      "color_temperature": "Cool-neutral",
+      "biological_color_reference": "This hue matches warning coloration in nature — dendrobatid poison dart frogs, toxic mushrooms, and bioluminescent organisms. Evolution uses this exact spectral region for aposematism (danger signaling). Frontier's choice of this hue for the Thargoids appears intentional: it is the color biology uses to say 'stay away'.",
+      "in_game_appearances": ["Thargoid ship hull glow", "Barnacle site residue", "Caustic enzyme clouds", "Corrosive damage trails", "Hydra variant hull", "Thargoid Maelstrom interior", "Non-human signal sources"],
+      "authority": "Approximate — exact in-game values vary by lighting and rendering context"
+    }
+  },
+  {
+    "date": null,
+    "title": "Species — Guardian Blue (#4488ff)",
+    "body": "The visual identity color of the Guardians — their crystal power sources, site lighting, technology glows, and relic emissions are consistently described and depicted in blue. The Elite Dangerous Wiki specifically notes 'blue crystals' as central to Guardian technology. H=218.2° places this in the azure-blue range — similar to Aisling Duval's color but with reduced saturation (S=73.3%) giving it a cooler, more ethereal, less saturated quality than any of the Powerplay colors. The desaturation is significant — Guardian technology feels ancient and otherworldly, not vivid and aggressive. This is an approximation from visual analysis of in-game assets.",
+    "source": "color_palette",
+    "meta": {
+      "category": "species_color",
+      "label": "Guardian Blue",
+      "species": "Guardian",
+      "origin": "Community consensus from game visual analysis — not an official Frontier hex code. Derived from Guardian crystal descriptions, site lighting analysis, and relic glow colors.",
+      "colorspaces": {
+        "hex": "#4488ff",
+        "rgb_255": {"r": 68, "g": 136, "b": 255},
+        "rgb_01": {"r": 0.2667, "g": 0.5333, "b": 1.0},
+        "hsv": {"h_deg": 218.2, "s_pct": 73.3, "v_pct": 100.0},
+        "hsl": {"h_deg": 218.2, "s_pct": 100.0, "l_pct": 63.3},
+        "cmyk_pct": {"c": 73.3, "m": 46.7, "y": 0.0, "k": 0.0}
+      },
+      "hue_name": "Cornflower blue / Periwinkle",
+      "color_temperature": "Cool",
+      "design_intent_notes": "The reduced saturation vs Powerplay blues gives Guardian technology an ancient, crystalline, slightly-cold quality — not aggressive like Thargoid green or vivid like human Powerplay colors. Ancient technology aesthetic.",
+      "in_game_appearances": ["Guardian crystal power sources", "Ancient ruin site ambient lighting", "Guardian FSD Booster glow", "Guardian weapons energy", "Obelisk scanning light"],
+      "authority": "Approximate — exact in-game values vary by lighting context"
+    }
+  },
+  {
+    "date": null,
+    "title": "Ancient Color Systems — What Color Space Did the Ancients Use?",
+    "body": "This is a profound question with a complex answer. Ancient civilisations did not use mathematical color spaces — they used perceptual, symbolic, and material systems that in some ways predate and in other ways surpass our modern abstractions.\n\nEGYPTIAN (c. 3000 BCE onward): The Egyptians used six canonical colors with deep symbolic meaning. White (hedj) = purity, omnipotence, sacred. Black (kem) = death but also fertility (black Nile mud), the underworld, Osiris. Red (desher) = fire, blood, danger, Set (chaos). Green (wadj) = vegetation, new life, resurrection, Osiris. Blue (irtyu/khesbedj) = the sky, water, the cosmos, the divine — lapis lazuli (khesbed) was the primary blue source, a stone so rare it was literally worth more than gold. Yellow (khenet) = the sun, eternal light, gold, the imperishable. Their 'color space' was semantic and material — defined by specific mineral pigments whose exact hue was intrinsic to the material (malachite = specific green, azurite = specific blue, ochre = specific yellow-red). The color WAS the material.\n\nGREEK/ANCIENT WORLD: Remarkably, ancient Greek had no single word for 'blue.' Homer describes the sea as 'wine-dark' (oinops). This is not colorblindness but a different categorical system where brightness/darkness was more linguistically fundamental than hue. Ancient Greek color terms were organized primarily by value (light/dark) and luminosity rather than by hue. The Greek system was closer to the Munsell Value axis than to our Hue axis.\n\nVEDIC/HINDU: Five sacred colors corresponding to the five elements — earth (yellow), water (white), fire (red), air (blue-black/dark), space (transparent/no color). These map to the five Platonic Solids' elemental assignments. Color was cosmological and elemental, not perceptual.\n\nCHINESE (Five-Phase system, Wuxing): Five colors corresponding to five elements and directions — Yellow (center/earth), Green/Blue (east/wood), Red (south/fire), White (west/metal), Black (north/water). These are the same five directions encoded in the Taoist cosmological system. Chinese had no separate words for green and blue until the modern era — the single word qing covered the entire green-blue range, suggesting a fundamentally different hue categorical boundary.\n\nMUNSELL SYSTEM (1905): The closest pre-digital system to a true perceptual color space. Developed by artist Albert Munsell. Three axes: Hue (5R, 10R, 5YR... through 100 hue steps), Value (0=black to 10=white), Chroma (0=grey to ~20 at maximum saturation depending on hue). The Munsell system was designed to be perceptually uniform — equal numerical steps = equal perceived differences. It was the de facto standard before the CIE defined colorimetry mathematically in 1931. Many paint systems (including the Natural Color System/NCS still used in architecture and design) are derived from Munsell principles.\n\nTHE CRITICAL INSIGHT: Ancient color systems were organized by VALUE (light/dark) and MATERIAL (what substance produces this color) rather than by HUE. This is fundamentally different from our Cartesian color spaces. The sacred geometry connection: the ancient harmonic number 432 maps to 432 Hz (sound frequency) and to 432 THz light frequency = ~694nm = deep red, very close to the wavelength of red (#ff0000). Whether ancient color sacred associations were derived from underlying physical frequencies is an open research question — but the material/frequency basis of ancient color theology (gold = sun frequency, lapis = sky frequency) suggests a spectral awareness predating modern colorimetry.",
+    "source": "color_palette",
+    "meta": {
+      "category": "color_theory_history",
+      "ancient_color_systems": {
+        "Egyptian": {
+          "canonical_colors": 6,
+          "colors": {
+            "white_hedj": {"symbolic": "Purity, sacred, omnipotence", "material": "Limestone, white pigment", "modern_approx_hex": "#f5f5dc"},
+            "black_kem": {"symbolic": "Death, fertility, underworld, Osiris", "material": "Carbon black, kohl", "modern_approx_hex": "#1a1a1a"},
+            "red_desher": {"symbolic": "Fire, blood, chaos (Set), danger", "material": "Red ochre (iron oxide)", "modern_approx_hex": "#c0392b"},
+            "green_wadj": {"symbolic": "Vegetation, resurrection, Osiris", "material": "Malachite (copper carbonate)", "modern_approx_hex": "#27ae60"},
+            "blue_irtyu": {"symbolic": "Sky, water, cosmos, divine", "material": "Lapis lazuli (lazurite), Egyptian blue (CaCuSi2O6)", "modern_approx_hex": "#1a5276"},
+            "yellow_khenet": {"symbolic": "Sun, gold, eternity, imperishable", "material": "Orpiment (arsenic trisulfide), yellow ochre", "modern_approx_hex": "#f1c40f"}
+          },
+          "organizational_principle": "Semantic + material. Color = substance. Hue defined by pigment source, not wavelength."
+        },
+        "Greek": {
+          "note": "No single word for blue in ancient Greek. Homer uses 'wine-dark sea' (oinops). Color organized by value/luminosity first, hue second.",
+          "primary_axes": ["dark/light (value)", "luminosity (glow vs matte)"],
+          "organizational_principle": "Value-primary, hue-secondary"
+        },
+        "Vedic": {
+          "five_element_colors": {
+            "earth": "Yellow", "water": "White", "fire": "Red", "air": "Blue-Black", "space": "Transparent"
+          },
+          "organizational_principle": "Cosmological-elemental. Same mapping as Platonic Solid elements."
+        },
+        "Chinese_Wuxing": {
+          "five_direction_colors": {
+            "center_earth": "Yellow", "east_wood": "Qing (green-blue)", "south_fire": "Red", "west_metal": "White", "north_water": "Black"
+          },
+          "note": "Qing (青) covered both green and blue — no categorical hue boundary between them until modern Chinese.",
+          "organizational_principle": "Directional-elemental. Five-phase cosmology."
+        },
+        "Munsell": {
+          "year": 1905,
+          "axes": {"Hue": "100 steps around the wheel", "Value": "0 (black) to 10 (white)", "Chroma": "0 (grey) to ~20 (maximum saturation, hue-dependent)"},
+          "significance": "First perceptually uniform color system. Foundation of modern color science. Predates CIE colorimetry by 26 years.",
+          "organizational_principle": "Perceptual uniformity — equal steps = equal perceived differences"
+        }
+      },
+      "sacred_geometry_frequency_connection": {
+        "note": "432 Hz sound frequency. 432 THz = ~694nm = deep red light. Sacred number 432 encodes both a sound frequency and a color frequency. Whether ancient material color associations (gold=sun, lapis=sky) reflect frequency-based color theology is an open research question.",
+        "red_light_frequency_thz": 432,
+        "red_light_wavelength_nm": 694,
+        "modern_hex_approx": "#8b0000",
+        "sun_color_approx_kelvin": 5778,
+        "sun_color_hex_approx": "#fff4e0"
+      },
+      "elite_dangerous_connection": "Thargoid green occupies the 540-565nm range (peak human luminous efficiency). Guardian blue occupies the 450-470nm range (short wavelength, associated across ancient traditions with the divine and cosmic). The ED color palette for species appears to map onto ancient elemental and symbolic color traditions: Thargoid = biological toxicity (green), Guardian = cosmic/divine (blue), Human/Pilots Federation = fire/technology (orange)."
+    }
+  }
+]

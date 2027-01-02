@@ -1,0 +1,184 @@
+{
+  "_generated_by": "ytec/Y-Calc/emit.py",
+  "_warning": "GENERATED. Edit ycalc/constants.py, then re-run emit.py.",
+  "generated_at": "2026-08-20T00:42:11Z",
+  "constants": {
+    "j_per_output_token": {
+      "id": "j_per_output_token",
+      "value": 3.0,
+      "unit": "J/token",
+      "source": "Pope et al. arXiv 2211.05102; Samsi et al. IEEE HPEC 2023",
+      "as_of": "2023",
+      "confidence": "estimate",
+      "low": 1.0,
+      "high": 8.0,
+      "note": "decode is memory-bandwidth-bound and sequential: each token streams the whole model out of memory"
+    },
+    "j_per_input_token": {
+      "id": "j_per_input_token",
+      "value": 0.4,
+      "unit": "J/token",
+      "source": "Pope et al. arXiv 2211.05102",
+      "as_of": "2023",
+      "confidence": "estimate",
+      "low": 0.1,
+      "high": 1.0,
+      "note": "prefill is compute-bound and parallel, so far cheaper per token"
+    },
+    "j_per_cache_write_token": {
+      "id": "j_per_cache_write_token",
+      "value": 0.45,
+      "unit": "J/token",
+      "source": "derived from prefill cost plus KV write",
+      "as_of": "2023",
+      "confidence": "weak",
+      "low": 0.1,
+      "high": 1.2
+    },
+    "j_per_cache_read_token": {
+      "id": "j_per_cache_read_token",
+      "value": 0.05,
+      "unit": "J/token",
+      "source": "Kwon et al. PagedAttention, SOSP 2023",
+      "as_of": "2023",
+      "confidence": "weak",
+      "low": 0.01,
+      "high": 0.3,
+      "note": "\u203c THE DOMINANT UNCERTAINTY. Cache reads are ~97% of tokens and ~68% of energy, and this is the least certain figure on the page"
+    },
+    "pue": {
+      "id": "pue",
+      "value": 1.15,
+      "unit": "ratio",
+      "source": "Google 2025 Environmental Report; IEA 2025",
+      "as_of": "2025",
+      "confidence": "stated",
+      "low": 1.08,
+      "high": 1.5,
+      "note": "hyperscaler fleet PUE; the industry average is worse"
+    },
+    "grid_gco2_per_kwh": {
+      "id": "grid_gco2_per_kwh",
+      "value": 350.0,
+      "unit": "gCO2e/kWh",
+      "source": "IEA Energy and AI 2025; Ember Global Electricity Review",
+      "as_of": "2024",
+      "confidence": "estimate",
+      "low": 100.0,
+      "high": 475.0,
+      "note": "location-based. Market-based accounting with PPAs gives a much lower figure and is how operators prefer to report"
+    },
+    "water_l_per_kwh": {
+      "id": "water_l_per_kwh",
+      "value": 0.8,
+      "unit": "L/kWh",
+      "source": "Li et al., Making AI Less Thirsty, arXiv 2304.03271",
+      "as_of": "2023",
+      "confidence": "estimate",
+      "low": 0.2,
+      "high": 1.8,
+      "note": "onsite cooling plus water consumed generating the electricity"
+    },
+    "usd_per_kwh_delivered": {
+      "id": "usd_per_kwh_delivered",
+      "value": 12.0,
+      "unit": "USD/kWh",
+      "source": "hardware, cooling and network amortised; not API list price",
+      "as_of": "2026",
+      "confidence": "weak",
+      "low": 3.0,
+      "high": 30.0
+    },
+    "deaths_per_tonne_co2": {
+      "id": "deaths_per_tonne_co2",
+      "value": 0.000226,
+      "unit": "excess deaths/tonne",
+      "source": "Bressler, Nature Communications 2021",
+      "as_of": "2021",
+      "confidence": "estimate",
+      "url": "https://www.nature.com/articles/s41467-021-24487-w",
+      "low": -0.000171,
+      "high": 0.000678,
+      "note": "1 excess death per 4,434 tonnes, in expectation, realised between 2020 and 2100 and not in the year of emission. Under the DICE baseline reaching 4.1 C by 2100. Counts DIRECT TEMPERATURE MORTALITY ONLY: no storms, floods, crop failure, disease or conflict, which is why Bressler says it may be a vast underestimate. The range crosses zero, so a protective effect is not excluded."
+    },
+    "scc_usd_per_tonne": {
+      "id": "scc_usd_per_tonne",
+      "value": 190.0,
+      "unit": "USD/tonne",
+      "source": "US EPA, Report on the Social Cost of Greenhouse Gases",
+      "as_of": "2023",
+      "confidence": "stated",
+      "low": 120.0,
+      "high": 340.0,
+      "note": "2020 emissions year, 2% near-term Ramsey discount rate"
+    },
+    "tonnes_co2_per_tree_year": {
+      "id": "tonnes_co2_per_tree_year",
+      "value": 0.06,
+      "unit": "tCO2/tree/yr",
+      "source": "US EPA Greenhouse Gas Equivalencies Calculator",
+      "as_of": "2023",
+      "confidence": "stated",
+      "note": "urban tree seedling grown for 10 years; a conversion for intuition, not a sequestration plan"
+    },
+    "kg_co2_per_mile_car": {
+      "id": "kg_co2_per_mile_car",
+      "value": 0.4,
+      "unit": "kgCO2/mile",
+      "source": "US EPA Greenhouse Gas Equivalencies Calculator",
+      "as_of": "2023",
+      "confidence": "stated",
+      "note": "typical passenger vehicle: 4.6 tCO2/yr over 11,500 miles at 22.2 mpg. Tailpipe CO2 only, so it excludes making the car"
+    },
+    "kg_co2_per_gallon_gasoline": {
+      "id": "kg_co2_per_gallon_gasoline",
+      "value": 8.887,
+      "unit": "kgCO2/gallon",
+      "source": "US EPA Greenhouse Gas Equivalencies Calculator",
+      "as_of": "2023",
+      "confidence": "stated",
+      "note": "combustion of one US gallon of motor gasoline"
+    },
+    "kg_co2_per_smartphone_charge": {
+      "id": "kg_co2_per_smartphone_charge",
+      "value": 0.00822,
+      "unit": "kgCO2/charge",
+      "source": "US EPA Greenhouse Gas Equivalencies Calculator",
+      "as_of": "2023",
+      "confidence": "stated",
+      "note": "one full charge on the US grid. The smallest unit here on purpose: it is the only one most people do several times a day"
+    },
+    "kg_co2_per_home_year": {
+      "id": "kg_co2_per_home_year",
+      "value": 5505.0,
+      "unit": "kgCO2/home/yr",
+      "source": "US EPA Greenhouse Gas Equivalencies Calculator",
+      "as_of": "2023",
+      "confidence": "stated",
+      "note": "one average US home, all energy, one year. US homes are among the most energy-intensive on Earth, so this denominator FLATTERS anything divided by it"
+    },
+    "kwh_per_kettle_boil": {
+      "id": "kwh_per_kettle_boil",
+      "value": 0.168,
+      "unit": "kWh/boil",
+      "source": "derived: 1.7 L from 15 to 100 C, 4186 J/(kg K), 95% efficient",
+      "as_of": "2026",
+      "confidence": "estimate",
+      "low": 0.09,
+      "high": 0.2,
+      "note": "\u203c CORRECTS A 7x ERROR. The page divided by 1.2 kWh per boil, which is roughly a full kettle run seven times, so it reported seven times too FEW kettles. Physics, not a citation: 1.7 kg x 4186 x 85 K = 605 kJ = 0.168 kWh"
+    },
+    "l_water_per_shower": {
+      "id": "l_water_per_shower",
+      "value": 75.7,
+      "unit": "L/shower",
+      "source": "derived from US EPA WaterSense: 2.5 gpm standard showerhead, 8-minute average shower",
+      "as_of": "2023",
+      "confidence": "estimate",
+      "url": "https://www.epa.gov/watersense/showerheads",
+      "low": 57.0,
+      "high": 95.0,
+      "note": "20 US gallons. A WaterSense head at 2.0 gpm gives 60.6 L; the standard head is used here because most installed heads are one"
+    }
+  }
+}

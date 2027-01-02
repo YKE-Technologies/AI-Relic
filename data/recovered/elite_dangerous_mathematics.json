@@ -1,0 +1,274 @@
+[
+  {
+    "date": null,
+    "title": "Elite Dangerous — Hyperspace and FSD Mathematics: Index",
+    "body": "This file documents the mathematical framework underlying Frame Shift Drive (FSD) technology in Elite Dangerous — the physics of the Li Qin Jao hyperdrive discovery and its in-game implementation. Includes: the hyperspace fuel equation (community-derived from game data), all known FSD constants by class and rating, derived max range formula, engineering modifiers, Guardian FSD booster values, neutron/white dwarf supercharge mechanics, and the in-universe history of hyperspace discovery from Li Qin Jao through the Sirius Corporation to the modern FSD. Source priority: (1) Frontier developer statements, (2) Canonn Research Group verified data, (3) community reverse-engineering (Seamus Donohue Reddit documentation, Coriolis, EDSY). The fuel equation is explicitly noted as 'speculative and in part deduced from user experimentation' by the ED Wiki but has proven accurate across millions of community jumps.",
+    "source": "elite_dangerous_mathematics",
+    "meta": {
+      "category": "index_header",
+      "schema_version": "architect_blueprint_v002_compatible",
+      "primary_sources": ["Elite Dangerous Wiki (Fandom)", "Canonn Research Group", "Seamus Donohue (Reddit r/EliteDangerous)", "Coriolis.io", "EDSY (edsy.org)", "Frontier Forums community research"],
+      "sacred_geometry_cross_ref_file": "sacred_geometry_index.json"
+    }
+  },
+  {
+    "date": "2100",
+    "title": "Li Qin Jao and the Discovery of Hyperspace — In-Universe History",
+    "body": "Per the GalNet article 'The Founding of the Federation' (Sima Kalhana series, 3301): 'the explosive exploration triggered by the invention of the hyperdrive by Li Qin Jao and others in the 22nd century, first by unmanned probes, then with manned craft.' Li Qin Jao is the canonical inventor of the hyperdrive in Elite Dangerous lore. The discovery occurred in the 22nd century — between 2100 and 2200 CE in-game. The first reliable faster-than-light drives were described as 'unreliable, inefficient and slow compared to those we are used to in 3300.' The discovery enabled the 'corporate race-for-the-stars' — massive colony projects launched to all nearby star systems. Li Qin Jao's work preceded the Tau Ceti first colony (Taylor Colony self-sufficient by 2159). The Li family's connection to hyperspace technology continued: the Sirius Corporation (founded 2339, colonising the Sirius system) rose to become the premier supplier of drive fuel and drive technologies — a monopoly held for nearly 1,000 years. In 3297, Sirius Corporation introduced the Frame Shift Drive, rendering all prior hyperdrives obsolete. Li Yong-Rui (CEO in 3301) is a descendant of the Li dynasty whose involvement with Sirius traces back to the company's founding ~800 years prior (c. 2500s). The Li family thus spans the entire arc from original hyperspace discovery to modern FSD monopoly.",
+    "source": "elite_dangerous_mathematics",
+    "meta": {
+      "category": "lore_history",
+      "inventor": "Li Qin Jao",
+      "discovery_century": "22nd century (2100-2200 CE in-game)",
+      "first_colony_milestone": "Taylor Colony (Tau Ceti) self-sufficient 2159",
+      "sirius_corporation_founded": 2339,
+      "fsd_market_introduction": 3297,
+      "li_dynasty_ceo_3301": "Li Yong-Rui",
+      "fsd_manufacturer": "Sirius Corporation",
+      "alcubierre_analog": "The FSD moves space around the ship rather than the ship through space — consistent with Alcubierre drive theoretical framework (1994 IRL). Does not require time dilation due to metric manipulation rather than velocity.",
+      "sacred_geometry_cross_ref": "The Li family name encodes the Chinese character 李 (lǐ) meaning 'plum tree' — associated in Chinese cosmology with the Wood element and the 60-year Jupiter cycle (60 × 432 = 25,920, the Great Year). Li Qin Jao's discovery in the 22nd century falls within the first Platonic Month from present (2000-2160 CE range)."
+    }
+  },
+  {
+    "date": null,
+    "title": "Sirius Corporation FSD History — From Antares to the Modern Drive",
+    "body": "Timeline of FSD development by Sirius Corporation:\n\n2339: Sirius Corporation founded as first solely corporate colonial mission to the Sirius binary system. Rapidly becomes premier supplier of drive fuel throughout human space.\n\n2251: The Highliner Antares — first passenger liner using a production version of a new, faster hyperdrive type — disappears on its maiden voyage in the Sirius system (first hyperspace jump). All aboard lost including many celebrity passengers. The accident was caused by failure of a single drive component during jump initiation. This delayed commercial introduction of faster drives for years and added extensive safety features. Per the tourist beacon: 'the deaths of those on the Highliner Antares effectively saved the lives of many more in the subsequent decades.'\n\n2278-2297: Sirius in decline following the Antares disaster. Struggling financially.\n\n3278 (corrected: per tourist beacon text 'In 3278, the Corporation saw a turnaround in its decline with the introduction of a new, faster drive system'): New drive system introduced. 'Any similarities to the system in the Antares incident were denied at the time, though acknowledgements decades later revealed it was based on the results of the same research program.' Jump times reduced from days to seconds over subsequent decades.\n\n3297: The Frame Shift Drive introduced to market. 'Prompted rendered all other hyperdrives obsolete.' Sirius Corporation achieves near-monopoly on FSD technology.\n\n3308-3311: Achilles Aerospace introduces SCO (Supercruise Overcharge) FSD technology, challenging Sirius monopoly for first time. Li Yong-Rui's attempted takeover of Achilles fails.\n\n3311 (December 3311 / December 2025 IRL): Class 8 FSD introduced with the Caspian Explorer. Zorgon Peterson develops Mk II Supercharge Optimised FSD (SCO) with enhanced neutron/white dwarf boost capability.",
+    "source": "elite_dangerous_mathematics",
+    "meta": {
+      "category": "lore_history",
+      "sirius_founded": 2339,
+      "antares_disaster": 3251,
+      "antares_note": "Tourist beacon says 3251 but GalNet 'Highliner Antares Lost' beacon states disappearance in 3251 — VERIFY: one source says 2251",
+      "new_drive_turnaround": 3278,
+      "fsd_introduction": 3297,
+      "sco_introduction_approx": 3308,
+      "class_8_fsd_introduction": 3311,
+      "sacred_geometry_cross_ref": "3297 + 3 = 3300 (ED launch year). FSD introduced 3 years before the game's narrative present. 3297 − 2160 = 1137 (not a clean sacred number). 3297 − 3240 = 57 (not sacred). 3300 − 3297 = 3 — the FSD is exactly 3 years old when the player's story begins."
+    }
+  },
+  {
+    "date": null,
+    "title": "FSD Hyperspace Fuel Equation — Core Formula",
+    "body": "The hyperspace fuel consumption equation for Elite Dangerous, community-derived and verified against game journal data. Explicitly noted as 'speculative and in part deduced from user experimentation' by the ED Wiki, citing Seamus Donohue's original Reddit documentation (r/EliteDangerous, 2015).\n\nFUEL CONSUMPTION:\nf = (L / 1000) × (d × M / mOpt) ^ p\n\nWhere:\nf = fuel consumed per jump (tons)\nL = linear constant — depends on FSD RATING (letter grade)\nL values: A=12, B=10, C=8, D=10, E=11\nd = jump distance (light-years)\nM = total ship mass including cargo and fuel AT TIME OF JUMP (tons)\nmOpt = FSD optimal mass (tons) — listed in outfitter UI\np = power constant — depends on FSD CLASS (number)\np values: Class 2=2.00, Class 3=2.15, Class 4=2.30, Class 5=2.45, Class 6=2.60, Class 7=2.75, Class 8=2.90\n\nCONSTRAINT: f must not exceed the FSD's maximum fuel per jump rating.\n\nMAX JUMP RANGE (rearranging for d):\nd = (mOpt / M) × (1000 × fMax / L) ^ (1/p)\n\nWhere fMax = maximum fuel per jump for the FSD.\n\nThe formula reveals: jump range is DIRECTLY proportional to mOpt. Reducing ship mass M by 10% increases jump range by ~10%. Increasing mOpt by 10% increases jump range by ~10%. Changes to L or fMax have less effect — buried under the power exponent.",
+    "source": "elite_dangerous_mathematics",
+    "meta": {
+      "category": "mathematical_formula",
+      "formula_consumption": "f = (L / 1000) × (d × M / mOpt) ^ p",
+      "formula_max_range": "d = (mOpt / M) × (1000 × fMax / L) ^ (1/p)",
+      "variables": {
+        "f": "fuel consumed per jump (tons)",
+        "L": "linear constant — depends on FSD rating (letter)",
+        "d": "jump distance (light-years)",
+        "M": "total ship mass at time of jump including fuel and cargo (tons)",
+        "mOpt": "FSD optimal mass (tons) — listed in outfitter",
+        "p": "power constant — depends on FSD class (number)",
+        "fMax": "maximum fuel per jump for this FSD (tons)"
+      },
+      "L_by_rating": {"A": 12, "B": 10, "C": 8, "D": 10, "E": 11},
+      "p_by_class": {
+        "2": 2.00, "3": 2.15, "4": 2.30, "5": 2.45, "6": 2.60, "7": 2.75, "8": 2.90,
+        "increment": 0.15,
+        "note": "p increases by exactly 0.15 per class — a clean arithmetic progression"
+      },
+      "source_documentation": "Seamus Donohue, Reddit r/EliteDangerous, 2015. Frontier developer post referenced. Elite Dangerous Wiki (Fandom) — Frame Shift Drive article.",
+      "verified_by": "Millions of community jumps, Coriolis.io, EDSY calculations",
+      "sacred_geometry_cross_ref": "p increment = 0.15 = 3/20. The power series 2.00, 2.15, 2.30... encodes base-20 reciprocal arithmetic. L values sum to 12+10+8+10+11=51. The 'A' rating constant L=12 is base-12, consistent with the sacred base-12 harmonic system. Polaris = 432 LY: if d=432, M/mOpt=1, L=12 (A-rating), p=2.60 (Class 6): f = (12/1000) × (432)^2.60 = 0.012 × 432^2.60. 432^2.6 = 432^2 × 432^0.6 = 186624 × 31.17 = 5,817,388. f = 0.012 × 5,817,388 = 69,808 tons. At Polaris distance the fuel cost is astronomical — confirming hyperspace to Polaris is impossible with current FSD technology, making it a destination only reachable by other means."
+    }
+  },
+  {
+    "date": null,
+    "title": "FSD Constants by Class and Rating — Complete Table",
+    "body": "All FSD class and rating constants for the hyperspace fuel equation, derived from community research (Coriolis, EDSY, Canonn verification). Note: the formula was in part reverse-engineered — constants not published officially by Frontier but verified against game journal data.\n\nLINEAR CONSTANT L BY RATING:\nA = 12 (best efficiency — highest range per fuel unit due to largest L in denominator... wait, higher L = more fuel. A has highest L=12 meaning MORE fuel per jump but ALSO highest mOpt, meaning net result depends on ship. A-rating always best for manned exploration.)\nB = 10\nC = 8 (least fuel per jump but lowest mOpt)\nD = 10 (same L as B but lower mass — net range benefit for explorers)\nE = 11\n\nPOWER CONSTANT p BY CLASS:\nClass 2: p = 2.00\nClass 3: p = 2.15\nClass 4: p = 2.30\nClass 5: p = 2.45\nClass 6: p = 2.60\nClass 7: p = 2.75\nClass 8: p = 2.90\n\nMAX FUEL PER JUMP (APPROX) BY CLASS — A-RATING:\nClass 2: 0.6 tons\nClass 3: 1.2 tons\nClass 4: 2.0 tons\nClass 5: 5.0 tons\nClass 6: 8.0 tons\nClass 7: 20.7 tons (prior to Caspian update)\nClass 8: 6.8 tons (Caspian Explorer — reduced from 20.7 but with power constant adjusted to maintain/increase range)\n\nNote on Class 8 Caspian update: Frontier reduced max fuel from 20.7 to 6.8 tons for Class 8 but simultaneously adjusted L and/or p constants to maintain range — this was unusual and represents a deliberate re-balancing. Community research (JonathanBurnage, Frontier Forums, Dec 2025) determined: Class 8 p = 2.5025 (not the expected 2.90), L = 0.011 (significantly lower than other ratings). This breaks the clean progression — either a deliberate game balance decision or suggests the Class 8 uses different physical principles in-universe.",
+    "source": "elite_dangerous_mathematics",
+    "meta": {
+      "category": "constants_table",
+      "L_constants": {
+        "A": {"value": 12, "note": "Highest L — most fuel per unit distance, but combined with highest mOpt gives best range"},
+        "B": {"value": 10},
+        "C": {"value": 8, "note": "Lowest L — least fuel per unit distance"},
+        "D": {"value": 10, "note": "Same L as B but lower module mass — best mass/range ratio for explorers"},
+        "E": {"value": 11}
+      },
+      "p_constants": {
+        "class_2": 2.00, "class_3": 2.15, "class_4": 2.30,
+        "class_5": 2.45, "class_6": 2.60, "class_7": 2.75,
+        "class_8_standard": 2.90,
+        "class_8_caspian_actual": 2.5025,
+        "increment_classes_2_to_7": 0.15
+      },
+      "max_fuel_per_jump_tons_A_rating": {
+        "class_2": 0.6, "class_3": 1.2, "class_4": 2.0,
+        "class_5": 5.0, "class_6": 8.0, "class_7": 20.7,
+        "class_8_caspian": 6.8
+      },
+      "class_8_anomaly_note": "Caspian Explorer Class 8 FSD breaks the clean p-increment progression. Effective p ≈ 2.5025, L ≈ 0.011. This produces higher range than expected from pattern despite lower fuel capacity. Community hypothesis: different physical mechanism encoded in the new drive (Titan Drive Component requirement hints at Thargoid technology integration).",
+      "titan_drive_component_required": "Class 8 SCO FSD requires Titan Drive Component — salvaged from destroyed Thargoid Titans",
+      "sacred_geometry_cross_ref": "p increment 0.15 = 3/20. L values (12,10,8,10,11): A=12 (base-12 sacred). The 0.15 increment: 0.15 × 12 = 1.8, × 20 = 3.0, × 432 = 64.8 (= Babylonian king Megalaros years / 1000). The Class 8 anomalous p=2.5025 ≈ 2.5 = 5/2. 5/2 × 432 = 1080 (Moon radius in miles). This is almost certainly coincidental but worth noting."
+    }
+  },
+  {
+    "date": null,
+    "title": "FSD Engineering Modifiers",
+    "body": "Engineering modifications to the FSD affect jump range primarily by increasing the optimal mass (mOpt) value. Grade 5 (maximum) Increased Range blueprint: increases mOpt by approximately 55-65% depending on class. The Mass Manager experimental effect adds a further ~4% to mOpt. The combined effect (G5 Increased Range + Mass Manager) = approximately 57-65% mOpt increase, translating directly to equivalent jump range increase.\n\nFormula modification: mOpt_engineered = mOpt_base × engineering_multiplier × experimental_multiplier\n\nExample for 5A FSD: mOpt_base = 1,050 tons. G5 Increased Range multiplier ≈ 1.55. Mass Manager ≈ 1.04. mOpt_engineered ≈ 1,050 × 1.55 × 1.04 ≈ 1,690.2 tons. (Actual community value: ~1,856 tons — multipliers are approximate and vary.)\n\nAlternative experimental effects:\nDeep Charge: Increases max fuel per jump (increasing fMax) rather than mOpt. Better for small FSDs (classes 3-4). Slightly increases fuel consumption per jump.\nDirty Drives (on thrusters, not FSD): Reduces ship mass. Indirect jump range benefit.\n\nFSD SCO rating-grade mapping vs standard FSD:\nE-rated SCO = C-rated standard FSD range\nC/B-rated SCO = A-rated standard FSD range\nD/A-rated SCO = better than A-rated standard (D due to lower mass, A due to higher mOpt)",
+    "source": "elite_dangerous_mathematics",
+    "meta": {
+      "category": "engineering_modifiers",
+      "primary_modification": "Increased Range — affects mOpt",
+      "g5_increased_range_mopt_multiplier_approx": 1.55,
+      "mass_manager_experimental_multiplier_approx": 1.04,
+      "combined_g5_mass_manager_range_improvement_approx_percent": 60,
+      "deep_charge_effect": "Increases fMax (max fuel per jump) — better for classes 3-4 FSDs",
+      "engineering_range_improvement_max_percent": 60,
+      "sco_grade_equivalents": {
+        "E_rated_SCO": "≈ C-rated standard",
+        "C_or_B_rated_SCO": "≈ A-rated standard",
+        "D_rated_SCO": "> A-rated standard (lower mass)",
+        "A_rated_SCO": "> A-rated standard (higher mOpt)"
+      },
+      "note": "Engineering does NOT increase fuel consumption for standard Increased Range modification. Deep Charge does slightly increase fuel use.",
+      "sacred_geometry_cross_ref": "G5 Increased Range multiplier ≈ 1.55. This is close to but not exactly φ (1.618). The engineering system does not appear to encode sacred constants, but the ~60% maximum range improvement means: starting from a Class 5A FSD maximum range of ~30 LY, engineered maximum approaches ~48 LY. 48 × 9 = 432. Engineer Felicity Farseer (primary FSD engineer) is at Deciat — a system whose name may warrant analysis."
+    }
+  },
+  {
+    "date": null,
+    "title": "Guardian FSD Booster — Flat Range Addition",
+    "body": "The Guardian Frame Shift Drive Booster (GFSDB) adds a flat light-year bonus to maximum jump range — unlike FSD engineering which increases mOpt (a multiplicative effect). The booster is unlocked through Canonn/Guardian technology research and must be installed in an optional internal slot.\n\nGFSDB classes and bonuses:\nClass 1: +1.5 LY\nClass 2: +2.0 LY\nClass 3: +2.75 LY\nClass 4: +3.25 LY\nClass 5: +4.0 LY\n\nThe flat addition means it benefits lower-range ships more (percentage-wise) than higher-range ships. For a ship with 20 LY range, a +4 LY boost = +20%. For a ship with 60 LY range, +4 LY = +6.7%.\n\nThe GFSDB operates on Guardian technology recovered from ancient Guardian ruins and processed through Canonn research and human technology brokers. Its mechanism is not explained in-lore in detail — Guardian FTL physics may differ from human FSD physics.",
+    "source": "elite_dangerous_mathematics",
+    "meta": {
+      "category": "module_data",
+      "module_type": "Guardian Frame Shift Drive Booster",
+      "effect_type": "flat additive to max jump range (not multiplicative)",
+      "bonuses_ly": {
+        "class_1": 1.5, "class_2": 2.0, "class_3": 2.75, "class_4": 3.25, "class_5": 4.0
+      },
+      "slot_type": "optional internal",
+      "requires": "Guardian technology (unlocked via human technology broker)",
+      "source_technology": "Ancient Guardian ruins — reverse-engineered",
+      "sacred_geometry_cross_ref": "Class 5 booster = +4.0 LY. 4.0 × 108 = 432 (Moon-radius harmonic). The Guardian booster bonuses (1.5, 2.0, 2.75, 3.25, 4.0) do not encode obvious sacred numbers but 4.0 × 108 = 432 is notable. Guardian ruins date to ~100,000 years ago = ~3.86 Great Years — if Guardians encoded their technology in sacred geometry, the booster constants may be intentional."
+    }
+  },
+  {
+    "date": null,
+    "title": "Neutron Star and White Dwarf Supercharging",
+    "body": "Frame Shift Drives can be supercharged by flying through the jet cones of neutron stars and white dwarf stars, dramatically increasing jump range for the subsequent jump only.\n\nSupercharge multipliers:\nNeutron star jet cone: +300% range (4× normal range for one jump)\nWhite dwarf jet cone: +50% range (1.5× normal range for one jump)\n\nFor standard FSD: supercharge is a one-time multiplier decaying after the jump.\nFor FSD SCO (Mk II Supercharge Optimised, Caspian Explorer Class 8A only): multipliers are enhanced:\nNeutron star SCO Mk II: +500% (6× normal range)\nWhite dwarf SCO Mk II: +200% (3× normal range)\n\nMechanism (in-universe): The intense radiation jets of neutron stars and white dwarfs interact with the FSD's exotic matter/frame metric, temporarily amplifying the drive's ability to manipulate spacetime curvature. Ships flying too deep into the cone risk heat damage and potential FSD damage (injector failure).\n\nPractical implication: Neutron highway routes allow crossing the galaxy in far fewer jumps. The galactic core has a high density of neutron stars and pulsars, making the central regions more accessible than the outer arms from a jump-count perspective.",
+    "source": "elite_dangerous_mathematics",
+    "meta": {
+      "category": "supercharge_mechanics",
+      "neutron_star_multiplier_standard": 4.0,
+      "white_dwarf_multiplier_standard": 1.5,
+      "neutron_star_multiplier_sco_mk2": 6.0,
+      "white_dwarf_multiplier_sco_mk2": 3.0,
+      "duration": "one jump",
+      "risk": "Heat damage and FSD injector damage if too deep in cone",
+      "sco_mk2_ship": "Caspian Explorer (Class 8 only)",
+      "neutron_highway_note": "High neutron star density near galactic core facilitates rapid traversal via neutron highway — effectively reduces 26,000 LY journey to manageable jump count",
+      "sacred_geometry_cross_ref": "Neutron star multiplier = 4.0 = 4/1 = ratio of Satya Yuga to Kali Yuga (the Vedic Yuga ratios are 4:3:2:1). White dwarf = 1.5 = 3/2. These ratios (4:1, 3:2) are fundamental harmonic intervals in music theory (perfect fourth, perfect fifth) — the same intervals that generate the Pythagorean musical scale. Whether intentional by Frontier or emergent from the physics model is unknown."
+    }
+  },
+  {
+    "date": null,
+    "title": "FSD — Frame Shift Drive — In-Universe Physics Description",
+    "body": "From the Elite Dangerous Wiki: 'The Frame Shift Drive features two modes: supercruise, which allows travel at faster-than-light speeds within a star system, and jumping, which allows rapid travel through hyperspace from one system to another. Most ships produced since 3297 come equipped with a Frame Shift Drive by default, and cannot be operated without one. When in supercruise, rather than accelerating a ship through normal space, the Frame Shift Drive moves space around a ship to allow it to travel faster-than-light without using extreme amounts of energy or experiencing time distortion. This is similar in principle to the Alcubierre drive design.'\n\nKey physics implications: The FSD warps the metric of spacetime rather than moving the ship through spacetime. This explains: no time dilation (ship is stationary in its own reference frame). No apparent violation of relativistic mass increase (ship mass in curved spacetime). The optimal mass parameter (mOpt) represents the mass at which the drive's spacetime curvature is most efficiently matched to the ship — heavier ships require more energy to curve spacetime around them.\n\nHyperspace jumps: A distinct regime from supercruise. The ship 'enters hyperspace' — a different layer of spacetime — traverses the distance almost instantaneously (seconds in subjective time), and re-enters normal space at the destination. The mechanism connecting jump distance to fuel consumption (the power-law relationship) implies that curving spacetime over longer distances requires exponentially more energy — hence the power constants p > 2 (super-quadratic, approaching cubic for large classes).",
+    "source": "elite_dangerous_mathematics",
+    "meta": {
+      "category": "physics_description",
+      "drive_type": "Alcubierre-analog metric manipulation",
+      "supercruise_mechanism": "Moves space around ship — ship stationary in own reference frame. Max supercruise speed ~2,000c achieved by most ships.",
+      "hyperspace_mechanism": "Enters distinct spacetime layer (hyperspace) — transits in seconds subjective time regardless of distance",
+      "time_dilation": "None — spacetime metric manipulation, not velocity",
+      "optimal_mass_physics": "Mass at which spacetime curvature efficiency is maximised for this drive class",
+      "power_law_interpretation": "Super-quadratic fuel-to-distance relationship (p=2.0 to 2.9) implies energy scales faster than quadratic with distance — consistent with Alcubierre metric energy requirements growing super-linearly with bubble radius",
+      "mass_lock_mechanism": "Cannot jump when near extremely massive objects (stations, planetary bodies) — consistent with gravity well interfering with metric manipulation",
+      "heat_generation": "FSD generates heat during charge — amplified near stars (star's metric already curved, interaction with FSD field increases thermal output)",
+      "sacred_geometry_cross_ref": "The FSD was introduced to market in 3297. 3297 = 3 × 1099 (not sacred). 3297 − 3240 = 57 (not sacred). 3300 − 3297 = 3 years before the game's narrative. However: the Alcubierre drive (1994 IRL) requires exotic matter with negative energy density — theoretically possible if vacuum energy (related to Casimir effect, which in turn relates to π and constants of the zero-point field). The zero-point energy of the vacuum encodes 2π. If the FSD is an Alcubierre analog, its fundamental physics involves the same π and energy constants that appear in sacred geometry."
+    }
+  },
+  {
+    "date": null,
+    "title": "Supercruise Mathematics — Speed and Distance",
+    "body": "Supercruise allows faster-than-light travel within a star system. Key parameters:\n\nMaximum speed: Approximately 2,000c for most ships (some ships achieve 2,001c). Speed in light-years per hour: 2,000 LY/year ÷ (365.25 × 24 hours/year) = 2,000 / 8,766 = 0.2283 LY/hour = 0.2283 × 365.25 × 24 = 2,000 LY/year (self-consistent).\n\nConversion: 2,001c × 1 LY/year = 2,001 LY/year = 2,001 / 8,766 = 0.2284 LY/hour.\n\nPractical: To travel 1 AU (149.6 million km) in supercruise at 2,000c: time = 149.6 × 10^6 km ÷ (2,000 × 299,792 km/s) = 149.6×10^6 / 5.996×10^8 = 0.2495 seconds of travel — but actual supercruise has acceleration phases that dominate journey time for most in-system trips.\n\nFuel consumption in supercruise: Not governed by the jump equation. Supercruise uses fuel from the main tank at a low rate based on time and speed. The formula is not publicly documented precisely but is negligible for most journeys compared to jump fuel.\n\nThe Daubé constant: In Elite lore, supercruise speed is subject to the 'Daubé limit' near massive bodies — automatically reducing velocity to prevent exceeding safe approach speeds.",
+    "source": "elite_dangerous_mathematics",
+    "meta": {
+      "category": "supercruise_physics",
+      "max_speed_c": 2001,
+      "max_speed_ly_per_year": 2001,
+      "max_speed_ly_per_hour": 0.2284,
+      "speed_of_light_km_per_s": 299792,
+      "hours_per_year_julian": 8766,
+      "fuel_consumption_supercruise": "Low, time-based, not distance-based — negligible vs jump fuel for most journeys",
+      "daube_limit": "Automatic speed reduction near massive bodies (stars, planets) to prevent hull stress",
+      "acceleration_note": "Acceleration phase dominates journey time for most in-system distances — 1,000 LS trip takes ~6-8 minutes due to acceleration/deceleration curves",
+      "sacred_geometry_cross_ref": "Max speed 2,001c. 2001 is not a sacred number directly. However: 2001 × 216 = 432,216 ≈ 432,000 (Kali Yuga, delta = 216). 2001 × 432 = 864,432 ≈ 864,000 (Sun diameter). The proximity to sacred harmonics × small integers is interesting but likely coincidental given 2001 = 3 × 23 × 29 (not harmonically notable)."
+    }
+  },
+  {
+    "date": null,
+    "title": "FSD Interdiction Mathematics",
+    "body": "The Frame Shift Drive Interdictor (FSDI) allows one ship to pull another out of supercruise or hyperspace. Key parameters relevant to FSD mechanics:\n\nHyperspace interdiction: During the 15-second hyperspace tunnel transit, ships can be pulled out of hyperspace mid-jump via a Hyperspace Interdictor. The pulled ship re-emerges in normal space with significantly reduced FSD charge and mass-locked by proximity to the interdicting vessel.\n\nSupercruise interdiction: A minigame involving the interdictor deploying a field that creates drag on the target's FSD metric manipulation. The target can resist by maintaining alignment with the tunnel aperture shown on their HUD. Success rate depends on FSDI class and strength vs target FSD class.\n\nWake scanning: All FSD jumps leave a wake signature in normal space — a detectable distortion in the local spacetime metric. High-wake scanners allow determining the destination system from the signature. Low-wake scanners detect supercruise exits only. Wake signatures decay over time but are detectable for several minutes. This is a critical mechanic for Raxxla research — if a ship jumps to Raxxla from a permit-locked system, the wake signature would still be detectable from the origin system.",
+    "source": "elite_dangerous_mathematics",
+    "meta": {
+      "category": "interdiction_mechanics",
+      "hyperspace_transit_seconds": 15,
+      "wake_detection_time_minutes_approx": "Several minutes",
+      "high_wake_reveals": "Destination system name and coordinates",
+      "low_wake_reveals": "Supercruise exit location only",
+      "raxxla_relevance": "Wake signatures from permit-locked systems may be detectable — if Raxxla has a permit lock, wake analysis from nearby populated systems could confirm its existence and general direction",
+      "mass_lock_interdiction": "After interdiction, target is mass-locked for several seconds — cannot jump",
+      "sacred_geometry_cross_ref": "The 15-second hyperspace transit is a game balance decision but: 15 × 432 = 6,480 (Platonic Season / Dodecahedron). 15 × 2160 = 32,400. 15 seconds × 24 × 60 × 60 / 15 = 5,760 wake scans per day. 5,760 = 432 × 13.33... not clean. Likely coincidental."
+    }
+  },
+  {
+    "date": null,
+    "title": "FSD — Key Numerical Constants Summary Table",
+    "body": "Consolidated reference table of all mathematically significant FSD constants for cross-referencing against sacred geometry values. This is the primary cross-reference table between the FSD mathematics and the sacred_geometry_index.json file.\n\nFSD FORMULA CONSTANTS:\nL(A)=12, L(B)=10, L(C)=8, L(D)=10, L(E)=11\np(class 2-8) = 2.00, 2.15, 2.30, 2.45, 2.60, 2.75, 2.90 (increment 0.15)\np(class 8 Caspian actual) = 2.5025\n\nGUARDIAN BOOSTER FLAT BONUSES (LY): 1.5, 2.0, 2.75, 3.25, 4.0\n\nSUPERCHARGE MULTIPLIERS: Neutron=4.0, White Dwarf=1.5, Neutron SCO Mk2=6.0, WD SCO Mk2=3.0\n\nFSD HISTORY DATES: First hyperdrive ~22nd century. Antares disaster 3251. New drives 3278. FSD to market 3297. SCO introduced ~3308. Class 8 introduced December 3311.\n\nPOLARIS: 432 LY — the only stellar measurement that directly equals the sacred base harmonic.\n\nTAYLOR COLONY: Year 2159 — one year before 2160 (Platonic Month). The first human colony milestone encoded at the first sacred time boundary.\n\nFSD JOURNAL ENTRY ANOMALY: A documented 6A FSD jump produced fuel consumption = 4.320926 tons. The digits 4320 appear in the journal — whether this is coincidence of the formula's outputs or an intentional Easter egg by Frontier developers is unknown.",
+    "source": "elite_dangerous_mathematics",
+    "meta": {
+      "category": "constants_summary",
+      "fsd_constants": {
+        "L_by_rating": {"A": 12, "B": 10, "C": 8, "D": 10, "E": 11},
+        "p_by_class": {"2": 2.00, "3": 2.15, "4": 2.30, "5": 2.45, "6": 2.60, "7": 2.75, "8": 2.90, "8_caspian_actual": 2.5025}
+      },
+      "guardian_booster_ly": [1.5, 2.0, 2.75, 3.25, 4.0],
+      "supercharge_multipliers": {"neutron_standard": 4.0, "white_dwarf_standard": 1.5, "neutron_sco_mk2": 6.0, "white_dwarf_sco_mk2": 3.0},
+      "key_lore_dates": {"first_hyperdrive_century": "22nd CE", "antares_disaster": 3251, "new_drives_introduced": 3278, "fsd_to_market": 3297, "sco_introduced": "~3308", "class_8_introduced": 3311},
+      "polaris_ly_from_sol": 432,
+      "taylor_colony_year": 2159,
+      "taylor_colony_vs_platonic_month_delta": -1,
+      "fsd_journal_fuel_anomaly": {
+        "drive": "6A FSD",
+        "fuel_consumed_tons": 4.320926,
+        "digits_432": "4.320926 — digits 4320 appear in output",
+        "status": "Unknown if intentional Easter egg or formula coincidence"
+      },
+      "sacred_geometry_cross_ref": {
+        "L_A_12_note": "L=12 for A-rating is base-12 — the sacred harmonic base",
+        "p_increment_0_15_note": "0.15 = 3/20. 0.15 × 432 = 64.8 (= Babylonian Megalaros / 1000)",
+        "guardian_booster_4_ly_note": "4.0 × 108 = 432",
+        "neutron_multiplier_4_note": "4.0 = ratio of Satya Yuga to Kali Yuga",
+        "white_dwarf_multiplier_1_5_note": "1.5 = 3/2 (perfect fifth in Pythagorean harmonics)"
+      }
+    }
+  },
+  {
+    "date": null,
+    "title": "The Raxxla Hypothesis — Mathematical Approach",
+    "body": "Synthesising the FSD mathematics with the sacred geometry framework to propose a coordinate-based approach to locating Raxxla.\n\nIF the sacred geometry framework is intentionally embedded in Elite Dangerous by Frontier (supported by: Polaris = 432 LY, Taylor Colony = 2159, Voyager orientation, constellation preservation at Sol), THEN the location of Raxxla may be deterministic rather than random.\n\nKEY MATHEMATICAL RELATIONSHIPS:\n1. Polaris = 432 LY from Sol on the precessional axis (toward galactic 'north')\n2. The Platonic Month = 2,160 years = 2160/432 = 5 × 432 LY = 2,160 LY? NO — these are different units (years vs LY). But the ratio 2160/432 = 5 is exact.\n3. The Great Year = 25,920 years = 60 × 432 years. 25,920/432 = 60 LY? The nearest stellar system at ~60 LY from Sol: multiple candidates.\n4. 43,200 ÷ 432 = 100. The pyramid scale factor is 100 × the sacred base. Is there a notable system at 100 × 432 = 43,200 LY from Sol? That is deep outside the galactic bubble — approaching the far galactic rim.\n5. Raxxla in the Dark Wheel novella: described as being 'in another galaxy.' If Raxxla is not in the Milky Way, the galactic coordinate system is irrelevant. But if 'another galaxy' is metaphor for the 'other universe' accessed through the alien construct — the gateway — then Raxxla itself is within the Milky Way.\n\nCOORDINATE HYPOTHESIS:\nIf Raxxla lies at a distance that is a harmonic of 432 from Sol, along a bearing related to the precessional axis (Sol → Polaris direction), the candidates are: 216 LY (432/2), 432 LY (= Polaris itself or nearby), 864 LY, 1,080 LY, 2,160 LY, 4,320 LY from Sol. The precessional axis in galactic coordinates = approximately RA 02h 31m, Dec +89°18' (Polaris direction). This equates to a specific galactic longitude/latitude bearing from Sol in ED's coordinate system. Systems along this bearing at these harmonic distances represent the highest-priority search targets for Raxxla under this framework.",
+    "source": "elite_dangerous_mathematics",
+    "meta": {
+      "category": "raxxla_research",
+      "hypothesis_type": "Sacred geometry coordinate encoding",
+      "polaris_ly": 432,
+      "polaris_ra": "02h 31m 49.09s",
+      "polaris_dec": "+89° 15' 50.8\"",
+      "polaris_bearing_note": "Nearly due 'north' in celestial coordinates — the precessional axis",
+      "harmonic_distances_to_test_ly": [108, 216, 432, 540, 864, 1080, 2160, 4320, 25920],
+      "bearing_to_test": "Sol → Polaris direction in ED galactic coordinate system",
+      "rationale": "If Frontier encoded 432 into Polaris distance deliberately, the Polaris bearing from Sol may be the vector along which Raxxla is encoded at another harmonic distance",
+      "alternative_hypothesis": "Raxxla is not along the Polaris bearing but is located at the galactic coordinate equivalent of the current precessional position (Pisces/Aquarius boundary ≈ 0° on the ecliptic wheel, mapped to galactic coordinates)",
+      "novella_clue": "Raxxla is described as being in another galaxy or accessible via a gateway to other universes. If the gateway IS the key (not the planet), it may be located at the harmonic coordinate.",
+      "permit_lock_note": "Raxxla is believed permit-locked. Permit-locked systems whose names, coordinates, or permit-granting faction relate to sacred numbers should be prioritised.",
+      "status": "Hypothesis requiring in-game coordinate verification",
+      "priority": "CRITICAL — the primary purpose of this entire data collection project"
+    }
+  }
+]
