@@ -326,14 +326,17 @@ def enrich() -> None:
     )
 
     conn.commit()
+    conn.execute("VACUUM")
     total_logs = cur.execute("SELECT COUNT(*) FROM field_logs").fetchone()[0]
     total_codex = cur.execute("SELECT COUNT(*) FROM codex_entries").fetchone()[0]
     total_ind = cur.execute("SELECT COUNT(*) FROM codex_entries WHERE category = 'Individuals'").fetchone()[0]
     conn.close()
+    size_mb = SEED_DB.stat().st_size / (1024 * 1024)
 
     print(f"Enriched field_logs: +{inserted_logs} entries (total={total_logs})")
     print(f"Enriched codex_entries: +{added_codex} modern individuals (total={total_codex}, Individuals={total_ind})")
     print(f"Backfilled community_goals.system_name: {cg_filled} / {len(cg_rows)}")
+    print(f"Compacted lore_seed.sqlite: {size_mb:.2f} MB")
 
 
 if __name__ == "__main__":
