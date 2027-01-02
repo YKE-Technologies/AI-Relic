@@ -6,6 +6,7 @@ import {
 } from "./StationEconomiesPanel";
 import { ColonySlidersPanel } from "./ColonySlidersPanel";
 import { FinanceBankPanel } from "./FinanceBankPanel";
+import { CorporateTreasuryPanel } from "./CorporateTreasuryPanel";
 import { SystemAssetManifest } from "./SystemAssetManifest";
 import {
   AlertTriangle,
@@ -536,8 +537,13 @@ export function EconomyPage() {
         />
         )}
 
-        {/* Personal Credits, Carrier Balance & Manual Vanguards Squadron Bank */}
-        {economyTab === "finance" && <FinanceBankPanel />}
+        {/* Personal Credits, Carrier Balance, Manual Vanguards Squadron Bank & Plan 107 Corporate Balance Sheet */}
+        {economyTab === "finance" && (
+          <div className="space-y-4">
+            <CorporateTreasuryPanel />
+            <FinanceBankPanel />
+          </div>
+        )}
       </div>
     </div>
   );

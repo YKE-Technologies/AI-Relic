@@ -80,6 +80,7 @@ function inferPlanJumpTargets(planNum: number, body: string): Array<{ label: str
     111: [{ label: "Mission Board", view: "missions" }],
     110: [{ label: "Unified Timeline", view: "timeline" }],
     108: [{ label: "Codex & Handbook", view: "codex" }, { label: "Corporations", view: "corporations" }, { label: "Settings Walkthrough", settingsTab: "general" }],
+    107: [{ label: "Corporate Balance Sheet", view: "economy" }],
     106: [{ label: "Carriers (Fleet)", view: "carriers" }, { label: "Trade (Economy)", view: "trade" }, { label: "Engineering (Ops)", view: "engineering" }],
     105: [{ label: "Updates & Channels", settingsTab: "general" }],
     104: [{ label: "Dashboard", view: "dashboard" }, { label: "Diagnostics", settingsTab: "diagnostics" }],

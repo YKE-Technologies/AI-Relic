@@ -1,7 +1,7 @@
 ---
 id: "107"
 title: "Zaonce-Scale Corporate Economy, Server-Client Boundary & Deep Schema Formalization"
-status: planned
+status: done
 target_version: "v2.3"
 priority: P1
 ai_connectivity: low
@@ -9,9 +9,13 @@ depends_on:
   - "[[99-sync-bandwidth-hardening-and-self-hosted-backend-sovereignty]]"
   - "[[101-yke-network-legacy-data-audit-and-recovery]]"
   - "[[106-element-normalization-workspace-taxonomy-and-3d-model-viewer]]"
-shipped_modules: []
+shipped_modules:
+  - "docs/DATA_ARCHITECTURE.md"
+  - "supabase/migrations/0028_corporate_economy_core.sql"
+  - "src/lib/economy/corporateBalanceSheet.ts"
+  - "src/components/economy/CorporateTreasuryPanel.tsx"
 tags: [plan, economy, finance, schema, postgres, architecture, server-client]
-updated: "2027-01-01"
+updated: "2027-01-02"
 ---
 
 # Plan 107: Zaonce-Scale Corporate Economy, Server-Client Boundary & Deep Schema Formalization
