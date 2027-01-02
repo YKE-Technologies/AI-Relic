@@ -23,6 +23,10 @@ import {
   matchCorporationGalnetArticles,
   type CorporationRecord,
 } from "../../lib/archive/corporationsCatalog";
+import {
+  classifyCorporationSector,
+  type CorporationSector,
+} from "../../lib/archive/pilotsHandbook";
 import { parseGalnetAlert } from "../../lib/archive/galnetIntelligence";
 import { useAppStore } from "../../store/appStore";
 
@@ -45,6 +49,7 @@ export function CorporationsPage() {
   const setActiveView = useAppStore((s) => s.setActiveView);
   const [tab, setTab] = useState<CorpTab>("dossiers");
   const [alignmentFilter, setAlignmentFilter] = useState<string>("ALL");
+  const [sectorFilter, setSectorFilter] = useState<CorporationSector | "ALL">("ALL");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string>(
     CORPORATIONS_CATALOG[0]?.id ?? "yke-technologies"
@@ -74,6 +79,9 @@ export function CorporationsPage() {
       ) {
         return false;
       }
+      if (sectorFilter !== "ALL" && classifyCorporationSector(c) !== sectorFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         c.name.toLowerCase().includes(q) ||
@@ -82,7 +90,7 @@ export function CorporationsPage() {
         c.executives.some((e) => e.name.toLowerCase().includes(q))
       );
     });
-  }, [alignmentFilter, query]);
+  }, [alignmentFilter, sectorFilter, query]);
 
   const activeCorp: CorporationRecord | null = useMemo(() => {
     return (
@@ -157,6 +165,20 @@ export function CorporationsPage() {
                 </button>
               ))}
             </div>
+
+            <select
+              aria-label="Filter corporation sector"
+              value={sectorFilter}
+              onChange={(e) => setSectorFilter(e.target.value as CorporationSector | "ALL")}
+              className="px-2 py-1.5 bg-surface-canvas border border-hairline text-micro text-ink cursor-pointer"
+            >
+              <option value="ALL">All Sectors</option>
+              <option value="Shipbuilders">Shipbuilders</option>
+              <option value="Weapon & Suit Manufacturers">Weapon &amp; Suit Manufacturers</option>
+              <option value="Megacorporations">Megacorporations</option>
+              <option value="Research & Biotech">Research &amp; Biotech</option>
+              <option value="Financial & Cartographic">Financial &amp; Cartographic</option>
+            </select>
 
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-ink-tertiary absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />

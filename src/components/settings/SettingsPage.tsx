@@ -36,6 +36,7 @@ import { APP_BUILD_PROFILE, IS_DEV_BRIDGE_BUILD } from "../../lib/buildFlags";
 import { shouldListAiCoreSettingsTab } from "../../lib/ai/zeroAiMode";
 import { DiagnosticsPanel } from "./DiagnosticsPanel";
 import { ControlBridgePanel } from "./ControlBridgePanel";
+import { PilotWalkthroughModal } from "../shell/PilotWalkthroughModal";
 import { LLAMA_SERVER_B13304_SHA256, NADIR_V2_MODEL_SHA256 } from "../../lib/relic/conversationMemory";
 import { RELIC_TOOL_WHITELIST } from "../../lib/relic/tools";
 import {
@@ -120,6 +121,7 @@ export function SettingsPage() {
   const sec = useCollapsibleSet("settings.sections");
   const [settingsSearch, setSettingsSearch] = useState("");
   const [overviewOpen, setOverviewOpen] = useState(false);
+  const [walkthroughOpen, setWalkthroughOpen] = useState(false);
   const showingOverview = overviewOpen || settingsSearch.trim().length > 0;
 
   useEffect(() => {
@@ -820,16 +822,25 @@ export function SettingsPage() {
             <span className="text-caption font-mono-tabular text-ink-secondary">
               First-run orientation (offline vs. squadron features)
             </span>
-            <button
-              type="button"
-              onClick={() => {
-                reopenFirstRunGuideCard();
-                setSettingsOpen(false);
-              }}
-              className="text-caption font-mono-tabular text-accent-hi hover:underline cursor-pointer whitespace-nowrap"
-            >
-              Show getting-started guide
-            </button>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setWalkthroughOpen(true)}
+                className="text-caption font-mono-tabular text-accent-hi hover:underline cursor-pointer whitespace-nowrap"
+              >
+                Launch Pilot Walkthrough
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  reopenFirstRunGuideCard();
+                  setSettingsOpen(false);
+                }}
+                className="text-caption font-mono-tabular text-ink-secondary hover:text-ink hover:underline cursor-pointer whitespace-nowrap"
+              >
+                Show getting-started guide
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1296,6 +1307,10 @@ export function SettingsPage() {
           </div>
         </div>
       </div>
+      <PilotWalkthroughModal
+        open={walkthroughOpen}
+        onClose={() => setWalkthroughOpen(false)}
+      />
     </div>
   );
 }

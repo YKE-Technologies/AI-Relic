@@ -3,6 +3,7 @@ import {
   Bell,
   Camera,
   Check,
+  ClipboardList,
   FileCheck2,
   GripVertical,
   Images,
@@ -58,6 +59,14 @@ const DevChangelogModal = IS_DEV_BRIDGE_BUILD
   ? lazy(() =>
       import("./DevChangelogModal").then((m) => ({
         default: m.DevChangelogModal,
+      }))
+    )
+  : null;
+
+const DevPlanningStudioModal = IS_DEV_BRIDGE_BUILD
+  ? lazy(() =>
+      import("./DevPlanningStudioModal").then((m) => ({
+        default: m.DevPlanningStudioModal,
       }))
     )
   : null;
@@ -281,6 +290,7 @@ export function DevFloatingWidget() {
   const [annotatorStem, setAnnotatorStem] = useState<string | null>(null);
   const [fontLabOpen, setFontLabOpen] = useState(false);
   const [changelogOpen, setChangelogOpen] = useState(false);
+  const [planningStudioOpen, setPlanningStudioOpen] = useState(false);
   const [xrayOn, setXrayOn] = useState(() => isLayoutXrayEnabled());
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState("");
@@ -724,6 +734,19 @@ export function DevFloatingWidget() {
                   <span>Review Changelog (By Plan)</span>
                 </button>
               )}
+              {DevPlanningStudioModal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExpanded(false);
+                    setPlanningStudioOpen(true);
+                  }}
+                  className="w-full px-2.5 py-1.5 text-left text-ink hover:bg-surface-hover hover:text-accent-hi flex items-center gap-2 cursor-pointer"
+                >
+                  <ClipboardList className="w-3.5 h-3.5 text-accent-hi" />
+                  <span>Planning Studio (Backlog)</span>
+                </button>
+              )}
               {FontAuditionLabModal && (
                 <button
                   type="button"
@@ -866,6 +889,15 @@ export function DevFloatingWidget() {
           <DevChangelogModal
             open={changelogOpen}
             onClose={() => setChangelogOpen(false)}
+          />
+        </Suspense>
+      )}
+
+      {planningStudioOpen && DevPlanningStudioModal && (
+        <Suspense fallback={null}>
+          <DevPlanningStudioModal
+            open={planningStudioOpen}
+            onClose={() => setPlanningStudioOpen(false)}
           />
         </Suspense>
       )}

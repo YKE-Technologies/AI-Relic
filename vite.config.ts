@@ -78,6 +78,7 @@ function inferPlanJumpTargets(planNum: number, body: string): Array<{ label: str
     112: [{ label: "System Economy", view: "economy" }],
     111: [{ label: "Mission Board", view: "missions" }],
     110: [{ label: "Unified Timeline", view: "timeline" }],
+    108: [{ label: "Codex & Handbook", view: "codex" }, { label: "Corporations", view: "corporations" }, { label: "Settings Walkthrough", settingsTab: "general" }],
     106: [{ label: "Carriers (Fleet)", view: "carriers" }, { label: "Trade (Economy)", view: "trade" }, { label: "Engineering (Ops)", view: "engineering" }],
     105: [{ label: "Updates & Channels", settingsTab: "general" }],
     104: [{ label: "Dashboard", view: "dashboard" }, { label: "Diagnostics", settingsTab: "diagnostics" }],
@@ -148,10 +149,50 @@ function scanDevReviewChangelog(reviewsRoot: string) {
   return entries.slice(0, 30);
 }
 
-/** Dev-only Vite middleware serving `.temp/FontPack*` and `plans/review/*-review.md` changelog. Never runs in `vite build`. */
+function scanDevPlanningBacklog(backlogRoot: string, scratchPath: string) {
+  const plans: Array<{
+    id: string;
+    planNum: number;
+    title: string;
+    priority: string;
+    status: string;
+    targetVersion: string;
+    fileName: string;
+  }> = [];
+  if (fs.existsSync(backlogRoot)) {
+    for (const item of fs.readdirSync(backlogRoot, { withFileTypes: true })) {
+      if (!item.isFile() || !item.name.endsWith(".md")) continue;
+      const m = item.name.match(/^(\d+)-/);
+      if (!m) continue;
+      const raw = fs.readFileSync(path.join(backlogRoot, item.name), "utf8");
+      const titleM = raw.match(/title:\s*"?([^"\r\n]+)"?/i);
+      const prioM = raw.match(/priority:\s*"?([^"\r\n]+)"?/i);
+      const statusM = raw.match(/status:\s*"?([^"\r\n]+)"?/i);
+      const targetM = raw.match(/target_version:\s*"?([^"\r\n]+)"?/i);
+      plans.push({
+        id: m[1],
+        planNum: Number(m[1]),
+        title: titleM ? titleM[1].trim() : item.name,
+        priority: prioM ? prioM[1].trim() : "P2",
+        status: statusM ? statusM[1].trim() : "planned",
+        targetVersion: targetM ? targetM[1].trim() : "",
+        fileName: item.name,
+      });
+    }
+    plans.sort((a, b) => a.planNum - b.planNum);
+  }
+  const scratch = fs.existsSync(scratchPath)
+    ? fs.readFileSync(scratchPath, "utf8").slice(0, 6000)
+    : "";
+  return { plans, scratch };
+}
+
+/** Dev-only Vite middleware serving `.temp/FontPack*`, `plans/review/*-review.md`, and `plans/backlog/`. Never runs in `vite build`. */
 function devFontPackPlugin(): Plugin {
   const tempRoot = path.resolve(__dirname, ".temp");
   const reviewsRoot = path.resolve(__dirname, "plans", "review");
+  const backlogRoot = path.resolve(__dirname, "plans", "backlog");
+  const scratchPath = path.resolve(__dirname, "plans", "_scratch", "scratch.md");
   const tempPrefix = tempRoot.endsWith(path.sep) ? tempRoot : `${tempRoot}${path.sep}`;
 
   return {
@@ -161,6 +202,21 @@ function devFontPackPlugin(): Plugin {
       server.middlewares.use((req, res, next) => {
         const rawUrl = req.url ?? "";
         const urlPath = rawUrl.split("?")[0];
+
+        if (urlPath === "/__dev_planning/index.json") {
+          try {
+            const payload = scanDevPlanningBacklog(backlogRoot, scratchPath);
+            res.statusCode = 200;
+            res.setHeader("Content-Type", "application/json; charset=utf-8");
+            res.setHeader("Cache-Control", "no-store");
+            res.end(JSON.stringify(payload));
+          } catch (err) {
+            res.statusCode = 500;
+            res.setHeader("Content-Type", "application/json; charset=utf-8");
+            res.end(JSON.stringify({ error: String(err), plans: [], scratch: "" }));
+          }
+          return;
+        }
 
         if (urlPath === "/__dev_changelog/index.json") {
           try {

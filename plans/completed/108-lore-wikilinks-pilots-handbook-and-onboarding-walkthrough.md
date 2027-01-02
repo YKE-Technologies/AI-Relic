@@ -1,16 +1,21 @@
 ---
 id: "108"
 title: "Lore Archive Inline Entity Wikilinks, Codex Pilot's Handbook, Onboarding Walkthrough & Dev Planning Studio"
-status: planned
+status: done
 target_version: "v2.2"
 priority: P2
 ai_connectivity: low
 depends_on:
   - "[[102-rbac-codex-portraits-and-context-native-lore-archive]]"
   - "[[103-universal-text-highlighter-local-and-global-annotations]]"
-shipped_modules: []
+shipped_modules:
+  - "src/lib/archive/entityLinker.ts"
+  - "src/components/archive/LinkedLoreText.tsx"
+  - "src/lib/archive/pilotsHandbook.ts"
+  - "src/components/shell/PilotWalkthroughModal.tsx"
+  - "src/components/dev/DevPlanningStudioModal.tsx"
 tags: [plan, lore-archive, wikilinks, codex, onboarding, dev-tools, roleplay]
-updated: "2027-01-01"
+updated: "2027-01-02"
 ---
 
 # Plan 108: Lore Inline Wikilinks, Codex Pilot's Handbook, Onboarding Walkthrough & Dev Planning Studio

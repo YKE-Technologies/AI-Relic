@@ -28,10 +28,12 @@ import { encodeSquarePortrait } from "../../lib/archive/portraitEncoder";
 import type { CodexEntry } from "../../lib/types";
 import { RoleGate } from "../auth/RoleGate";
 import { HighlightableDocument, HighlightsToolbarStrip } from "../ui";
+import { LinkedLoreText } from "./LinkedLoreText";
+import { PILOTS_HANDBOOK_ENTRIES } from "../../lib/archive/pilotsHandbook";
 import { LorePortraitSlot } from "./LorePortraitSlot";
 
 type CodexSortMode = "canonical" | "alpha" | "year_desc";
-type CodexLayoutMode = "gallery" | "index";
+type CodexLayoutMode = "gallery" | "index" | "handbook";
 
 const PORTRAIT_CATEGORIES = new Set(["Individuals", "Corporations", "YTEC Dossiers"]);
 
@@ -54,6 +56,9 @@ export function CodexPage() {
   const [activeSubcategory, setActiveSubcategory] = useState<string>("ALL");
   const [sortMode, setSortMode] = useState<CodexSortMode>("canonical");
   const [layoutMode, setLayoutMode] = useState<CodexLayoutMode>("gallery");
+  const [selectedHandbookId, setSelectedHandbookId] = useState<string>(
+    PILOTS_HANDBOOK_ENTRIES[0]?.id ?? ""
+  );
   const [syncingMedia, setSyncingMedia] = useState(false);
   const [uploadingActive, setUploadingActive] = useState(false);
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
@@ -308,6 +313,18 @@ export function CodexPage() {
                 <List className="w-3 h-3" />
                 <span>Index</span>
               </button>
+              <button
+                type="button"
+                onClick={() => setLayoutMode("handbook")}
+                className={`px-2 py-1.5 text-micro uppercase inline-flex items-center gap-1 cursor-pointer ${
+                  layoutMode === "handbook"
+                    ? "bg-accent/18 text-accent-hi"
+                    : "text-ink-secondary hover:text-ink"
+                }`}
+              >
+                <BookOpen className="w-3 h-3" />
+                <span>Handbook</span>
+              </button>
             </div>
 
             <HighlightsToolbarStrip docKey={active ? `codex:${active.entryId}` : undefined} />
@@ -406,7 +423,104 @@ export function CodexPage() {
         )}
       </header>
 
-      {/* Main 2-Zone Stage: Portrait Gallery (or Compact Index) + Editorial Dossier Sheet */}
+      {/* Main 2-Zone Stage: Pilot's Handbook OR Portrait Gallery / Compact Index + Editorial Dossier Sheet */}
+      {layoutMode === "handbook" ? (() => {
+        const q = query.trim().toLowerCase();
+        const visibleHandbook = PILOTS_HANDBOOK_ENTRIES.filter((h) => {
+          if (!q) return true;
+          return (
+            h.title.toLowerCase().includes(q) ||
+            h.domain.toLowerCase().includes(q) ||
+            h.summary.toLowerCase().includes(q) ||
+            h.sections.some(
+              (sec) =>
+                sec.heading.toLowerCase().includes(q) ||
+                sec.body.toLowerCase().includes(q)
+            )
+          );
+        });
+        const activeHandbook =
+          visibleHandbook.find((h) => h.id === selectedHandbookId) ??
+          visibleHandbook[0] ??
+          null;
+        return (
+          <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+            <aside className="lg:w-80 xl:w-96 border-b lg:border-b-0 lg:border-r border-hairline bg-surface-inset/90 overflow-y-auto shrink-0 divide-y divide-hairline">
+              {visibleHandbook.length === 0 ? (
+                <div className="p-5 text-xs font-mono-tabular text-ink-tertiary">
+                  No Pilot's Handbook chapters match your filter.
+                </div>
+              ) : (
+                visibleHandbook.map((h) => {
+                  const isSel = activeHandbook?.id === h.id;
+                  return (
+                    <button
+                      key={h.id}
+                      type="button"
+                      onClick={() => setSelectedHandbookId(h.id)}
+                      className={`w-full text-left px-4 py-3 transition-colors cursor-pointer ${
+                        isSel
+                          ? "bg-accent/14 border-l-2 border-accent"
+                          : "hover:bg-surface-panel/70 border-l-2 border-transparent"
+                      }`}
+                    >
+                      <div className="text-micro font-mono-tabular uppercase tracking-wider text-accent-hi">
+                        {h.domain}
+                      </div>
+                      <div className="text-sm font-display font-semibold text-ink mt-0.5">
+                        {h.title}
+                      </div>
+                      <p className="text-caption text-ink-secondary line-clamp-2 mt-1">
+                        {h.summary}
+                      </p>
+                    </button>
+                  );
+                })
+              )}
+            </aside>
+
+            <main className="flex-1 min-w-0 overflow-y-auto p-6 lg:p-8 bg-surface-canvas">
+              {activeHandbook ? (
+                <article className="max-w-3xl mx-auto space-y-5">
+                  <div className="border-b border-hairline pb-4 space-y-1.5">
+                    <div className="text-micro font-mono-tabular uppercase tracking-[0.16em] text-accent-hi">
+                      Pilot's Federation Handbook · {activeHandbook.domain}
+                    </div>
+                    <h2 className="text-xl font-display font-semibold text-ink">
+                      {activeHandbook.title}
+                    </h2>
+                    <p className="text-sm text-ink-secondary leading-relaxed">
+                      {activeHandbook.summary}
+                    </p>
+                  </div>
+
+                  <HighlightableDocument
+                    docKey={`handbook:${activeHandbook.id}`}
+                    docTitle={activeHandbook.title}
+                    navView="codex"
+                    className="space-y-5"
+                  >
+                    {activeHandbook.sections.map((sec) => (
+                      <section key={sec.heading} className="space-y-2">
+                        <h3 className="text-sm font-display font-semibold text-ink uppercase tracking-wider">
+                          {sec.heading}
+                        </h3>
+                        <p className="text-sm text-ink-secondary leading-relaxed">
+                          <LinkedLoreText text={sec.body} />
+                        </p>
+                      </section>
+                    ))}
+                  </HighlightableDocument>
+                </article>
+              ) : (
+                <div className="p-6 text-xs font-mono-tabular text-ink-tertiary">
+                  Select a Pilot's Handbook chapter to read.
+                </div>
+              )}
+            </main>
+          </div>
+        );
+      })() : (
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
         {/* Left Zone: Portrait Gallery Grid or Compact Index */}
         <section
@@ -660,7 +774,7 @@ export function CodexPage() {
                     </blockquote>
                   ) : (
                     <p key={bi} className="leading-relaxed">
-                      {blk.lines.join(" ")}
+                      <LinkedLoreText text={blk.lines.join(" ")} />
                     </p>
                   )
                 )}
@@ -698,6 +812,7 @@ export function CodexPage() {
           )}
         </article>
       </div>
+      )}
     </div>
   );
 }
