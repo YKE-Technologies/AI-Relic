@@ -1,7 +1,7 @@
 ---
 id: "89"
 title: "YTEC Discord Relay: GalNet Replacement, Live Ops Boards & Signal-First Squadron Dispatch"
-status: planned
+status: done
 target_version: "v2.1"
 priority: p1
 ai_connectivity: none
@@ -10,9 +10,15 @@ depends_on:
   - "[[87-ytec-corporate-roleplay-initiatives-chronicles-and-profile-overhaul]]"
   - "[[83-split-construction-into-planning-and-hauling-pipeline]]"
   - "[[82-fintech-trade-desk-treasury-and-macro-planner]]"
-shipped_modules: []
+shipped_modules:
+  - "supabase/migrations/0016_discord_relay.sql"
+  - "supabase/functions/discord-relay/index.ts"
+  - "src-tauri/src/commands/discord_relay.rs"
+  - "src/lib/ipc/discordRelay.ts"
+  - "src/components/settings/DiscordRelayPanel.tsx"
+  - "src/components/social/DiscordDispatchButton.tsx"
 tags: [plan, discord, galnet, supabase, edge-functions, ops, anti-noise, rack-ready]
-updated: 2026-12-30
+updated: 2027-01-02
 ---
 
 > **Antigravity Prompt (Copy-Paste Ready):**

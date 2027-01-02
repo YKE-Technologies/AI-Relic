@@ -730,6 +730,10 @@ pub fn run() {
             commands::list_text_highlights,
             commands::upsert_text_highlight,
             commands::delete_text_highlight,
+            // Plan 89: YTEC Server-Side Discord Relay.
+            commands::list_discord_routes,
+            commands::upsert_discord_route,
+            commands::trigger_discord_relay,
         ])
         .build(tauri::generate_context!())
         .expect("error while building YKE Network Tauri application")

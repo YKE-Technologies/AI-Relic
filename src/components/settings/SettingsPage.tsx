@@ -57,6 +57,7 @@ import { KeybindsPanel } from "./KeybindsPanel";
 import { UiCustomizationPanel } from "./UiCustomizationPanel";
 import { SettingsOverviewPanel } from "./SettingsOverviewPanel";
 import { FrontierCapiPanel } from "./FrontierCapiPanel";
+import { DiscordRelayPanel } from "./DiscordRelayPanel";
 import { AppUpdatesPanel } from "./AppUpdatesPanel";
 import { LocalDirectoriesPanel } from "./LocalDirectoriesPanel";
 import { YtecEmailAuthForm } from "../shell/YtecEmailAuthForm";
@@ -697,6 +698,7 @@ export function SettingsPage() {
       </section>
       )}
       {!showingOverview && settingsTab === "cloud" && <FrontierCapiPanel />}
+      {!showingOverview && settingsTab === "cloud" && <DiscordRelayPanel />}
 
       {/* Local ED Journal Watcher & Live Pilot Telemetry */}
       {settingsTab === "general" && (
