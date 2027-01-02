@@ -202,7 +202,7 @@ export function ControlBridgePanel() {
         <span className="truncate">
           Discovery file:{" "}
           <span className="text-ink-secondary">
-            {status?.discoveryFilePath || "%APPDATA%\\YTEC\\AI-Relic\\control-bridge.json"}
+            {status?.discoveryFilePath || "%APPDATA%\\YTEC\\YKE-Network\\control-bridge.json"}
           </span>
         </span>
         <span className="text-micro uppercase shrink-0">

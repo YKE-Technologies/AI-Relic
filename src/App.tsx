@@ -336,7 +336,7 @@ export function App() {
   // Plan 68: Keep document.title synced to the active system
   useEffect(() => {
     const sysName = snapshot?.systemName?.trim();
-    document.title = sysName ? `AI-Relic // ${sysName}` : "AI-Relic";
+    document.title = sysName ? `YKE Network // ${sysName}` : "YKE Network";
   }, [snapshot?.systemName]);
 
   // Plan 30: Apply true proportional zoom via Tauri v2 webview.set_zoom (never double-scale via root font-size)

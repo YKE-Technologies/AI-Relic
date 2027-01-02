@@ -119,9 +119,9 @@ pub fn wait_for_oauth_callback(
     }
 
     let html = if oauth_err.is_none() && code.is_some() {
-        "<html><body style='background:#090A0D;color:#E6E8EE;font-family:monospace;padding:40px'><h3>YKE TECHNOLOGIES // AI-RELIC</h3><p style='color:#3B9EFF'>Authentication link established. You may close this tab and return to AI-Relic.</p></body></html>"
+        "<html><body style='background:#090A0D;color:#E6E8EE;font-family:monospace;padding:40px'><h3>YKE TECHNOLOGIES // YKE NETWORK</h3><p style='color:#3B9EFF'>Authentication link established. You may close this tab and return to YKE Network.</p></body></html>"
     } else {
-        "<html><body style='background:#090A0D;color:#E6E8EE;font-family:monospace;padding:40px'><h3>YKE TECHNOLOGIES // AI-RELIC</h3><p style='color:#D93848'>Authentication did not complete. Return to AI-Relic for details.</p></body></html>"
+        "<html><body style='background:#090A0D;color:#E6E8EE;font-family:monospace;padding:40px'><h3>YKE TECHNOLOGIES // YKE NETWORK</h3><p style='color:#D93848'>Authentication did not complete. Return to YKE Network for details.</p></body></html>"
     };
     let response = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",

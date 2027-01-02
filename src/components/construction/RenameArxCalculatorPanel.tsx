@@ -378,7 +378,7 @@ export function RenameArxCalculatorPanel({
             <div className="border border-hairline bg-surface-inset p-2 text-caption">
               {colonyUnavailable ? (
                 <div className="text-status-active">
-                  Cross-system totals need the updated app backend. Rebuild AI-Relic once Elite Dangerous is closed to enable them.
+                  Cross-system totals need the updated app backend. Rebuild YKE Network once Elite Dangerous is closed to enable them.
                 </div>
               ) : colonyRows ? (
                 <table className="w-full text-left">
@@ -568,7 +568,7 @@ export function RenameArxCalculatorPanel({
             </button>
             {!budgetCollapsed && (
               <div className="mt-1.5 flex flex-wrap items-center gap-3 text-caption text-ink-secondary">
-                <span>Reference only — pack sizes and prices are not verified by AI-Relic.</span>
+                <span>Reference only — pack sizes and prices are not verified by YKE Network.</span>
                 <label className="inline-flex items-center gap-1">
                   ARX held
                   <input value={heldArx} onChange={(e) => setHeldArx(e.target.value)} inputMode="numeric" className="w-20 bg-surface-inset border border-hairline px-1.5 py-0.5 text-ink" />

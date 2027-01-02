@@ -51,7 +51,7 @@ export function FirstRunGuideView({ onDismiss }: { onDismiss: () => void }) {
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-2 text-xs uppercase tracking-[0.14em] text-ink">
           <Compass className="w-4 h-4 text-accent-hi shrink-0" />
-          <span>Getting Started with AI-Relic</span>
+          <span>Getting Started with YKE Network</span>
         </div>
         <button
           type="button"

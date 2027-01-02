@@ -1,8 +1,8 @@
 {
-  "name": "ai-relic",
+  "name": "yke-network",
   "private": true,
   "version": "1.9.0",
-  "description": "YKE Technologies — HIP 88323 Colony Operations (AI Relic Containment Shell)",
+  "description": "YKE Network — YKE Technologies Squadron & HIP 88323 Colony Operations",
   "type": "module",
   "scripts": {
     "dev": "vite",

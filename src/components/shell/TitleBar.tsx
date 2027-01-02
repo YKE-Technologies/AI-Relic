@@ -266,7 +266,7 @@ export function TitleBar() {
             data-tauri-drag-region
             className="text-xs font-semibold tracking-[0.18em] text-ink uppercase truncate"
           >
-            AI-RELIC
+            YKE NETWORK
           </span>
           {!compactTitleBar && (
             <>

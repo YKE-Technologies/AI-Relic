@@ -1,12 +1,12 @@
 [package]
-name = "ai-relic"
+name = "yke-network"
 version = "1.9.0"
-description = "YKE Technologies HIP 88323 Colony Operations — AI Relic Containment Shell"
+description = "YKE Network — YKE Technologies Squadron & HIP 88323 Colony Operations"
 authors = ["YKE Technologies"]
 edition = "2021"
 
 [lib]
-name = "ai_relic_lib"
+name = "yke_network_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]

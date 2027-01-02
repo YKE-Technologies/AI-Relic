@@ -75,7 +75,7 @@ export function formatDiagnosticReport(entry: {
 }): string {
   const app = useAppStore.getState();
   const lines = [
-    `AI-Relic Diagnostic Report (v${APP_VERSION})`,
+    `YKE Network Diagnostic Report (v${APP_VERSION})`,
     `Time: ${entry.timestamp ?? new Date().toISOString()}`,
     `Source: ${entry.source ?? "toast"}`,
     `View: ${app.activeView} | Layer: ${app.activeLayer} | SignedIn: ${Boolean(app.authStatus?.ytec.signedIn)}`,

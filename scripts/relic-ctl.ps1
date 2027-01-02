@@ -211,7 +211,10 @@ if ($opts.ContainsKey("lines")) {
     $parsedLines = $linesNum
 }
 
-$discoveryPath = Join-Path $env:APPDATA "YTEC\AI-Relic\control-bridge.json"
+$discoveryPath = Join-Path $env:APPDATA "YTEC\YKE-Network\control-bridge.json"
+if (-not (Test-Path -LiteralPath $discoveryPath)) {
+    $discoveryPath = Join-Path $env:APPDATA "YTEC\AI-Relic\control-bridge.json"
+}
 if ((-not $bridgePort -or -not $bridgeToken) -and (Test-Path -LiteralPath $discoveryPath)) {
     try {
         $disc = Get-Content -LiteralPath $discoveryPath -Raw | ConvertFrom-Json

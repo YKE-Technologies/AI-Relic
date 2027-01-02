@@ -67,16 +67,79 @@ pub fn require_online_mode(conn: &Connection) -> Result<(), String> {
     Ok(())
 }
 
+fn copy_dir_missing_files(src: &std::path::Path, dst: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(src) else {
+        return;
+    };
+    let _ = std::fs::create_dir_all(dst);
+    for entry in entries.flatten() {
+        let src_path = entry.path();
+        let dst_path = dst.join(entry.file_name());
+        if src_path.is_dir() {
+            copy_dir_missing_files(&src_path, &dst_path);
+        } else if src_path.is_file() && !dst_path.exists() {
+            let _ = std::fs::copy(&src_path, &dst_path);
+        }
+    }
+}
+
+/// Plan 104 M104.1: idempotent, non-destructive migration from `%APPDATA%\YTEC\AI-Relic`
+/// to `%APPDATA%\YTEC\YKE-Network`. Never overwrites an existing `yke-network.db` and
+/// leaves the legacy folder untouched for safe rollback.
+pub fn migrate_legacy_appdata_dir(legacy_dir: &std::path::Path, new_dir: &std::path::Path) {
+    if !legacy_dir.is_dir() {
+        return;
+    }
+    if std::fs::create_dir_all(new_dir).is_err() {
+        return;
+    }
+
+    let legacy_db = legacy_dir.join("relic.db");
+    let new_db = new_dir.join("yke-network.db");
+    if legacy_db.is_file() && !new_db.exists() {
+        if std::fs::copy(&legacy_db, &new_db).is_ok() {
+            for suffix in ["-wal", "-shm"] {
+                let legacy_side = legacy_dir.join(format!("relic.db{suffix}"));
+                let new_side = new_dir.join(format!("yke-network.db{suffix}"));
+                if legacy_side.is_file() && !new_side.exists() {
+                    let _ = std::fs::copy(&legacy_side, &new_side);
+                }
+            }
+            let marker = new_dir.join(".migrated-from-ai-relic");
+            let _ = std::fs::write(
+                &marker,
+                format!("migrated_at={}\n", Utc::now().to_rfc3339()),
+            );
+        }
+    }
+
+    let legacy_appearance = legacy_dir.join("appearance.json");
+    let new_appearance = new_dir.join("appearance.json");
+    if legacy_appearance.is_file() && !new_appearance.exists() {
+        let _ = std::fs::copy(&legacy_appearance, &new_appearance);
+    }
+
+    for sub in ["themes", "soundpacks", "logs"] {
+        let legacy_sub = legacy_dir.join(sub);
+        if legacy_sub.is_dir() {
+            copy_dir_missing_files(&legacy_sub, &new_dir.join(sub));
+        }
+    }
+}
+
 pub fn resolve_db_path(fallback_dir: Option<PathBuf>) -> PathBuf {
     if let Some(appdata) = std::env::var_os("APPDATA") {
-        let dir = PathBuf::from(appdata).join("YTEC").join("AI-Relic");
+        let ytec_root = PathBuf::from(appdata).join("YTEC");
+        let legacy_dir = ytec_root.join("AI-Relic");
+        let dir = ytec_root.join("YKE-Network");
+        migrate_legacy_appdata_dir(&legacy_dir, &dir);
         if std::fs::create_dir_all(&dir).is_ok() {
-            return dir.join("relic.db");
+            return dir.join("yke-network.db");
         }
     }
     let dir = fallback_dir.unwrap_or_else(|| PathBuf::from("."));
     let _ = std::fs::create_dir_all(&dir);
-    dir.join("relic.db")
+    dir.join("yke-network.db")
 }
 
 pub fn open_and_initialize(fallback_dir: Option<PathBuf>) -> Result<Connection, String> {
@@ -4485,5 +4548,47 @@ mod tests {
         // Deleting non-primary faction succeeds
         delete_squadron_faction(&conn, "ytec-ally-1").expect("delete allied");
         assert_eq!(load_squadron_factions(&conn, "ytec").unwrap().len(), 2);
+    }
+
+    #[test]
+    fn migrates_legacy_appdata_without_overwriting_existing_db() {
+        let root = std::env::temp_dir().join(format!(
+            "yke_network_m104_test_{}_{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let legacy = root.join("AI-Relic");
+        let next = root.join("YKE-Network");
+        std::fs::create_dir_all(legacy.join("themes")).unwrap();
+        std::fs::create_dir_all(legacy.join("soundpacks").join("custom")).unwrap();
+        std::fs::create_dir_all(legacy.join("logs")).unwrap();
+
+        std::fs::write(legacy.join("relic.db"), b"LEGACY_DB_BYTES").unwrap();
+        std::fs::write(legacy.join("relic.db-wal"), b"LEGACY_WAL").unwrap();
+        std::fs::write(legacy.join("appearance.json"), b"{\"theme\":\"charcoal\"}").unwrap();
+        std::fs::write(legacy.join("themes").join("my.relic-theme.json"), b"{}").unwrap();
+        std::fs::write(legacy.join("soundpacks").join("custom").join("ping.wav"), b"RIFF").unwrap();
+        std::fs::write(legacy.join("logs").join("app.log"), b"log line").unwrap();
+
+        // First migration copies everything cleanly and leaves legacy intact.
+        migrate_legacy_appdata_dir(&legacy, &next);
+        assert_eq!(std::fs::read(next.join("yke-network.db")).unwrap(), b"LEGACY_DB_BYTES");
+        assert_eq!(std::fs::read(next.join("yke-network.db-wal")).unwrap(), b"LEGACY_WAL");
+        assert_eq!(
+            std::fs::read(next.join("appearance.json")).unwrap(),
+            b"{\"theme\":\"charcoal\"}"
+        );
+        assert!(next.join("themes").join("my.relic-theme.json").is_file());
+        assert!(next.join("soundpacks").join("custom").join("ping.wav").is_file());
+        assert!(next.join("logs").join("app.log").is_file());
+        assert!(next.join(".migrated-from-ai-relic").is_file());
+        assert!(legacy.join("relic.db").is_file());
+
+        // Second migration must never overwrite an existing yke-network.db.
+        std::fs::write(next.join("yke-network.db"), b"NEW_DB_BYTES").unwrap();
+        migrate_legacy_appdata_dir(&legacy, &next);
+        assert_eq!(std::fs::read(next.join("yke-network.db")).unwrap(), b"NEW_DB_BYTES");
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

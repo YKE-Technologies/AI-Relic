@@ -120,7 +120,7 @@ jobs:
       - name: Upload workflow build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ai-relic-${{ steps.version.outputs.tag }}-windows
+          name: yke-network-${{ steps.version.outputs.tag }}-windows
           path: release-artifacts/*
           retention-days: 30
 
@@ -129,7 +129,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
-          name: AI-Relic ${{ steps.version.outputs.tag }}
+          name: YKE Network ${{ steps.version.outputs.tag }}
           draft: ${{ inputs.draft == '' && true || inputs.draft }}
           prerelease: ${{ contains(steps.version.outputs.tag, '-') }}
           generate_release_notes: true

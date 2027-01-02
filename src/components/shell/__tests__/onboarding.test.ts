@@ -96,7 +96,7 @@ describe("Plan 64: New-User Onboarding, Account Card & First-Run Guide", () => {
       createElement(WelcomeSignInModal, { onClose: () => {} })
     );
 
-    expect(html).toContain("Welcome to AI-Relic");
+    expect(html).toContain("Welcome to YKE Network");
     expect(html).toContain("works fully offline");
     expect(html).toContain("Continue Offline (Local Only)");
     expect(html).toContain("Sign In with Discord");
@@ -250,7 +250,7 @@ describe("Plan 64: New-User Onboarding, Account Card & First-Run Guide", () => {
     mockStoreState.authStatus!.ytec.signedIn = true;
     mockStoreState.firstRunGuideDismissed = false;
     const connectedHtml = renderToStaticMarkup(createElement(FirstRunGuideCard));
-    expect(connectedHtml).toContain("Getting Started with AI-Relic");
+    expect(connectedHtml).toContain("Getting Started with YKE Network");
 
     // Settings Journals & Status tab includes the reopen link
     mockStoreState.settingsTab = "general";

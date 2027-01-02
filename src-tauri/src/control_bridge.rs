@@ -319,7 +319,8 @@ fn is_ai_relic_pid_alive(pid: u32) -> bool {
         return false;
     };
     let stdout = String::from_utf8_lossy(&out.stdout).to_ascii_lowercase();
-    stdout.contains("ai-relic") && stdout.contains(&format!("\"{pid}\""))
+    (stdout.contains("yke-network") || stdout.contains("ai-relic"))
+        && stdout.contains(&format!("\"{pid}\""))
 }
 
 #[cfg(not(target_os = "windows"))]

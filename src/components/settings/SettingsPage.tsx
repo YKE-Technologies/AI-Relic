@@ -962,7 +962,7 @@ export function SettingsPage() {
           <strong className="text-ink">Zero-AI Mode</strong> is active whenever this switch is
           off (the default). Turning Nadir off removes every AI element from the app, stops the
           local <span className="text-ink">llama-server</span> sidecar and any AI voice
-          processes, and blocks model downloads. AI-Relic keeps working as a colony, hauling
+          processes, and blocks model downloads. YKE Network keeps working as a colony, hauling
           and astrometry tool.
         </p>
 

@@ -54,7 +54,7 @@ export function DiagnosticsPanel() {
     if (!summary) return;
     const uiErrors = getRecentDiagnosticErrors();
     const lines = [
-      `=== AI-Relic Sanitized Diagnostic Bundle (v${summary.appVersion}) ===`,
+      `=== YKE Network Sanitized Diagnostic Bundle (v${summary.appVersion}) ===`,
       `Captured: ${new Date().toISOString()}`,
       `Logs Dir: ${summary.logsDir}`,
       `DB: ${formatBytes(summary.dbSizeBytes)} | WAL: ${formatBytes(summary.walSizeBytes)} | SHM: ${formatBytes(summary.shmSizeBytes)}`,
@@ -160,7 +160,7 @@ export function DiagnosticsPanel() {
 
       <p className="text-caption font-sans text-ink-secondary">
         100% local rotating logs (5 MB × 5 files max) stored in{" "}
-        <span className="font-mono-tabular text-ink">{summary?.logsDir ?? "%APPDATA%/YTEC/AI-Relic/logs"}</span>.
+        <span className="font-mono-tabular text-ink">{summary?.logsDir ?? "%APPDATA%/YTEC/YKE-Network/logs"}</span>.
         Tokens and user home paths are redacted automatically. Nothing is uploaded.
       </p>
 

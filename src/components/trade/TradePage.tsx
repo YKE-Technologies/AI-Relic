@@ -383,7 +383,7 @@ export function TradePage() {
                 Local Market Book Ready · Dock to Capture Quotes
               </div>
               <p className="text-xs font-sans text-ink-secondary">
-                AI-Relic builds your private two-sided order book directly from Elite Dangerous&apos;s local Market.json whenever you dock and open a station market. Use Spansh Sourcing above for immediate regional lookups.
+                YKE Network builds your private two-sided order book directly from Elite Dangerous&apos;s local Market.json whenever you dock and open a station market. Use Spansh Sourcing above for immediate regional lookups.
               </p>
             </div>
             <button

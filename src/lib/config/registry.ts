@@ -289,7 +289,7 @@ export const CONFIG_REGISTRY: readonly ConfigPreferenceDescriptor[] = [
   {
     id: "tab_keybinds",
     label: "Workspace Tab Keybinds",
-    description: "Keyboard shortcuts for switching between AI-Relic workspaces.",
+    description: "Keyboard shortcuts for switching between YKE Network workspaces.",
     type: "object",
     defaultValue: DEFAULT_TAB_KEYBINDS,
     scope: "device",
@@ -304,7 +304,7 @@ export const CONFIG_REGISTRY: readonly ConfigPreferenceDescriptor[] = [
     id: "local_only_mode",
     label: "Hard Local-Only Mode",
     description:
-      "Blocks all outbound cloud sync and external API calls, keeping AI-Relic air-gapped.",
+      "Blocks all outbound cloud sync and external API calls, keeping YKE Network air-gapped.",
     type: "boolean",
     defaultValue: false,
     scope: "device",

@@ -1,7 +1,7 @@
 ---
 id: "104"
 title: "Full Identity Rebrand: AI-Relic to YKE Network (With Zero-Data-Loss Migration)"
-status: planned
+status: done
 target_version: "v2.2"
 priority: P1
 ai_connectivity: low

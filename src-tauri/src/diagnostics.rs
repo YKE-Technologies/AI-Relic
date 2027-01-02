@@ -65,7 +65,7 @@ fn boot_stages_mutex() -> &'static Mutex<Vec<BootStageEntry>> {
 
 pub fn app_data_root() -> PathBuf {
     if let Some(appdata) = std::env::var_os("APPDATA") {
-        return PathBuf::from(appdata).join("YTEC").join("AI-Relic");
+        return PathBuf::from(appdata).join("YTEC").join("YKE-Network");
     }
     PathBuf::from(".")
 }
@@ -299,7 +299,7 @@ pub fn reset_boot_log() {
         stages.clear();
     }
     let header = format!(
-        "=== AI-Relic Boot Log ({}) ===\n",
+        "=== YKE Network Boot Log ({}) ===\n",
         Utc::now().to_rfc3339()
     );
     let _ = fs::write(&p, header);
@@ -441,7 +441,7 @@ pub fn install_panic_hook() {
         };
         let bt = std::backtrace::Backtrace::force_capture();
         let report = sanitize_text(&format!(
-            "=== AI-Relic Rust Panic ({}) ===\nThread: {thread_name}\nLocation: {location}\nMessage: {payload}\nBacktrace:\n{bt}\n\n",
+            "=== YKE Network Rust Panic ({}) ===\nThread: {thread_name}\nLocation: {location}\nMessage: {payload}\nBacktrace:\n{bt}\n\n",
             Utc::now().to_rfc3339()
         ));
         let crash_path = crash_log_path();

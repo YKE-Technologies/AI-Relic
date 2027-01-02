@@ -209,7 +209,7 @@ export function StationCatalogPanel({ kind }: { kind: CatalogKind }) {
               <p className="text-ink">No {noun} snapshots cached yet.</p>
               <p className="mt-1">
                 Open the {kind === "modules" ? "Outfitting" : "Shipyard"} screen at a station in game and
-                AI-Relic caches that station's {file}. The catalogue only covers stations you have
+                YKE Network caches that station's {file}. The catalogue only covers stations you have
                 visited since this feature was installed: the game keeps just the last station's file,
                 and older journals do not contain these lists, so history starts at first run.
               </p>

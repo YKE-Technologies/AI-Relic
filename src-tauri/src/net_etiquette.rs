@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 /// Honest, version-synced User-Agent sent on every outbound HTTP request.
 pub const APP_USER_AGENT: &str = concat!(
-    "AI-Relic/",
+    "YKE-Network/",
     env!("CARGO_PKG_VERSION"),
     " (YKE Technologies; read-only)"
 );

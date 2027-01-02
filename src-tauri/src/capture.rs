@@ -46,7 +46,7 @@ pub fn resolve_ui_captures_dir() -> PathBuf {
     if let Some(appdata) = std::env::var_os("APPDATA") {
         return PathBuf::from(appdata)
             .join("YTEC")
-            .join("AI-Relic")
+            .join("YKE-Network")
             .join("ui-captures");
     }
     PathBuf::from("ui-captures")

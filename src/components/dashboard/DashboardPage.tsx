@@ -328,7 +328,7 @@ export function DashboardPage() {
                 No Elite Dangerous Journals Detected Yet
               </div>
               <p className="text-xs font-sans text-ink-secondary">
-                Launch Elite Dangerous once or point AI-Relic to your custom Saved Games folder to populate live ship status, missions, trade markets, and colony hauling automatically.
+                Launch Elite Dangerous once or point YKE Network to your custom Saved Games folder to populate live ship status, missions, trade markets, and colony hauling automatically.
               </p>
             </div>
             <button

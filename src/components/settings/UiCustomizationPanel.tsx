@@ -375,7 +375,7 @@ export function UiCustomizationPanel() {
             </div>
           </div>
           <p className="text-caption font-sans text-ink-muted">
-            Uses native WebView2 proportional zoom so every text size, table column, and icon scales uniformly per monitor. Dragging AI-Relic between displays automatically switches profiles.
+            Uses native WebView2 proportional zoom so every text size, table column, and icon scales uniformly per monitor. Dragging YKE Network between displays automatically switches profiles.
           </p>
         </div>
 

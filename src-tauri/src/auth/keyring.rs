@@ -1,4 +1,5 @@
-const SERVICE_NAME: &str = "YTEC.AI-Relic";
+const SERVICE_NAME: &str = "YTEC.YKE-Network";
+const LEGACY_SERVICE_NAME: &str = "YTEC.AI-Relic";
 /// Windows Credential Manager enforces a strict UTF-16 credential blob limit
 /// (2560 bytes / 1280 UTF-16 code units in keyring-rs). Keeping each chunk
 /// well below that ceiling lets large Supabase/Frontier OAuth JWT payloads
@@ -35,14 +36,53 @@ fn parse_chunk_count(raw: &str) -> Option<usize> {
     raw.strip_prefix(CHUNK_MANIFEST_PREFIX)?.parse::<usize>().ok()
 }
 
-fn delete_single(account: &str) -> Result<(), String> {
+fn delete_single_for(service: &str, account: &str) -> Result<(), String> {
     let entry =
-        keyring::Entry::new(SERVICE_NAME, account).map_err(|e| format!("keyring entry: {e}"))?;
+        keyring::Entry::new(service, account).map_err(|e| format!("keyring entry: {e}"))?;
     match entry.delete_credential() {
         Ok(()) => Ok(()),
         Err(keyring::Error::NoEntry) => Ok(()),
         Err(e) => Err(format!("keyring delete {account}: {e}")),
     }
+}
+
+fn delete_single(account: &str) -> Result<(), String> {
+    delete_single_for(SERVICE_NAME, account)
+}
+
+fn load_secret_from_service(service: &str, account: &str) -> Option<String> {
+    let entry = keyring::Entry::new(service, account).ok()?;
+    let raw = entry.get_password().ok()?;
+    if let Some(count) = parse_chunk_count(&raw) {
+        let mut combined = String::with_capacity(count * MAX_CHUNK_CHARS);
+        for idx in 0..count {
+            let chunk_acc = chunk_account_name(account, idx);
+            let chunk_entry = keyring::Entry::new(service, &chunk_acc).ok()?;
+            let part = chunk_entry.get_password().ok()?;
+            combined.push_str(&part);
+        }
+        Some(combined)
+    } else {
+        Some(raw)
+    }
+}
+
+fn resolve_with_legacy_promotion<FPrimary, FLegacy, FPromote>(
+    read_primary: FPrimary,
+    read_legacy: FLegacy,
+    mut promote: FPromote,
+) -> Option<String>
+where
+    FPrimary: FnOnce() -> Option<String>,
+    FLegacy: FnOnce() -> Option<String>,
+    FPromote: FnMut(&str),
+{
+    if let Some(val) = read_primary() {
+        return Some(val);
+    }
+    let legacy = read_legacy()?;
+    promote(&legacy);
+    Some(legacy)
 }
 
 pub fn store_secret(account: &str, secret: &str) -> Result<(), String> {
@@ -89,32 +129,31 @@ pub fn store_secret(account: &str, secret: &str) -> Result<(), String> {
 }
 
 pub fn load_secret(account: &str) -> Option<String> {
-    let entry = keyring::Entry::new(SERVICE_NAME, account).ok()?;
-    let raw = entry.get_password().ok()?;
-    if let Some(count) = parse_chunk_count(&raw) {
-        let mut combined = String::with_capacity(count * MAX_CHUNK_CHARS);
-        for idx in 0..count {
-            let chunk_acc = chunk_account_name(account, idx);
-            let chunk_entry = keyring::Entry::new(SERVICE_NAME, &chunk_acc).ok()?;
-            let part = chunk_entry.get_password().ok()?;
-            combined.push_str(&part);
-        }
-        Some(combined)
-    } else {
-        Some(raw)
-    }
+    resolve_with_legacy_promotion(
+        || load_secret_from_service(SERVICE_NAME, account),
+        || load_secret_from_service(LEGACY_SERVICE_NAME, account),
+        |legacy| {
+            let _ = store_secret(account, legacy);
+        },
+    )
 }
 
-pub fn delete_secret(account: &str) -> Result<(), String> {
-    let prev_chunks = keyring::Entry::new(SERVICE_NAME, account)
+fn delete_secret_from_service(service: &str, account: &str) -> Result<(), String> {
+    let prev_chunks = keyring::Entry::new(service, account)
         .ok()
         .and_then(|e| e.get_password().ok())
         .and_then(|raw| parse_chunk_count(&raw))
         .unwrap_or(0);
     for idx in 0..prev_chunks {
-        delete_single(&chunk_account_name(account, idx))?;
+        delete_single_for(service, &chunk_account_name(account, idx))?;
     }
-    delete_single(account)
+    delete_single_for(service, account)
+}
+
+pub fn delete_secret(account: &str) -> Result<(), String> {
+    let primary_res = delete_secret_from_service(SERVICE_NAME, account);
+    let _ = delete_secret_from_service(LEGACY_SERVICE_NAME, account);
+    primary_res
 }
 
 #[cfg(test)]
@@ -135,5 +174,27 @@ mod tests {
         assert_eq!(reassembled, sample);
         assert_eq!(parse_chunk_count("__CHUNKED__:7"), Some(7));
         assert_eq!(parse_chunk_count("plain_secret"), None);
+    }
+
+    #[test]
+    fn promotes_legacy_secret_into_primary_service_when_missing() {
+        let mut promoted: Option<String> = None;
+        let resolved = resolve_with_legacy_promotion(
+            || None,
+            || Some("legacy_e2ee_key".to_string()),
+            |val| promoted = Some(val.to_string()),
+        );
+        assert_eq!(resolved.as_deref(), Some("legacy_e2ee_key"));
+        assert_eq!(promoted.as_deref(), Some("legacy_e2ee_key"));
+
+        // When primary already exists, legacy is not promoted over it.
+        let mut promoted2: Option<String> = None;
+        let resolved2 = resolve_with_legacy_promotion(
+            || Some("primary_key".to_string()),
+            || Some("stale_legacy_key".to_string()),
+            |val| promoted2 = Some(val.to_string()),
+        );
+        assert_eq!(resolved2.as_deref(), Some("primary_key"));
+        assert!(promoted2.is_none());
     }
 }

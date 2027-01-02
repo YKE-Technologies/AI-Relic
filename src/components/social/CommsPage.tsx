@@ -2812,7 +2812,7 @@ export function CommsPage() {
             </div>
             <div className="p-4 space-y-3">
               <p className="text-xs font-sans text-ink leading-relaxed">
-                Allow <strong className="text-ink">AI-Relic</strong> to access your microphone for the Squadron Voice Wing. Audio streams peer-to-peer over DTLS-SRTP encrypted WebRTC and is never recorded or stored on any server.
+                Allow <strong className="text-ink">YKE Network</strong> to access your microphone for the Squadron Voice Wing. Audio streams peer-to-peer over DTLS-SRTP encrypted WebRTC and is never recorded or stored on any server.
               </p>
               <div className="flex items-center justify-end gap-2 pt-1 text-caption">
                 <button

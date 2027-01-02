@@ -4,7 +4,7 @@
   installers to a rolling GitHub prerelease (default: 'nightly').
 
 .DESCRIPTION
-  Designed to be called at the end of rebuild-ai-relic.bat for quick local-to-GitHub
+  Designed to be called at the end of rebuild-yke-network.bat for quick local-to-GitHub
   squadron test drops without mutating immutable versioned releases (vX.Y.Z).
   - Hard-blocks --lab builds (VITE_ENABLE_AI_CORE / VITE_ENABLE_DEV_BRIDGE).
   - Refuses immutable semver tags (vX.Y.Z) so formal releases stay clean.
@@ -135,9 +135,9 @@ try {
 
     $builtUtc = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'")
     $treeStatus = if ($isDirty) { "local modified working tree" } else { "clean working tree" }
-    $releaseTitle = "AI-Relic Nightly (v$version / $shortSha)"
+    $releaseTitle = "YKE Network Nightly (v$version / $shortSha)"
     $releaseBody = @(
-        "Rolling local Windows Zero-AI build published from ${bt}rebuild-ai-relic.bat${bt} for squadron testing."
+        "Rolling local Windows Zero-AI build published from ${bt}rebuild-yke-network.bat${bt} for squadron testing."
         ""
         "- **Version:** ${bt}v$version${bt}"
         "- **Commit:** ${bt}$shortSha${bt} (${bt}$fullSha${bt} on ${bt}$branch${bt}, $treeStatus)"

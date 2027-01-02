@@ -390,7 +390,7 @@ pub fn send_windows_toast(title: String, body: String) -> Result<(), String> {
             "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; \
              [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null; \
              $xml = New-Object Windows.Data.Xml.Dom.XmlDocument; \
-             $xml.LoadXml('<toast><visual><binding template=\"ToastGeneric\"><text>AI-Relic · {t}</text><text>{b}</text></binding></visual></toast>'); \
+             $xml.LoadXml('<toast><visual><binding template=\"ToastGeneric\"><text>YKE Network · {t}</text><text>{b}</text></binding></visual></toast>'); \
              $toast = New-Object Windows.UI.Notifications.ToastNotification $xml; \
              $notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}}\\WindowsPowerShell\\v1.0\\powershell.exe'); \
              $notifier.Show($toast);",
@@ -413,7 +413,7 @@ pub fn send_windows_toast(title: String, body: String) -> Result<(), String> {
     Ok(())
 }
 
-// --- v1.1: Minecraft-Style Sound Packs (%APPDATA%\YTEC\AI-Relic\soundpacks\<pack>\) ---
+// --- v1.1: Minecraft-Style Sound Packs (%APPDATA%\YTEC\YKE-Network\soundpacks\<pack>\) ---
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -427,7 +427,7 @@ pub struct SoundPackInfo {
 
 fn resolve_sound_packs_dir() -> std::path::PathBuf {
     let base = if let Some(appdata) = std::env::var_os("APPDATA") {
-        std::path::PathBuf::from(appdata).join("YTEC").join("AI-Relic")
+        std::path::PathBuf::from(appdata).join("YTEC").join("YKE-Network")
     } else {
         std::path::PathBuf::from(".")
     };
@@ -435,7 +435,7 @@ fn resolve_sound_packs_dir() -> std::path::PathBuf {
     let _ = std::fs::create_dir_all(&dir);
     let readme = dir.join("README.txt");
     if !readme.exists() {
-        let guide = "AI-Relic Sound Packs (Minecraft-style)\r\n\
+        let guide = "YKE Network Sound Packs (Minecraft-style)\r\n\
 =======================================\r\n\
 Drop any folder inside this directory to create a custom sound pack.\r\n\
 Supported audio formats: .ogg, .wav, .mp3\r\n\r\n\

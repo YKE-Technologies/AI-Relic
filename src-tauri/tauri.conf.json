@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "AI-Relic",
+  "productName": "YKE Network",
   "version": "1.9.0",
-  "identifier": "tech.yke.ai-relic",
+  "identifier": "tech.yke.network",
   "build": {
     "beforeDevCommand": "npm.cmd run dev",
     "devUrl": "http://127.0.0.1:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "AI-Relic",
+        "title": "YKE Network",
         "width": 1360,
         "height": 860,
         "minWidth": 800,

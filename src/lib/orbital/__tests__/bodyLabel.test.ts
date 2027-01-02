@@ -50,7 +50,7 @@ describe("Plan 68: shortBodyLabel & dynamic active-system sweep", () => {
 
   it("removes hardcoded HIP 88323 from index.html and tauri.conf.json window titles", () => {
     const indexHtml = readFileSync(resolve(REPO_ROOT, "index.html"), "utf8");
-    expect(indexHtml).toContain("<title>AI-Relic</title>");
+    expect(indexHtml).toContain("<title>YKE Network</title>");
     expect(indexHtml).not.toContain("HIP 88323");
 
     const tauriConf = JSON.parse(
@@ -59,7 +59,7 @@ describe("Plan 68: shortBodyLabel & dynamic active-system sweep", () => {
       productName: string;
       app: { windows: Array<{ title: string }> };
     };
-    expect(tauriConf.productName).toBe("AI-Relic");
-    expect(tauriConf.app.windows[0]?.title).toBe("AI-Relic");
+    expect(tauriConf.productName).toBe("YKE Network");
+    expect(tauriConf.app.windows[0]?.title).toBe("YKE Network");
   });
 });

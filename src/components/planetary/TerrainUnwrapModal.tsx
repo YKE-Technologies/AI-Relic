@@ -597,7 +597,7 @@ export function TerrainUnwrapModal({
                   {autoCaptures.length === 0 ? (
                     <div className="text-micro text-ink-secondary">
                       No auto-tagged F10 captures for this body yet. Enter Orbital Cruise,
-                      aim nadir, hide HUD (Ctrl+Alt+G), and press F10 — AI-Relic records
+                      aim nadir, hide HUD (Ctrl+Alt+G), and press F10 — YKE Network records
                       exact Lat/Lon/Alt/Heading automatically.
                     </div>
                   ) : (

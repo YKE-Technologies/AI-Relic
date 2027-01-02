@@ -79,7 +79,7 @@ export function WelcomeSignInModal({ onClose }: { onClose: () => void }) {
         <div className="px-5 py-3.5 border-b border-hairline bg-surface-elevated flex items-center justify-between">
           <div className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.16em] text-ink">
             <ShieldCheck className="w-4 h-4 text-status-complete" />
-            <span>Welcome to AI-Relic</span>
+            <span>Welcome to YKE Network</span>
           </div>
           <button
             type="button"
@@ -96,7 +96,7 @@ export function WelcomeSignInModal({ onClose }: { onClose: () => void }) {
               Fly Solo or Sync with Your Squadron
             </h2>
             <p className="text-xs font-sans text-ink-secondary leading-relaxed">
-              AI-Relic works fully offline with your local journals, maps, and planning tools. Sign in to sync with YKE Technologies.
+              YKE Network works fully offline with your local journals, maps, and planning tools. Sign in to sync with YKE Technologies.
             </p>
             <p className="text-micro font-sans text-ink-tertiary leading-relaxed">
               {ARCHITECT_CONTACT_HINT}
