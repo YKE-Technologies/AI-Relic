@@ -795,6 +795,9 @@ pub fn run() {
             commands::list_bookmarks,
             commands::upsert_bookmark,
             commands::delete_bookmark,
+            // Plan 115: Thargoid Barnacle Xenobiology & Meta-Alloy Depletion Ledger.
+            commands::list_barnacle_sites,
+            commands::log_barnacle_harvest_report,
         ])
         .build(tauri::generate_context!())
         .expect("error while building YKE Network Tauri application")

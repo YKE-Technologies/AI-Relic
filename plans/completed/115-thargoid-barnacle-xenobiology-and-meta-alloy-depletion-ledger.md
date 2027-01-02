@@ -1,14 +1,20 @@
 ---
 id: "115"
 title: "Thargoid Barnacle Xenobiological Survey, Meta-Alloy Depletion Ledger & HIP 88323 Viability Audit"
-status: planned
+status: done
 target_version: "v2.3"
 priority: P2
 ai_connectivity: low
 depends_on:
   - "[[96-per-user-and-squadron-astrometric-bookmarks]]"
   - "[[100-routine-astrometric-ingest-and-galactic-anchor-catalog]]"
-shipped_modules: []
+shipped_modules:
+  - "src/lib/science/barnacleViability.ts"
+  - "src-tauri/src/db/barnacles.rs"
+  - "src-tauri/src/commands/barnacles.rs"
+  - "src/lib/ipc/barnacles.ts"
+  - "src/components/science/XenobiologyPage.tsx"
+  - "supabase/migrations/0029_barnacle_depletion.sql"
 tags: [plan, xenobiology, thargoid, barnacles, meta-alloys, hip88323, roleplay, depletion, analytics]
 updated: "2027-01-02"
 ---

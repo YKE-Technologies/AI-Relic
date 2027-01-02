@@ -9,3 +9,4 @@ export * from "./journalSuites";
 export * from "./discordRelay";
 export * from "./events";
 export * from "./astrometry";
+export * from "./barnacles";

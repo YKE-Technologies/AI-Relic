@@ -17,6 +17,7 @@ export type NavSection =
   | "field_manual"
   | "mining"
   | "engineering"
+  | "xenobiology"
   | "commodities"
   | "carriers"
   | "factions"

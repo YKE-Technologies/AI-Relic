@@ -29,6 +29,7 @@ import {
   Users,
   Shield,
   Cpu,
+  Dna,
   Map,
   PanelLeftClose,
   PanelLeftOpen,
@@ -141,6 +142,7 @@ const PRIMARY_GROUPS: NavGroup[] = [
       { id: "passengers", label: "Passengers", icon: Briefcase },
       { id: "mining", label: "Mining", icon: Pickaxe },
       { id: "engineering", label: "Engineering", icon: Wrench },
+      { id: "xenobiology", label: "Xenobiology", icon: Dna },
     ],
   },
   {

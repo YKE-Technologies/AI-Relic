@@ -336,6 +336,17 @@ pub fn sweep_journals_into_astrometric_catalog(
 
 pub fn get_astrometric_catalog_summary(conn: &Connection) -> Result<AstrometricCatalogSummary, String> {
     ensure_astrometric_schema(conn)?;
+    let existing_anchors: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM galactic_systems WHERE anchor_roles_json != '[]'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    if existing_anchors == 0 {
+        let _ = seed_canonical_anchors(conn);
+        let _ = reconcile_managed_systems_into_catalog(conn);
+    }
     let total_systems: i64 = conn
         .query_row("SELECT COUNT(*) FROM galactic_systems", [], |r| r.get(0))
         .unwrap_or(0);

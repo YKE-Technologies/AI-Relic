@@ -150,6 +150,14 @@ export const WORKSPACE_TAXONOMY: Record<NavSection, WorkspaceTaxonomyEntry> = {
     scopeLabel: "Local Journal",
     archetype: "inspector_bench",
   },
+  xenobiology: {
+    id: "xenobiology",
+    label: "Xenobiology",
+    category: "Operations",
+    scope: "hybrid",
+    scopeLabel: "Local + Squadron",
+    archetype: "ledger_table",
+  },
   factions: {
     id: "factions",
     label: "Factions",

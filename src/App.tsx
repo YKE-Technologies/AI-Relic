@@ -107,6 +107,11 @@ const EngineeringBenchTab = lazy(() =>
     default: m.EngineeringBenchTab,
   }))
 );
+const XenobiologyPage = lazy(() =>
+  import("./components/science/XenobiologyPage").then((m) => ({
+    default: m.XenobiologyPage,
+  }))
+);
 const CommoditiesPage = lazy(() =>
   import("./components/commodities/CommoditiesPage").then((m) => ({
     default: m.CommoditiesPage,
@@ -787,6 +792,7 @@ export function App() {
                     </div>
                   </div>
                 )}
+                {activeView === "xenobiology" && <XenobiologyPage />}
                 {activeView === "commodities" && <CommoditiesPage />}
                 {activeView === "carriers" && <CarrierStagingPage />}
                 {activeView === "missions" && <MissionsPage />}

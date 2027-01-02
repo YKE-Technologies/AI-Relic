@@ -34,6 +34,7 @@ export const VALID_NAV_SECTIONS: readonly NavSection[] = [
   "field_manual",
   "mining",
   "engineering",
+  "xenobiology",
   "commodities",
   "carriers",
   "factions",
@@ -86,7 +87,7 @@ export const KNOWN_PAGE_SUB_TABS: Readonly<Record<string, readonly string[]>> = 
   factions: ["roster", "conflicts", "states"],
   missions: ["active", "history", "bgs"],
   trade: ["desk", "book", "treasury", "macro"],
-  squadron: ["initiatives", "chronicle", "charter", "contributions"],
+  squadron: ["initiatives", "events", "chronicle", "charter", "contributions"],
   commodities: ["commodities", "modules", "ships"],
   profile: ["loadout", "career", "hangar", "kit_crew", "security", "my_profile", "roster"],
   // Plan 53 F4: the roster page only shows the roster; profile panes live on "profile".

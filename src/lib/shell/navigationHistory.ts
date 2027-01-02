@@ -296,6 +296,7 @@ const VIEW_LABELS: Record<NavSection, string> = {
   trade: "Trade Desk",
   mining: "Mining",
   engineering: "Engineering",
+  xenobiology: "Xenobiology",
   economy: "System Economy",
   factions: "Factions",
   territory: "Territory",

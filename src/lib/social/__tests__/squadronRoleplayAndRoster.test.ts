@@ -36,9 +36,10 @@ describe("Plan 87 — YKE Technologies Corporate Divisions, Initiatives & Roster
     expect(full.remaining).toBe(0);
   });
 
-  it("exposes all 4 Squadron sub-tabs through the Control Bridge registry", () => {
+  it("exposes all 5 Squadron sub-tabs through the Control Bridge registry", () => {
     expect(KNOWN_PAGE_SUB_TABS.squadron).toEqual([
       "initiatives",
+      "events",
       "chronicle",
       "charter",
       "contributions",

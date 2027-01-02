@@ -6,7 +6,7 @@
 -- Flight Chronicle AAR links, plus opt-in per-pilot contribution & check-in tables.
 -- =============================================================================
 
-ALTER TABLE public.squadron_events
+ALTER TABLE public.ytec_squadron_events
   ADD COLUMN IF NOT EXISTS code TEXT,
   ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'scheduled'
     CHECK (status IN ('draft', 'scheduled', 'live', 'completed', 'cancelled')),
@@ -19,12 +19,12 @@ ALTER TABLE public.squadron_events
   ADD COLUMN IF NOT EXISTS aar_log_id TEXT,
   ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
 
-ALTER TABLE public.squadron_event_rsvps
+ALTER TABLE public.ytec_event_rsvps
   ADD COLUMN IF NOT EXISTS role_slot TEXT,
   ADD COLUMN IF NOT EXISTS ship_name TEXT;
 
 CREATE TABLE IF NOT EXISTS public.squadron_event_contributions (
-  event_id TEXT NOT NULL REFERENCES public.squadron_events(id) ON DELETE CASCADE,
+  event_id TEXT NOT NULL REFERENCES public.ytec_squadron_events(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   module_id TEXT NOT NULL CHECK (
     module_id IN ('hauling', 'mining', 'engineering', 'trade', 'expedition', 'bgs_missions', 'roleplay')
@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS public.squadron_event_contributions (
 );
 
 CREATE TABLE IF NOT EXISTS public.squadron_event_checkins (
-  event_id TEXT NOT NULL REFERENCES public.squadron_events(id) ON DELETE CASCADE,
+  event_id TEXT NOT NULL REFERENCES public.ytec_squadron_events(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   waypoint_seq INTEGER NOT NULL CHECK (waypoint_seq >= 1),
   cmdr_name TEXT NOT NULL DEFAULT 'Commander',
@@ -47,8 +47,8 @@ CREATE TABLE IF NOT EXISTS public.squadron_event_checkins (
   PRIMARY KEY (event_id, user_id, waypoint_seq)
 );
 
-CREATE INDEX IF NOT EXISTS idx_squadron_events_status_starts
-  ON public.squadron_events (status, starts_at ASC);
+CREATE INDEX IF NOT EXISTS idx_ytec_squadron_events_status_starts
+  ON public.ytec_squadron_events (status, starts_at ASC);
 
 CREATE INDEX IF NOT EXISTS idx_squadron_event_contributions_event
   ON public.squadron_event_contributions (event_id, module_id);

@@ -1,3 +1,4 @@
+mod barnacles;
 mod bgs;
 mod social;
 mod types;
@@ -22,6 +23,7 @@ mod events;
 mod highlights;
 mod schema;
 
+pub use barnacles::*;
 pub use bgs::*;
 pub use social::*;
 pub use types::*;
