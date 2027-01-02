@@ -10,11 +10,14 @@ import {
 import { subscribeBackfillProgress } from "../../lib/ipc";
 import { useAppStore } from "../../store/appStore";
 import { useToastStore } from "../../store/toastStore";
+import { IS_AI_CORE_BUILD } from "../../lib/buildFlags";
 import { CockpitIncidentPanel, CockpitStripChips } from "./CockpitIncidentPanel";
 import { AiGate } from "../ai/AiGate";
-const NadirBriefPill = lazy(() =>
-  import("../ai/NadirBriefPill").then((m) => ({ default: m.NadirBriefPill }))
-);
+const NadirBriefPill = IS_AI_CORE_BUILD
+  ? lazy(() =>
+      import("../ai/NadirBriefPill").then((m) => ({ default: m.NadirBriefPill }))
+    )
+  : null;
 
 /**
  * Plan 31 — shell-wide glanceable flight & hauling status strip.
@@ -400,11 +403,13 @@ export function FlightStatusStrip() {
       {incidentsOpen && <CockpitIncidentPanel onClose={() => setIncidentsOpen(false)} />}
 
       {/* Plan 35 M35.2 — quiet ambient brief pill (AI-only, behind <AiGate>) */}
-      <AiGate>
-        <Suspense fallback={null}>
-          <NadirBriefPill compact={compact} />
-        </Suspense>
-      </AiGate>
+      {IS_AI_CORE_BUILD && NadirBriefPill && (
+        <AiGate>
+          <Suspense fallback={null}>
+            <NadirBriefPill compact={compact} />
+          </Suspense>
+        </AiGate>
+      )}
 
       <button
         type="button"

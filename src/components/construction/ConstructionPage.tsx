@@ -1,7 +1,6 @@
 import { useMemo } from "react";
 import { ArrowUpRight, BookOpen, Compass, Hammer, History, Truck } from "lucide-react";
 import { evaluateConstructionPlan } from "../../lib/trailblazers/planner";
-import { applyPageSubTab } from "../../lib/bridge/controlBridge";
 import { useBridgeSubTab } from "../../lib/bridge/useBridgeSubTab";
 import { summarizeConstructionCounts } from "../../lib/construction/constructionSummary";
 import { usePersistedSubTab } from "../../lib/shell/subTabMemory";
@@ -263,11 +262,8 @@ export function ConstructionPage() {
                 })}
                 <button
                   type="button"
-                  title="Open Field Manual in Lore Archive"
-                  onClick={() => {
-                    applyPageSubTab("archive", "field_manual");
-                    setActiveView("archive");
-                  }}
+                  title="Open Trailblazers Field Manual"
+                  onClick={() => setActiveView("field_manual")}
                   className="px-3 py-1.5 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors border-b-2 border-transparent text-ink-secondary hover:text-ink hover:bg-surface-elevated/60"
                 >
                   <BookOpen className="w-3.5 h-3.5 text-ink-secondary" />

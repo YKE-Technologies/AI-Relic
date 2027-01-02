@@ -202,6 +202,7 @@ export function UiCaptureAnnotatorModal({
   const [pendingTextPos, setPendingTextPos] = useState<Point | null>(null);
   const [textInput, setTextInput] = useState("");
   const [userNotes, setUserNotes] = useState("");
+  const [reviewStatus, setReviewStatus] = useState<"open" | "shipped">("open");
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
@@ -256,15 +257,20 @@ export function UiCaptureAnnotatorModal({
               userNotes?: string;
               annotations?: AnnotationItem[];
             };
-            setUserNotes(typeof parsed.userNotes === "string" ? parsed.userNotes : "");
+            const rawNotes = typeof parsed.userNotes === "string" ? parsed.userNotes : "";
+            const isShipped = /^\[SHIPPED\]\s*/i.test(rawNotes);
+            setReviewStatus(isShipped ? "shipped" : "open");
+            setUserNotes(rawNotes.replace(/^\[(SHIPPED|OPEN)\]\s*/i, ""));
             setAnnotations(
               Array.isArray(parsed.annotations) ? parsed.annotations : []
             );
           } catch {
+            setReviewStatus("open");
             setUserNotes("");
             setAnnotations([]);
           }
         } else {
+          setReviewStatus("open");
           setUserNotes("");
           setAnnotations([]);
         }
@@ -432,23 +438,27 @@ export function UiCaptureAnnotatorModal({
       }
 
       const dataUrl = offscreen.toDataURL("image/png");
-      const trimmedNote = userNotes.trim();
+      const trimmedBody = userNotes.trim();
+      const stampedNote =
+        reviewStatus === "shipped"
+          ? `[SHIPPED]${trimmedBody ? ` ${trimmedBody}` : ""}`
+          : trimmedBody;
       await saveUiReviewAnnotation(
         detail.stem,
         dataUrl,
         JSON.stringify(annotations),
-        trimmedNote
+        stampedNote
       );
 
       // Keep ui-captures/DEV_NOTES.md indexed with every annotated screenshot note
       // so all page notes + image links can be reviewed together in the next session.
-      if (trimmedNote && lastLoggedNoteByStemRef.current[detail.stem] !== trimmedNote) {
+      if (stampedNote && lastLoggedNoteByStemRef.current[detail.stem] !== stampedNote) {
         const currentItem = items.find((i) => i.stem === detail.stem);
         const pageLabel = currentItem?.viewName || activeView || "capture";
-        const ctxLine = `Annotated Screenshot: ui-captures/${detail.stem}_annotated.png · Drawings: ${annotations.length}`;
+        const ctxLine = `Annotated Screenshot (${reviewStatus.toUpperCase()}): ui-captures/${detail.stem}_annotated.png · Drawings: ${annotations.length}`;
         try {
-          await appendDevNote(pageLabel, ctxLine, trimmedNote);
-          lastLoggedNoteByStemRef.current[detail.stem] = trimmedNote;
+          await appendDevNote(pageLabel, ctxLine, stampedNote);
+          lastLoggedNoteByStemRef.current[detail.stem] = stampedNote;
         } catch {
           // Non-fatal: sidecar JSON + annotated PNG are already saved.
         }
@@ -460,8 +470,8 @@ export function UiCaptureAnnotatorModal({
       await refreshList(detail.stem);
       useToastStore.getState().pushSimpleToast({
         title: "Annotated Snapshot Saved",
-        detail: trimmedNote
-          ? `Saved ${detail.stem}_annotated.png + page note to ui-captures/ & DEV_NOTES.md.`
+        detail: stampedNote
+          ? `Saved ${detail.stem}_annotated.png (${reviewStatus.toUpperCase()}) + page note to ui-captures/ & DEV_NOTES.md.`
           : `Saved ${detail.stem}_annotated.png to ui-captures/.`,
         severity: "success",
         durationMs: 3000,
@@ -476,7 +486,7 @@ export function UiCaptureAnnotatorModal({
     } finally {
       setSaving(false);
     }
-  }, [detail, annotations, userNotes, saving, refreshList, items, activeView]);
+  }, [detail, annotations, userNotes, reviewStatus, saving, refreshList, items, activeView]);
 
   useEffect(() => {
     if (!open) return;
@@ -547,6 +557,23 @@ export function UiCaptureAnnotatorModal({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {detail && (
+            <button
+              type="button"
+              onClick={() => {
+                setReviewStatus((prev) => (prev === "shipped" ? "open" : "shipped"));
+                setDirty(true);
+              }}
+              title="Toggle whether this annotated capture is still OPEN or already SHIPPED"
+              className={`px-2.5 py-1 border text-caption uppercase inline-flex items-center gap-1 cursor-pointer ${
+                reviewStatus === "shipped"
+                  ? "border-status-complete/65 bg-status-complete/15 text-status-complete"
+                  : "border-status-active/55 bg-status-active/12 text-status-active"
+              }`}
+            >
+              <span>{reviewStatus === "shipped" ? "Shipped" : "Open"}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void handleSave()}

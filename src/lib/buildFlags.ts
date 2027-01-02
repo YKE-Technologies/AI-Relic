@@ -45,18 +45,36 @@ export function resolveBuildFlags(env: BuildFlagEnv): ResolvedBuildFlags {
   return { aiCoreBuild, devBridgeBuild, profile };
 }
 
-const ACTIVE_ENV: BuildFlagEnv =
-  typeof import.meta !== "undefined" && import.meta.env
-    ? (import.meta.env as unknown as BuildFlagEnv)
-    : {};
-
-export const BUILD_FLAGS = resolveBuildFlags(ACTIVE_ENV);
-
 /** True ONLY when explicitly compiled with `VITE_ENABLE_AI_CORE=true` (lab builds). */
-export const IS_AI_CORE_BUILD: boolean = BUILD_FLAGS.aiCoreBuild;
+export const IS_AI_CORE_BUILD: boolean =
+  typeof __AI_CORE_ENABLED__ !== "undefined"
+    ? __AI_CORE_ENABLED__
+    : resolveBuildFlags(
+        typeof import.meta !== "undefined" && import.meta.env
+          ? (import.meta.env as unknown as BuildFlagEnv)
+          : {}
+      ).aiCoreBuild;
 
 /** True in `tauri dev` (`import.meta.env.DEV`) or when `VITE_ENABLE_DEV_BRIDGE=true`. */
-export const IS_DEV_BRIDGE_BUILD: boolean = BUILD_FLAGS.devBridgeBuild;
+export const IS_DEV_BRIDGE_BUILD: boolean =
+  typeof __DEV_BRIDGE_ENABLED__ !== "undefined"
+    ? __DEV_BRIDGE_ENABLED__
+    : resolveBuildFlags(
+        typeof import.meta !== "undefined" && import.meta.env
+          ? (import.meta.env as unknown as BuildFlagEnv)
+          : {}
+      ).devBridgeBuild;
 
 /** Active compile-time profile (`"main"` | `"dev"` | `"lab"`). */
-export const APP_BUILD_PROFILE: AppBuildProfile = BUILD_FLAGS.profile;
+export const APP_BUILD_PROFILE: AppBuildProfile =
+  IS_AI_CORE_BUILD && IS_DEV_BRIDGE_BUILD
+    ? "lab"
+    : IS_DEV_BRIDGE_BUILD
+      ? "dev"
+      : "main";
+
+export const BUILD_FLAGS: ResolvedBuildFlags = {
+  aiCoreBuild: IS_AI_CORE_BUILD,
+  devBridgeBuild: IS_DEV_BRIDGE_BUILD,
+  profile: APP_BUILD_PROFILE,
+};

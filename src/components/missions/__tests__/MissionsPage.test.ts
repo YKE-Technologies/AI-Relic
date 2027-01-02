@@ -88,7 +88,7 @@ describe("Plan 76: Dedicated Missions Tab", () => {
     expect(navRailSrc).toContain('{ id: "passengers", label: "Passengers"');
     expect(navRailSrc).toContain('{ id: "commodities", label: "Commodities"');
     const loreArchiveIdx = navRailSrc.indexOf('label: "Lore Archive"');
-    const wikiIdx = navRailSrc.indexOf('{ id: "wiki", label: "Encyclopedia"');
+    const wikiIdx = navRailSrc.indexOf('{ id: "wiki", label: "Galactic Wiki"');
     expect(loreArchiveIdx).toBeGreaterThan(-1);
     expect(wikiIdx).toBeGreaterThan(loreArchiveIdx);
   });

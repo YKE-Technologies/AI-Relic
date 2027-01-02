@@ -27,6 +27,10 @@ import {
   updateUserProfile,
 } from "../../lib/ipc";
 import {
+  estimateDepotTrips,
+  formatDepotTripsBadge,
+} from "../../lib/construction/tripEstimator";
+import {
   aggregateActiveDepots,
   computeNetDepotDeficits,
   inferDepotBuildType,
@@ -1139,6 +1143,11 @@ export function HaulingTab({
               );
               const depotRequired = rawRows.reduce((a, r) => a + r.required, 0);
               const depotDeficit = rawRows.reduce((a, r) => a + r.netDeficit, 0);
+              const depotTrips = estimateDepotTrips(
+                depotRemaining,
+                depotDeficit,
+                shipCapacity
+              );
               const depotShipMatch = rawRows.reduce(
                 (a, r) => a + Math.min(r.rawRemaining, r.inShipCargo),
                 0
@@ -1275,6 +1284,14 @@ export function HaulingTab({
                             >
                               {hostBody.name}
                             </button>
+                          )}
+                          {depotTrips.rawTrips > 0 && (
+                            <span
+                              title={`Estimated landings remaining using ${activeShipHold?.label ?? `active cargo hold (${depotTrips.capacity}t)`}`}
+                              className="px-1.5 py-0.5 text-caption font-mono-tabular border border-hairline bg-surface-canvas text-ink-secondary"
+                            >
+                              {formatDepotTripsBadge(depotTrips)}
+                            </span>
                           )}
                           {minimized && rawRows.length > 0 && (
                             <span

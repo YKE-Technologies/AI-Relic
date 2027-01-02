@@ -8,7 +8,6 @@
 
 import { useMemo } from "react";
 import { ArrowUpRight, BookOpen, Compass, Truck } from "lucide-react";
-import { applyPageSubTab } from "../../lib/bridge/controlBridge";
 import { evaluateConstructionPlan } from "../../lib/trailblazers/planner";
 import { summarizeConstructionCounts } from "../../lib/construction/constructionSummary";
 import { deriveStagedBlueprintsAwaitingDepot } from "../../lib/construction/pipeline";
@@ -103,10 +102,7 @@ export function PlanningPage() {
 
               <button
                 type="button"
-                onClick={() => {
-                  applyPageSubTab("archive", "field_manual");
-                  setActiveView("archive");
-                }}
+                onClick={() => setActiveView("field_manual")}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 border border-hairline bg-surface-canvas text-ink-secondary hover:text-ink uppercase cursor-pointer"
               >
                 <BookOpen className="w-3.5 h-3.5" />

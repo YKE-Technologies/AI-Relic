@@ -124,7 +124,7 @@ const PRIMARY_GROUPS: NavGroup[] = [
     label: "Lore Archive",
     items: [
       { id: "timeline", label: "Timeline", icon: Clock },
-      { id: "wiki", label: "Encyclopedia", icon: Library },
+      { id: "wiki", label: "Galactic Wiki", icon: Library },
       { id: "galnet", label: "GalNet", icon: Newspaper },
       { id: "corporations", label: "Corporations", icon: Landmark },
       { id: "codex", label: "Codex", icon: BookOpen },

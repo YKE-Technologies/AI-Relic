@@ -216,7 +216,7 @@ export function WikiEncyclopediaPage() {
         <div className="min-w-0">
           <h1 className="text-base font-display font-semibold text-ink flex items-center gap-2">
             <BookOpen className="w-4 h-4 text-accent-hi shrink-0" />
-            <span>Galactic Encyclopedia</span>
+            <span>Galactic Wiki</span>
             {bundle && (
               <span className="text-micro font-mono-tabular uppercase tracking-[0.14em] text-ink-tertiary">
                 · {bundle.totalArticles.toLocaleString()} articles ({bundle.loreCount.toLocaleString()} lore · {bundle.referenceCount.toLocaleString()} reference)

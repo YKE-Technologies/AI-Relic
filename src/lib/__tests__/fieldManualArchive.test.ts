@@ -84,22 +84,22 @@ describe("Plan 70: Move Field Manual from Construction to Lore Archive", () => {
     ).toBe("planning");
   });
 
-  it("wires Field Manual into LoreArchivePage and links from ConstructionPage", () => {
+  it("routes Field Manual as a dedicated top-level view linked from PlanningPage and ConstructionPage", () => {
     const root = resolve(process.cwd(), "src");
-    const archiveSrc = readFileSync(
-      resolve(root, "components/archive/LoreArchivePage.tsx"),
+    const appSrc = readFileSync(resolve(root, "App.tsx"), "utf8");
+    const planningSrc = readFileSync(
+      resolve(root, "components/construction/PlanningPage.tsx"),
       "utf8"
     );
     const constructionSrc = readFileSync(
       resolve(root, "components/construction/ConstructionPage.tsx"),
       "utf8"
     );
-    expect(archiveSrc).toContain('"field_manual"');
-    expect(archiveSrc).toContain("FieldManualTab");
+    expect(appSrc).toContain('activeView === "field_manual"');
+    expect(appSrc).toContain("FieldManualRoute");
     expect(constructionSrc).not.toContain('id: "manual"');
     expect(constructionSrc).not.toContain('subTab === "manual"');
-    expect(constructionSrc).toContain(
-      'applyPageSubTab("archive", "field_manual")'
-    );
+    expect(constructionSrc).toContain('setActiveView("field_manual")');
+    expect(planningSrc).toContain('setActiveView("field_manual")');
   });
 });

@@ -4,9 +4,20 @@ import tailwindcss from "@tailwindcss/vite";
 
 const host = process.env.TAURI_DEV_HOST;
 
-export default defineConfig({
-  plugins: [react(), tailwindcss()],
-  clearScreen: false,
+export default defineConfig(({ mode }) => {
+  const isTruthy = (v: string | undefined) =>
+    ["1", "true", "yes", "on"].includes((v ?? "").trim().toLowerCase());
+  const enableAiCore = isTruthy(process.env.VITE_ENABLE_AI_CORE);
+  const enableDevBridge =
+    mode === "development" || isTruthy(process.env.VITE_ENABLE_DEV_BRIDGE);
+
+  return {
+    plugins: [react(), tailwindcss()],
+    define: {
+      __AI_CORE_ENABLED__: JSON.stringify(enableAiCore),
+      __DEV_BRIDGE_ENABLED__: JSON.stringify(enableDevBridge),
+    },
+    clearScreen: false,
   build: {
     chunkSizeWarningLimit: 600,
     rollupOptions: {
@@ -65,4 +76,5 @@ export default defineConfig({
       ],
     },
   },
+  };
 });
