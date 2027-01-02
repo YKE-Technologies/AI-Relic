@@ -10,6 +10,7 @@ import {
   RotateCw,
   StickyNote,
   Trash2,
+  Type,
   Wrench,
   X,
 } from "lucide-react";
@@ -28,6 +29,7 @@ import {
 } from "../../lib/dev/layoutXray";
 import { getAppContextSnapshot } from "../../lib/telemetry/appContext";
 import { subscribeCaptureHide } from "../../lib/bridge/controlBridge";
+import { IS_DEV_BRIDGE_BUILD } from "../../lib/buildFlags";
 import { useAppStore } from "../../store/appStore";
 import { useToastStore } from "../../store/toastStore";
 
@@ -42,6 +44,14 @@ const LayoutXrayOverlay = lazy(() =>
     default: m.LayoutXrayOverlay,
   }))
 );
+
+const FontAuditionLabModal = IS_DEV_BRIDGE_BUILD
+  ? lazy(() =>
+      import("./FontAuditionLabModal").then((m) => ({
+        default: m.FontAuditionLabModal,
+      }))
+    )
+  : null;
 
 const DEV_WIDGET_POS_KEY = "airelic.devWidget.pos.v1";
 const DEV_WIDGET_MARGIN_X = 8;
@@ -260,6 +270,7 @@ export function DevFloatingWidget() {
   const [snapSaved, setSnapSaved] = useState(false);
   const [annotatorOpen, setAnnotatorOpen] = useState(false);
   const [annotatorStem, setAnnotatorStem] = useState<string | null>(null);
+  const [fontLabOpen, setFontLabOpen] = useState(false);
   const [xrayOn, setXrayOn] = useState(() => isLayoutXrayEnabled());
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState("");
@@ -690,6 +701,19 @@ export function DevFloatingWidget() {
                   {xrayOn ? "ON" : "OFF"}
                 </span>
               </button>
+              {FontAuditionLabModal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExpanded(false);
+                    setFontLabOpen(true);
+                  }}
+                  className="w-full px-2.5 py-1.5 text-left text-ink hover:bg-surface-hover hover:text-accent-hi flex items-center gap-2 cursor-pointer"
+                >
+                  <Type className="w-3.5 h-3.5 text-accent-hi" />
+                  <span>Font Audition Lab</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -801,6 +825,15 @@ export function DevFloatingWidget() {
             activeView={activeView}
             onClose={() => setAnnotatorOpen(false)}
             onRequestCaptureNow={() => handleUiSnapshot(true)}
+          />
+        </Suspense>
+      )}
+
+      {fontLabOpen && FontAuditionLabModal && (
+        <Suspense fallback={null}>
+          <FontAuditionLabModal
+            open={fontLabOpen}
+            onClose={() => setFontLabOpen(false)}
           />
         </Suspense>
       )}
