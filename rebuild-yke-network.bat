@@ -38,12 +38,14 @@ if errorlevel 1 (
 set "SKIP_TESTS=0"
 set "LAB_BUILD=0"
 set "PUBLISH_MODE=prompt"
+set "TAURI_BUNDLES="
 :parse_args
 if "%~1"=="" goto args_done
 if /I "%~1"=="--skip-tests" set "SKIP_TESTS=1"
 if /I "%~1"=="--lab" set "LAB_BUILD=1"
 if /I "%~1"=="--publish" set "PUBLISH_MODE=auto"
 if /I "%~1"=="--no-publish" set "PUBLISH_MODE=skip"
+if /I "%~1"=="--nsis-only" set "TAURI_BUNDLES=--bundles nsis"
 shift
 goto parse_args
 :args_done
@@ -85,7 +87,7 @@ if "%TAURI_SIGNING_PRIVATE_KEY%"=="" if exist "%USERPROFILE%\.tauri\yke-network.
 )
 echo [2/2] Building production bundle + standalone Windows executable (tauri build)...
 set "CI=true"
-call npm.cmd run tauri build %TAURI_FEATURES%
+call npm.cmd run tauri build %TAURI_BUNDLES% %TAURI_FEATURES%
 set "BUILD_RC=%ERRORLEVEL%"
 set "CI="
 if not "%BUILD_RC%"=="0" (

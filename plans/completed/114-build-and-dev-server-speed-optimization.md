@@ -1,7 +1,7 @@
 ---
 id: "114"
 title: "Build & Dev Server Speed Optimization (Cargo Profiles, Linker, Target Hygiene & Vite/Tailwind Scoping)"
-status: planned
+status: done
 target_version: "v2.1"
 priority: P1
 ai_connectivity: none

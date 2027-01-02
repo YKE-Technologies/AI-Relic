@@ -243,6 +243,18 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react(), tailwindcss(), devFontPackPlugin()],
+    optimizeDeps: {
+      include: [
+        "react",
+        "react-dom",
+        "zustand",
+        "lucide-react",
+        "three",
+        "@tauri-apps/api/core",
+        "@tauri-apps/api/event",
+        "@tauri-apps/api/window",
+      ],
+    },
     define: {
       __AI_CORE_ENABLED__: JSON.stringify(enableAiCore),
       __DEV_BRIDGE_ENABLED__: JSON.stringify(enableDevBridge),
@@ -304,6 +316,9 @@ export default defineConfig(({ mode }) => {
         "**/ui-captures/**",
         "**/.continue/**",
         "**/.temp/**",
+        "**/plans/**",
+        "**/supabase/**",
+        "**/dist/**",
       ],
     },
   },

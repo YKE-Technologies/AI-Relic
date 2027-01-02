@@ -1,0 +1,3 @@
+# Plan 114: Smooth 16 GB RAM build headroom for all cargo / tauri dev / tauri build runs.
+[build]
+jobs = 4

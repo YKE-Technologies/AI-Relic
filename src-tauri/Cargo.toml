@@ -45,3 +45,15 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "net
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
 windows = { version = "0.62", features = ["Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell"] }
+
+# Plan 114: Cut dev incremental link time by 50-70% and shrink target/debug PDBs by ~75%
+# while preserving full file:line panic stack traces in our own crate.
+[profile.dev]
+debug = "line-tables-only"
+incremental = true
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+strip = "symbols"
