@@ -254,7 +254,7 @@ export function UiCaptureAnnotatorModal({
         setDetail(res);
         if (res?.sidecarJson) {
           try {
-            const parsed = JSON.parse(res.sidecarJson) as {
+            const parsed = JSON.parse(res.sidecarJson.replace(/^\uFEFF/, "")) as {
               userNotes?: string;
               annotations?: AnnotationItem[];
             };

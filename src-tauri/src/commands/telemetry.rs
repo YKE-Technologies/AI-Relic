@@ -478,7 +478,7 @@ pub fn list_sound_packs() -> Result<Vec<SoundPackInfo>, String> {
         let mut description: Option<String> = None;
         let meta_path = path.join("pack.json");
         if let Ok(raw) = std::fs::read_to_string(&meta_path) {
-            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(raw.trim_start_matches('\u{feff}')) {
                 if let Some(n) = val.get("name").and_then(|v| v.as_str()) {
                     if !n.trim().is_empty() {
                         name = n.trim().to_string();
@@ -741,7 +741,7 @@ pub async fn list_ui_review_snapshots() -> Result<Vec<UiReviewSnapshotInfo>, Str
         let mut annotation_count = 0usize;
 
         if let Ok(raw) = std::fs::read_to_string(&meta_path) {
-            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(raw.trim_start_matches('\u{feff}')) {
                 if let Some(av) = val.get("activeView").and_then(|v| v.as_str()) {
                     if !av.is_empty() {
                         view_name = av.to_string();
@@ -842,7 +842,7 @@ pub fn save_ui_review_annotation(
     let meta_path = dir.join(format!("{stem}.json"));
     let mut meta: serde_json::Value = std::fs::read_to_string(&meta_path)
         .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
+        .and_then(|s| serde_json::from_str(s.trim_start_matches('\u{feff}')).ok())
         .unwrap_or_else(|| serde_json::json!({}));
 
     if let Some(obj) = meta.as_object_mut() {
