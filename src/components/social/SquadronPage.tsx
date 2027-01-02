@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import {
   Award,
   BookOpen,
+  Calendar,
   Check,
   Compass,
   Flag,
@@ -47,11 +48,13 @@ import { CorporationContributionPanel } from "./CorporationContributionPanel";
 import { hasYtecCapability } from "../../lib/auth/roles";
 import { MemberApprovalsPanel } from "./MemberApprovalsPanel";
 import { SquadronInitiativesPanel } from "./SquadronInitiativesPanel";
+import { SquadronEventsHub } from "./SquadronEventsHub";
 import { FlightChroniclePanel } from "./FlightChroniclePanel";
 
-export type SquadronSubTab = "initiatives" | "chronicle" | "charter" | "contributions";
+export type SquadronSubTab = "initiatives" | "events" | "chronicle" | "charter" | "contributions";
 const SQUADRON_TABS: readonly SquadronSubTab[] = [
   "initiatives",
+  "events",
   "chronicle",
   "charter",
   "contributions",
@@ -518,9 +521,15 @@ export function SquadronPage() {
               [
                 {
                   id: "initiatives",
-                  label: "Initiatives & Events",
+                  label: "Initiatives",
                   count: roleplay.activeInitiativeCount,
                   icon: Target,
+                },
+                {
+                  id: "events",
+                  label: "Events",
+                  count: roleplay.events.length,
+                  icon: Calendar,
                 },
                 {
                   id: "chronicle",
@@ -591,6 +600,13 @@ export function SquadronPage() {
               setChronicleInitId(initId);
               setSubTab("chronicle");
             }}
+          />
+        )}
+
+        {subTab === "events" && (
+          <SquadronEventsHub
+            cmdrName={activeProfile?.cmdrName ?? snapshot?.pilot.cmdrName ?? "Commander"}
+            onAarCreated={reloadRoleplay}
           />
         )}
 

@@ -32,6 +32,7 @@ import { ActiveShipCargoBar } from "./ActiveShipCargoBar";
 import { ConstructionTimelineTab } from "./ConstructionTimelineTab";
 import { DockedMarketProvider } from "./DockedMarketContext";
 import { DockedStationBanner } from "./DockedStationBanner";
+import { ActiveEventBanner } from "../social/ActiveEventBanner";
 import { HaulingTab } from "./HaulingTab";
 
 type HaulingSubTab = "depots" | "timeline";
@@ -178,6 +179,7 @@ export function HaulingPage() {
   return (
     <DockedMarketProvider refreshKey={snapshot}>
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-surface-canvas">
+        <ActiveEventBanner domain="hauling" />
         <header className="border-b border-hairline bg-surface-panel/95 px-5 lg:px-7 pt-3.5 shrink-0">
           <div className="max-w-[1680px] mx-auto w-full space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-3">

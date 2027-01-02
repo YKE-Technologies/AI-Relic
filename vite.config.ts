@@ -90,6 +90,7 @@ function inferPlanJumpTargets(planNum: number, body: string): Array<{ label: str
     93: [{ label: "Galactic Wiki", view: "wiki" }, { label: "Corporations", view: "corporations" }, { label: "GalNet", view: "galnet" }],
     92: [{ label: "Keybinds & Nav", settingsTab: "keybinds" }, { label: "Appearance", settingsTab: "appearance" }, { label: "Local Directories", settingsTab: "general" }],
     91: [{ label: "Appearance Studio", settingsTab: "appearance" }],
+    90: [{ label: "Squadron Events Hub", view: "squadron" }, { label: "Hauling Banner", view: "hauling" }],
     89: [{ label: "Discord Relay Console", settingsTab: "cloud" }],
   };
   if (byPlan[planNum]) return byPlan[planNum];

@@ -7,3 +7,4 @@ export * from "./telemetry";
 export * from "./archive";
 export * from "./journalSuites";
 export * from "./discordRelay";
+export * from "./events";

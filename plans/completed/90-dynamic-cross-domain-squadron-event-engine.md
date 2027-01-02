@@ -1,7 +1,7 @@
 ---
 id: "90"
 title: "Dynamic Cross-Domain Squadron Event Engine: Multi-Module Ops, Waypoint Expeditions & Live App Integration"
-status: planned
+status: done
 target_version: "v2.1+"
 priority: p1
 ai_connectivity: none
@@ -10,9 +10,16 @@ depends_on:
   - "[[87-ytec-corporate-roleplay-initiatives-chronicles-and-profile-overhaul]]"
   - "[[89-ytec-discord-relay-galnet-and-ops-dispatch]]"
   - "[[84-galactic-map-rebuild-lifetime-flight-history-and-rte-engine]]"
-shipped_modules: []
+shipped_modules:
+  - "supabase/migrations/0017_event_engine.sql"
+  - "src-tauri/src/db/events.rs"
+  - "src-tauri/src/commands/events.rs"
+  - "src/lib/ipc/events.ts"
+  - "src/lib/social/eventEngine.ts"
+  - "src/components/social/SquadronEventsHub.tsx"
+  - "src/components/social/ActiveEventBanner.tsx"
 tags: [plan, events, squadron, mining, engineering, trade, hauling, expedition, bgs, roleplay]
-updated: 2026-12-30
+updated: 2027-01-02
 ---
 
 > **Antigravity Prompt (Copy-Paste Ready):**

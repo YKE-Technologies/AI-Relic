@@ -420,6 +420,26 @@ fn compute_auto_progress(
                 |r| r.get::<_, i64>(0),
             )
             .unwrap_or(0),
+        "engineering" => conn
+            .query_row(
+                "SELECT COUNT(*) FROM engineer_craft_events
+                 WHERE (?1 IS NULL OR timestamp >= ?1)
+                   AND (?2 IS NULL OR timestamp <= ?2)",
+                params![starts_at, ends_at],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap_or(0),
+        "trade" => conn
+            .query_row(
+                "SELECT COALESCE(SUM(CASE WHEN amount_cr > 0 THEN amount_cr ELSE 0 END), 0)
+                 FROM finance_ledger
+                 WHERE category IN ('market_sell', 'trade')
+                   AND (?1 IS NULL OR timestamp >= ?1)
+                   AND (?2 IS NULL OR timestamp <= ?2)",
+                params![starts_at, ends_at],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap_or(0),
         _ => 0,
     }
 }

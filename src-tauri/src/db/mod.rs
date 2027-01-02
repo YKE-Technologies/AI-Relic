@@ -17,6 +17,7 @@ mod journal_query;
 mod galaxy_journal;
 mod trade_market;
 mod chronicle;
+mod events;
 mod highlights;
 mod schema;
 
@@ -39,6 +40,7 @@ pub use journal_query::*;
 pub use galaxy_journal::*;
 pub use trade_market::*;
 pub use chronicle::*;
+pub use events::*;
 pub use highlights::*;
 pub use schema::*;
 

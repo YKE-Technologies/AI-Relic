@@ -734,6 +734,12 @@ pub fn run() {
             commands::list_discord_routes,
             commands::upsert_discord_route,
             commands::trigger_discord_relay,
+            // Plan 90: Dynamic Cross-Domain Squadron Event Engine.
+            commands::list_squadron_events_full,
+            commands::upsert_squadron_event_full,
+            commands::set_squadron_event_status,
+            commands::set_squadron_event_signup,
+            commands::record_expedition_checkin,
         ])
         .build(tauri::generate_context!())
         .expect("error while building YKE Network Tauri application")
