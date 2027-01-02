@@ -11,82 +11,88 @@ import {
   Users,
 } from "lucide-react";
 import { getWikiArticle, listWikiArticles } from "../../lib/ipc";
+import {
+  extractWikiHeadings,
+  parseWikiInline,
+  parseWikiMarkdown,
+  type WikiBlock,
+} from "../../lib/archive/wikiMarkdown";
 import type { WikiArticleDetail, WikiIndexBundle } from "../../lib/types";
 
 type WikiTierFilter = "" | "lore" | "reference";
 
-function renderInlineBold(text: string): Array<string | { bold: string }> {
-  const parts: Array<string | { bold: string }> = [];
-  const re = /\*\*([^*]+)\*\*/g;
-  let last = 0;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text)) !== null) {
-    if (m.index > last) parts.push(text.slice(last, m.index));
-    parts.push({ bold: m[1] });
-    last = re.lastIndex;
+function InlineWikiText({ text }: { text: string }) {
+  return (
+    <>
+      {parseWikiInline(text).map((seg, i) => {
+        if (seg.kind === "bold") {
+          return (
+            <strong key={i} className="font-semibold text-ink">
+              {seg.text}
+            </strong>
+          );
+        }
+        if (seg.kind === "italic") {
+          return (
+            <em key={i} className="italic text-ink-secondary">
+              {seg.text}
+            </em>
+          );
+        }
+        return <span key={i}>{seg.text}</span>;
+      })}
+    </>
+  );
+}
+
+function headingClass(level: number): string {
+  switch (level) {
+    case 1:
+      return "text-lg font-display font-semibold text-ink border-b border-line-strong pb-1.5 pt-3";
+    case 2:
+      return "text-base font-display font-semibold text-ink border-b border-hairline/70 pb-1 pt-2.5";
+    case 3:
+      return "text-sm font-display font-semibold text-accent-hi pt-2";
+    default:
+      return "text-xs font-mono-tabular uppercase tracking-[0.12em] text-ink-secondary pt-1.5";
   }
-  if (last < text.length) parts.push(text.slice(last));
-  return parts;
 }
 
-function extractSectionHeadings(body: string): Array<{ id: string; level: number; text: string }> {
-  const out: Array<{ id: string; level: number; text: string }> = [];
-  const blocks = body.split(/\n{2,}/);
-  blocks.forEach((rawBlock, idx) => {
-    const hMatch = rawBlock.trim().match(/^(#{2,4})\s+(.+)$/);
-    if (hMatch) {
-      out.push({
-        id: `wiki-sec-${idx}`,
-        level: hMatch[1].length,
-        text: hMatch[2].trim(),
-      });
-    }
-  });
-  return out;
-}
-
-function WikiMarkdownBody({ body }: { body: string }) {
-  const blocks = useMemo(() => body.split(/\n{2,}/), [body]);
+function WikiMarkdownBody({ blocks }: { blocks: readonly WikiBlock[] }) {
   return (
     <div className="space-y-3.5 text-body leading-7 text-ink relic-prose">
-      {blocks.map((rawBlock, idx) => {
-        const block = rawBlock.trim();
-        if (!block) return null;
+      {blocks.map((block, idx) => {
+        if (block.kind === "heading") {
+          return (
+            <h3
+              id={block.id}
+              key={block.id}
+              className={`${headingClass(block.level)} scroll-mt-4`}
+            >
+              {block.text}
+            </h3>
+          );
+        }
 
-        // Markdown pipe table
-        const lines = block.split("\n").map((l) => l.trim());
-        if (
-          lines.length >= 2 &&
-          lines[0].startsWith("|") &&
-          lines[1].startsWith("|") &&
-          lines[1].includes("---")
-        ) {
-          const splitCells = (ln: string) =>
-            ln
-              .replace(/^\|/, "")
-              .replace(/\|$/, "")
-              .split("|")
-              .map((c) => c.trim());
-          const headers = splitCells(lines[0]);
-          const rows = lines.slice(2).filter((l) => l.startsWith("|")).map(splitCells);
+        if (block.kind === "table") {
           return (
             <div key={idx} className="overflow-x-auto border border-hairline">
               <table className="w-full text-left text-xs font-mono-tabular border-collapse">
                 <thead>
                   <tr className="bg-surface-elevated border-b border-hairline text-ink-secondary uppercase text-micro">
-                    {headers.map((h, i) => (
+                    {block.headers.map((h, i) => (
                       <th key={i} className="px-3 py-2 font-semibold">
-                        {h}
+                        <InlineWikiText text={h} />
                       </th>
                     ))}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-hairline/60">
-                  {rows.map((r, rIdx) => (
+                  {block.rows.map((r, rIdx) => (
                     <tr key={rIdx} className="hover:bg-surface-hover/50">
-                      {headers.map((_, cIdx) => (
+                      {block.headers.map((_, cIdx) => (
                         <td key={cIdx} className="px-3 py-1.5 text-ink">
-                          {r[cIdx] ?? ""}
+                          <InlineWikiText text={r[cIdx] ?? ""} />
                         </td>
                       ))}
                     </tr>
@@ -97,38 +103,25 @@ function WikiMarkdownBody({ body }: { body: string }) {
           );
         }
 
-        // Heading
-        const hMatch = block.match(/^(#{2,4})\s+(.+)$/);
-        if (hMatch) {
-          const level = hMatch[1].length;
+        if (block.kind === "list") {
           return (
-            <h3
-              id={`wiki-sec-${idx}`}
-              key={idx}
-              className={`font-display font-semibold text-ink border-b border-hairline/60 pb-1 pt-2 scroll-mt-4 ${
-                level === 2 ? "text-base" : "text-sm text-accent-hi"
-              }`}
-            >
-              {hMatch[2].trim()}
-            </h3>
-          );
-        }
-
-        // Bullet list
-        if (lines.every((l) => l.startsWith("- ") || l.startsWith("* "))) {
-          return (
-            <ul key={idx} className="list-disc pl-5 space-y-1 text-ink">
-              {lines.map((l, li) => (
-                <li key={li}>
-                  {renderInlineBold(l.slice(2)).map((seg, si) =>
-                    typeof seg === "string" ? (
-                      <span key={si}>{seg}</span>
-                    ) : (
-                      <strong key={si} className="font-semibold text-ink">
-                        {seg.bold}
-                      </strong>
-                    )
-                  )}
+            <ul key={idx} className="space-y-1 text-ink">
+              {block.items.map((item, li) => (
+                <li
+                  key={li}
+                  className="flex items-start gap-2"
+                  style={{ paddingLeft: `${item.depth * 1.15}rem` }}
+                >
+                  <span
+                    className={`mt-2.5 w-1.5 h-1.5 shrink-0 ${
+                      item.depth === 0
+                        ? "bg-accent/75 rounded-full"
+                        : "border border-ink-tertiary rounded-full"
+                    }`}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <InlineWikiText text={item.text} />
+                  </span>
                 </li>
               ))}
             </ul>
@@ -136,16 +129,8 @@ function WikiMarkdownBody({ body }: { body: string }) {
         }
 
         return (
-          <p key={idx} className="whitespace-pre-wrap">
-            {renderInlineBold(block).map((seg, si) =>
-              typeof seg === "string" ? (
-                <span key={si}>{seg}</span>
-              ) : (
-                <strong key={si} className="font-semibold text-ink">
-                  {seg.bold}
-                </strong>
-              )
-            )}
+          <p key={idx}>
+            <InlineWikiText text={block.text} />
           </p>
         );
       })}
@@ -214,9 +199,14 @@ export function WikiEncyclopediaPage() {
     setSelectedSlug(slug);
   };
 
-  const sectionHeadings = useMemo(
-    () => (article ? extractSectionHeadings(article.body) : []),
+  const parsedBlocks = useMemo(
+    () => (article ? parseWikiMarkdown(article.body) : []),
     [article]
+  );
+
+  const sectionHeadings = useMemo(
+    () => extractWikiHeadings(parsedBlocks),
+    [parsedBlocks]
   );
 
   return (
@@ -378,7 +368,7 @@ export function WikiEncyclopediaPage() {
                 )}
               </div>
 
-              <WikiMarkdownBody body={article.body} />
+              <WikiMarkdownBody blocks={parsedBlocks} />
 
               {/* Extracted Primary & External References */}
               {article.references.length > 0 && (
