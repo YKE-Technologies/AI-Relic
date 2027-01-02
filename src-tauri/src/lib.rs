@@ -390,6 +390,46 @@ pub fn run() {
                 });
             }
 
+            // Dev-only window/taskbar icon (`src-tauri/icons/dev-icon.png`) so the dev server
+            // instance is visually unmistakable from the installed production YKE Network app.
+            #[cfg(debug_assertions)]
+            if let Some(main_win) = app.get_webview_window("main") {
+                let _ = main_win.set_title("YKE Network [DEV]");
+                let mut decoder = png::Decoder::new(std::io::Cursor::new(include_bytes!(
+                    "../icons/dev-icon.png"
+                )));
+                decoder.set_transformations(
+                    png::Transformations::EXPAND | png::Transformations::STRIP_16,
+                );
+                if let Ok(mut reader) = decoder.read_info() {
+                    if let Some(buf_len) = reader.output_buffer_size() {
+                        let mut buf = vec![0u8; buf_len];
+                        if let Ok(info) = reader.next_frame(&mut buf) {
+                            let bytes = &buf[..info.buffer_size()];
+                            let rgba = match info.color_type {
+                                png::ColorType::Rgba => bytes.to_vec(),
+                                png::ColorType::Rgb => {
+                                    let mut out = Vec::with_capacity((bytes.len() / 3) * 4);
+                                    for px in bytes.chunks_exact(3) {
+                                        out.extend_from_slice(&[px[0], px[1], px[2], 255]);
+                                    }
+                                    out
+                                }
+                                _ => Vec::new(),
+                            };
+                            if !rgba.is_empty() {
+                                let icon = tauri::image::Image::new_owned(
+                                    rgba,
+                                    info.width,
+                                    info.height,
+                                );
+                                let _ = main_win.set_icon(icon);
+                            }
+                        }
+                    }
+                }
+            }
+
             // Suppress native Edge WebView2 browser popups (Allow 127.0.0.1 mic/clipboard prompts,
             // default context menus, and bottom-left URL hover status bar); consent is handled by
             // AI-Relic's own diegetic UI modals.

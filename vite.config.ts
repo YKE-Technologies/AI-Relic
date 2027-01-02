@@ -253,6 +253,17 @@ function devFontPackPlugin(): Plugin {
           return;
         }
 
+        if (urlPath === "/favicon.png") {
+          const devIcon = path.resolve(__dirname, "src-tauri", "icons", "dev-icon.png");
+          if (fs.existsSync(devIcon)) {
+            res.statusCode = 200;
+            res.setHeader("Content-Type", "image/png");
+            res.setHeader("Cache-Control", "no-store");
+            fs.createReadStream(devIcon).pipe(res);
+            return;
+          }
+        }
+
         if (urlPath.startsWith("/__dev_fonts/file/")) {
           const encodedRel = urlPath.slice("/__dev_fonts/file/".length);
           let decodedParts: string[];
