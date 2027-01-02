@@ -29,6 +29,8 @@ app.log
 boot.log
 boot.prev.log
 crash.log
+supabase_logs*.json
+data/*_logs.json
 
 # Nadir / Runtime AI Core Downloads & Model Weights
 relic_core/
@@ -75,7 +77,7 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
-
+.temp/
 # Supabase CLI local state
 supabase/.temp/
 supabase/.branches/
