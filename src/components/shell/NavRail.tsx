@@ -97,8 +97,21 @@ const PRIMARY_GROUPS: NavGroup[] = [
     items: [
       { id: "planning", label: "Planning", icon: Compass },
       { id: "hauling", label: "Hauling", icon: Truck },
-      { id: "carriers", label: "Carriers", icon: Ship },
       { id: "field_manual", label: "Field Manual", icon: FileText },
+    ],
+  },
+  {
+    label: "Fleet",
+    items: [
+      { id: "carriers", label: "Carriers", icon: Ship },
+    ],
+  },
+  {
+    label: "Economy",
+    items: [
+      { id: "trade", label: "Trade", icon: TrendingUp },
+      { id: "commodities", label: "Commodities", icon: Package },
+      { id: "economy", label: "System Economy", icon: Building2 },
     ],
   },
   {
@@ -106,8 +119,6 @@ const PRIMARY_GROUPS: NavGroup[] = [
     items: [
       { id: "missions", label: "Missions", icon: ClipboardList },
       { id: "passengers", label: "Passengers", icon: Briefcase },
-      { id: "trade", label: "Trade", icon: TrendingUp },
-      { id: "commodities", label: "Commodities", icon: Package },
       { id: "mining", label: "Mining", icon: Pickaxe },
       { id: "engineering", label: "Engineering", icon: Wrench },
     ],
@@ -115,7 +126,6 @@ const PRIMARY_GROUPS: NavGroup[] = [
   {
     label: "Territory & BGS",
     items: [
-      { id: "economy", label: "System Economy", icon: Building2 },
       { id: "factions", label: "Factions", icon: Flag },
       { id: "territory", label: "Territory", icon: Map },
     ],

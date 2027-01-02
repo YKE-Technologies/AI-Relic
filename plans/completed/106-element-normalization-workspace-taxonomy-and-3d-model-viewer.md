@@ -1,7 +1,7 @@
 ---
 id: "106"
 title: "Element Normalization, Local/Global Workspace Taxonomy & Transparent 3D Model Viewer"
-status: planned
+status: done
 target_version: "v2.2"
 priority: P1
 ai_connectivity: none

@@ -32,3 +32,8 @@ export { PageHeader, type PageHeaderProps } from "./PageHeader";
 export { ListRow, type ListRowProps } from "./ListRow";
 export { ControlBar, type ControlBarProps } from "./ControlBar";
 export { EmptyState, type EmptyStateProps } from "./EmptyState";
+export {
+  ModelViewer3D,
+  type ModelViewer3DProps,
+  type FallbackSilhouette,
+} from "./ModelViewer3D";
