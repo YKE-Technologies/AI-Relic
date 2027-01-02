@@ -84,8 +84,11 @@ if "%TAURI_SIGNING_PRIVATE_KEY%"=="" if exist "%USERPROFILE%\.tauri\yke-network.
     echo [SIGN] Using local Ed25519 signing key: %USERPROFILE%\.tauri\yke-network.key
 )
 echo [2/2] Building production bundle + standalone Windows executable (tauri build)...
+set "CI=true"
 call npm.cmd run tauri build %TAURI_FEATURES%
-if errorlevel 1 (
+set "BUILD_RC=%ERRORLEVEL%"
+set "CI="
+if not "%BUILD_RC%"=="0" (
     echo.
     echo [FAILED] Tauri build failed. Check the errors above.
     pause
