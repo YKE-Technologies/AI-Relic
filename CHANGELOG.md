@@ -6,6 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/) and stays aligned 
 ## [Unreleased]
 
 ### Added
+- **Universal Multi-Tab Text Highlighter (Plan 103):** Applied `0027_text_highlights.sql` live on Supabase (private per-user `local` highlights + Admin/Moderator `global` highlights), added SQLite `text_highlights` (`db/highlights.rs`) and Tauri IPC (`list_text_highlights`, `upsert_text_highlight`, `delete_text_highlight`), built W3C `TextQuoteSelector` anchoring (`quoteAnchor.ts`), semantic `--relic-hl-*` ink tokens, `<HighlightableDocument />`, `<HighlightsToolbarStrip />`, and the global `<HighlightsDrawer />` wired into `Codex` and `Galactic Wiki`.
 - **Annotated UI Redesigns (Plans 110, 111, 112) & Capture Gallery `OPEN` / `SHIPPED` Badges:**
   - **Plan 110 (Horizontal Animated Lore Timeline):** Added `<HorizontalTimelineTrack />` (`timelineTrack.ts`) above a focused-window event list in `TimelineView.tsx` with year density sparklines, smooth scroll/drag/arrow stepping, and preserved Editorial Dossier Reader.
   - **Plan 111 (Mission Board Contract Ledger & De-Noising):** Upgraded Mission History to a calm, expandable sticky-header Contract Ledger (`Ledger | Cards` toggle) and stripped ~80% of nested bordered pill clutter from Active/History cards without removing any data.

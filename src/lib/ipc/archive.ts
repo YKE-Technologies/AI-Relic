@@ -242,3 +242,71 @@ export async function deleteLoreMedia(targetKey: string): Promise<void> {
   await invoke<void>("delete_lore_media", { targetKey });
 }
 
+// ---------------------------------------------------------------------------
+// Plan 103: Universal Multi-Tab Text Highlights (Per-User Local & Global)
+// ---------------------------------------------------------------------------
+
+export interface TextHighlightRecord {
+  id: string;
+  scope: "local" | "global";
+  ownerUserId: string;
+  ownerCmdr: string;
+  category: string;
+  navView: string;
+  docKey: string;
+  docTitle: string;
+  exactText: string;
+  prefix: string;
+  suffix: string;
+  blockIndex: number | null;
+  colorKey: "amber" | "blue" | "emerald" | "crimson";
+  note: string;
+  tags: string[];
+  synced: boolean;
+  deletedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpsertTextHighlightInput {
+  id?: string;
+  scope?: "local" | "global";
+  category?: string;
+  navView?: string;
+  docKey: string;
+  docTitle?: string;
+  exactText: string;
+  prefix?: string;
+  suffix?: string;
+  blockIndex?: number | null;
+  colorKey?: "amber" | "blue" | "emerald" | "crimson";
+  note?: string;
+  tags?: string[];
+}
+
+export async function listTextHighlights(params?: {
+  docKey?: string;
+  category?: string;
+  scope?: "all" | "local" | "global";
+}): Promise<TextHighlightRecord[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<TextHighlightRecord[]>("list_text_highlights", {
+    docKey: params?.docKey ?? null,
+    category: params?.category ?? null,
+    scope: params?.scope ?? null,
+  });
+}
+
+export async function upsertTextHighlight(
+  input: UpsertTextHighlightInput
+): Promise<TextHighlightRecord | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<TextHighlightRecord>("upsert_text_highlight", { input });
+}
+
+export async function deleteTextHighlight(id: string): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  return invoke<boolean>("delete_text_highlight", { id });
+}
+
+

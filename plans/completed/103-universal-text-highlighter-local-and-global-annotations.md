@@ -1,7 +1,7 @@
 ---
 id: "103"
 title: "Universal Multi-Tab Text Highlighter (Per-User Local & Admin Global Annotations)"
-status: planned
+status: done
 target_version: "v2.1"
 priority: P1
 ai_connectivity: low

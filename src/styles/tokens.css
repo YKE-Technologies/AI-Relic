@@ -13,6 +13,15 @@
   --relic-navrail-w: calc(208px * var(--relic-elem-scale));
   --relic-ctrl-h-sm: calc(28px * var(--relic-elem-scale));
   --relic-ctrl-h-md: calc(34px * var(--relic-elem-scale));
+  /* Plan 103: Semantic highlight ink washes */
+  --relic-hl-amber-bg: rgba(217, 155, 56, 0.18);
+  --relic-hl-amber-border: rgba(217, 155, 56, 0.65);
+  --relic-hl-blue-bg: rgba(59, 158, 255, 0.18);
+  --relic-hl-blue-border: rgba(59, 158, 255, 0.65);
+  --relic-hl-emerald-bg: rgba(79, 179, 154, 0.18);
+  --relic-hl-emerald-border: rgba(79, 179, 154, 0.65);
+  --relic-hl-crimson-bg: rgba(240, 78, 94, 0.18);
+  --relic-hl-crimson-border: rgba(240, 78, 94, 0.65);
   --map-space-bg: #07090e;
   --relic-accent: #3b9eff;
   --relic-accent-hi: #6cc6ff;

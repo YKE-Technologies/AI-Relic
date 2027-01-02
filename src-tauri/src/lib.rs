@@ -726,6 +726,10 @@ pub fn run() {
             commands::get_window_always_on_top,
             commands::get_local_directories_status,
             commands::open_local_directory,
+            // Plan 103: Universal Multi-Tab Text Highlights.
+            commands::list_text_highlights,
+            commands::upsert_text_highlight,
+            commands::delete_text_highlight,
         ])
         .build(tauri::generate_context!())
         .expect("error while building YKE Network Tauri application")

@@ -766,3 +766,78 @@ pub async fn delete_lore_media(
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// Plan 103: Universal Multi-Tab Text Highlights (Per-User Local & Global)
+// ---------------------------------------------------------------------------
+
+fn resolve_active_highlight_actor(conn: &rusqlite::Connection) -> (String, String, bool) {
+    let session = discord_ytec::load_session();
+    let pilot = db::load_pilot_state(conn).unwrap_or_default();
+    let profile = db::resolve_active_profile(conn, session.as_ref(), &pilot).ok();
+    let uid = profile
+        .as_ref()
+        .map(|p| p.user_id.clone())
+        .unwrap_or_else(|| "local:default".to_string());
+    let cmdr = profile
+        .as_ref()
+        .map(|p| p.cmdr_name.clone())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "Commander".to_string());
+    let is_mod = session
+        .as_ref()
+        .map(|s| s.approved && matches!(s.role.as_str(), "admin" | "moderator"))
+        .unwrap_or(false);
+    (uid, cmdr, is_mod)
+}
+
+#[tauri::command]
+pub fn list_text_highlights(
+    state: State<'_, AppState>,
+    doc_key: Option<String>,
+    category: Option<String>,
+    scope: Option<String>,
+) -> Result<Vec<db::TextHighlightRecord>, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    let (uid, _, _) = resolve_active_highlight_actor(&conn);
+    db::list_text_highlights_db(
+        &conn,
+        &uid,
+        doc_key.as_deref(),
+        category.as_deref(),
+        scope.as_deref(),
+    )
+}
+
+#[tauri::command]
+pub fn upsert_text_highlight(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    input: db::UpsertTextHighlightInput,
+) -> Result<db::TextHighlightRecord, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    let (uid, cmdr, is_mod) = resolve_active_highlight_actor(&conn);
+    let scope = db::normalize_highlight_scope(input.scope.as_deref());
+    if scope == "global" && !is_mod {
+        return Err("Only approved Admins and Moderators can publish Global highlights.".to_string());
+    }
+    let rec = db::upsert_text_highlight_db(&conn, &uid, &cmdr, &input, false)?;
+    let _ = app.emit("text-highlights://updated", &rec.doc_key);
+    Ok(rec)
+}
+
+#[tauri::command]
+pub fn delete_text_highlight(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<bool, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    let (uid, _, is_mod) = resolve_active_highlight_actor(&conn);
+    let ok = db::soft_delete_text_highlight_db(&conn, &id, &uid, is_mod)?;
+    if ok {
+        let _ = app.emit("text-highlights://updated", &id);
+    }
+    Ok(ok)
+}
+
+

@@ -27,6 +27,7 @@ import { parseLoreBlocks } from "../../lib/archive/formatLoreText";
 import { encodeSquarePortrait } from "../../lib/archive/portraitEncoder";
 import type { CodexEntry } from "../../lib/types";
 import { RoleGate } from "../auth/RoleGate";
+import { HighlightableDocument, HighlightsToolbarStrip } from "../ui";
 import { LorePortraitSlot } from "./LorePortraitSlot";
 
 type CodexSortMode = "canonical" | "alpha" | "year_desc";
@@ -308,6 +309,8 @@ export function CodexPage() {
                 <span>Index</span>
               </button>
             </div>
+
+            <HighlightsToolbarStrip docKey={active ? `codex:${active.entryId}` : undefined} />
 
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-ink-tertiary absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -632,6 +635,12 @@ export function CodexPage() {
 
               {/* Editorial Body */}
               <div className="text-body leading-7 text-ink space-y-4 relic-prose">
+              <HighlightableDocument
+                docKey={`codex:${active.entryId}`}
+                docTitle={active.title}
+                category="lore"
+                navView="codex"
+              >
                 {parseLoreBlocks(active.body, "codex").map((blk, bi) =>
                   blk.kind === "quote" ? (
                     <blockquote
@@ -655,6 +664,7 @@ export function CodexPage() {
                     </p>
                   )
                 )}
+              </HighlightableDocument>
               </div>
 
               {/* Related Peers Strip */}

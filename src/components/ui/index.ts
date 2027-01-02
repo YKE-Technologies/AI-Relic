@@ -39,3 +39,10 @@ export {
   type ModelViewer3DProps,
   type FallbackSilhouette,
 } from "./ModelViewer3D";
+export {
+  HighlightableDocument,
+  HighlightsToolbarStrip,
+  type HighlightableDocumentProps,
+  type HighlightsToolbarStripProps,
+} from "./HighlightableDocument";
+export { HighlightsDrawer } from "./HighlightsDrawer";

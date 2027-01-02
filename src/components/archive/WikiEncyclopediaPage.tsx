@@ -17,6 +17,7 @@ import {
   parseWikiMarkdown,
   type WikiBlock,
 } from "../../lib/archive/wikiMarkdown";
+import { HighlightableDocument, HighlightsToolbarStrip } from "../ui";
 import type { WikiArticleDetail, WikiIndexBundle } from "../../lib/types";
 
 type WikiTierFilter = "" | "lore" | "reference";
@@ -266,6 +267,8 @@ export function WikiEncyclopediaPage() {
             ))}
           </select>
 
+          <HighlightsToolbarStrip docKey={article ? `wiki:${article.slug}` : undefined} />
+
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-ink-tertiary absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -368,7 +371,14 @@ export function WikiEncyclopediaPage() {
                 )}
               </div>
 
-              <WikiMarkdownBody blocks={parsedBlocks} />
+              <HighlightableDocument
+                docKey={`wiki:${article.slug}`}
+                docTitle={article.title}
+                category="lore"
+                navView="wiki"
+              >
+                <WikiMarkdownBody blocks={parsedBlocks} />
+              </HighlightableDocument>
 
               {/* Extracted Primary & External References */}
               {article.references.length > 0 && (

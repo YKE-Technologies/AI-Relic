@@ -81,6 +81,7 @@ function inferPlanJumpTargets(planNum: number, body: string): Array<{ label: str
     106: [{ label: "Carriers (Fleet)", view: "carriers" }, { label: "Trade (Economy)", view: "trade" }, { label: "Engineering (Ops)", view: "engineering" }],
     105: [{ label: "Updates & Channels", settingsTab: "general" }],
     104: [{ label: "Dashboard", view: "dashboard" }, { label: "Diagnostics", settingsTab: "diagnostics" }],
+    103: [{ label: "Codex", view: "codex" }, { label: "Galactic Wiki", view: "wiki" }],
     102: [{ label: "Timeline", view: "timeline" }, { label: "Codex", view: "codex" }, { label: "GalNet", view: "galnet" }, { label: "Beacons", view: "beacons" }],
     98: [{ label: "Missions", view: "missions" }, { label: "Dashboard", view: "dashboard" }, { label: "Profile", view: "profile" }],
     95: [{ label: "Comms", view: "comms" }],

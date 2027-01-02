@@ -31,6 +31,7 @@ import {
 import { FirstRunGuideCard } from "./components/shell/FirstRunGuideCard";
 import { QuickJumpPalette } from "./components/shell/QuickJumpPalette";
 import { ShortcutsCheatSheetModal } from "./components/shell/ShortcutsCheatSheetModal";
+import { HighlightsDrawer } from "./components/ui/HighlightsDrawer";
 import { dispatchTopEscape } from "./lib/shell/escapeStack";
 import { diffSnapshotsForEvents } from "./lib/notifications/events";
 import { evaluateConstructionPlan } from "./lib/trailblazers/planner";
@@ -847,6 +848,8 @@ export function App() {
           <CommsDrawer />
           {/* Universal Commodity Sourcing drawer reachable from Missions, Construction, Commodities & Trade */}
           <GlobalSourcingDrawer />
+          {/* Plan 103: Global Multi-Tab Text Highlights Drawer */}
+          <HighlightsDrawer />
 
           {/* Plan 35 M35.2 / M35.3b + Plan 86 M86.1 — AI-only drawer + Layer 2 voice */}
           {IS_AI_CORE_BUILD && NadirCopilotDrawer && NadirLayer2Voice && (

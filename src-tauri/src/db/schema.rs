@@ -466,6 +466,32 @@ pub fn initialize_schema_and_seed(conn: &Connection) -> Result<(), String> {
             updated_at TEXT NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS text_highlights (
+            id TEXT PRIMARY KEY,
+            scope TEXT NOT NULL DEFAULT 'local' CHECK (scope IN ('local', 'global')),
+            owner_user_id TEXT NOT NULL DEFAULT 'local:default',
+            owner_cmdr TEXT NOT NULL DEFAULT 'Commander',
+            category TEXT NOT NULL DEFAULT 'lore',
+            nav_view TEXT NOT NULL DEFAULT 'codex',
+            doc_key TEXT NOT NULL,
+            doc_title TEXT NOT NULL DEFAULT '',
+            exact_text TEXT NOT NULL,
+            prefix TEXT NOT NULL DEFAULT '',
+            suffix TEXT NOT NULL DEFAULT '',
+            block_index INTEGER,
+            color_key TEXT NOT NULL DEFAULT 'amber' CHECK (color_key IN ('amber', 'blue', 'emerald', 'crimson')),
+            note TEXT NOT NULL DEFAULT '',
+            tags_json TEXT NOT NULL DEFAULT '[]',
+            synced INTEGER NOT NULL DEFAULT 0,
+            deleted_at TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_text_highlights_doc
+            ON text_highlights (doc_key, scope, deleted_at);
+        CREATE INDEX IF NOT EXISTS idx_text_highlights_owner
+            ON text_highlights (owner_user_id, scope, updated_at DESC);
+
         CREATE TABLE IF NOT EXISTS ytec_systems (
             system_address INTEGER PRIMARY KEY,
             name TEXT NOT NULL,
