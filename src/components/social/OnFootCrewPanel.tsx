@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Backpack, RefreshCw, Shield, Users } from "lucide-react";
 import { getOnFootCrewLedger, isTauriRuntime } from "../../lib/ipc";
+import { formatSuitModName, formatSuitOrItemName } from "../../lib/elite/nameNormalizer";
 import type {
   BackpackItem,
   NpcCrewMember,
@@ -26,11 +27,7 @@ export function resolveSuitDisplayName(
   suitName: string,
   suitNameLocalised?: string | null,
 ): string {
-  const loc = suitNameLocalised?.trim();
-  if (loc && !loc.startsWith("$")) {
-    return loc;
-  }
-  return suitName.trim();
+  return formatSuitOrItemName(suitName, suitNameLocalised);
 }
 
 function fmtCredits(amount: number): string {
@@ -51,10 +48,7 @@ function fmtTimestamp(ts?: string | null): string {
 }
 
 function formatModLabel(mod: string): string {
-  return mod
-    .replace(/^(suit_|weapon_)/i, "")
-    .replace(/_/g, " ")
-    .trim();
+  return formatSuitModName(mod);
 }
 
 function CrewStatusBadge({ status }: { status: NpcCrewMember["status"] }) {

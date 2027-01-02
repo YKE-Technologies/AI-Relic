@@ -102,7 +102,7 @@ const PRIMARY_GROUPS: NavGroup[] = [
     ],
   },
   {
-    label: "Pilot Ops",
+    label: "Operations",
     items: [
       { id: "missions", label: "Missions", icon: ClipboardList },
       { id: "passengers", label: "Passengers", icon: Briefcase },
@@ -113,7 +113,7 @@ const PRIMARY_GROUPS: NavGroup[] = [
     ],
   },
   {
-    label: "System & BGS",
+    label: "Territory & BGS",
     items: [
       { id: "economy", label: "System Economy", icon: Building2 },
       { id: "factions", label: "Factions", icon: Flag },

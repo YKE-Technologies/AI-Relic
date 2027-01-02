@@ -7,6 +7,11 @@ import {
   getEngineerProgress,
   getEngineeringHistory,
 } from "../../lib/ipc";
+import {
+  formatBlueprintName,
+  formatExperimentalEffect,
+  formatModuleName,
+} from "../../lib/elite/nameNormalizer";
 import type {
   EngineeredModuleRow,
   EngineeredModules,
@@ -34,15 +39,13 @@ function formatWhen(ts?: string | null): string {
   });
 }
 
-/** "ShieldGenerator_Reinforced" -> "ShieldGenerator Reinforced" (display only). */
+/** Plan 94: canonical Frontier blueprint formatting ("ShieldBooster_HeavyDuty" -> "Heavy Duty"). */
 function prettyBlueprint(name?: string | null): string {
-  if (!name) return "--";
-  return name.replace(/_/g, " ");
+  return formatBlueprintName(name) || "--";
 }
 
 function prettyItem(m: { item: string; itemLocalised?: string | null }): string {
-  if (m.itemLocalised) return m.itemLocalised;
-  return m.item.replace(/^\$/, "").replace(/_name;$/i, "").replace(/_/g, " ");
+  return formatModuleName(m.item, m.itemLocalised);
 }
 
 function prettyLabel(label: string): string {
@@ -124,12 +127,12 @@ function CraftRow({ craft }: { craft: EngineeringCraftRow }) {
             )}
             {craft.experimentalEffect && (
               <span className="border border-accent/45 px-1.5 text-micro text-accent-hi">
-                {craft.experimentalEffect}
+                {formatExperimentalEffect(craft.experimentalEffect)}
               </span>
             )}
           </div>
           <div className="font-mono-tabular text-micro text-ink-tertiary">
-            {craft.engineer || "Unknown engineer"} · {craft.module || "unknown module"}
+            {craft.engineer || "Unknown engineer"} · {formatModuleName(craft.module)}
             {craft.slot ? " · " + craft.slot : ""} · {formatWhen(craft.timestamp)}
           </div>
         </div>
@@ -161,7 +164,7 @@ function EngineeredModuleCard({ m }: { m: EngineeredModuleRow }) {
       <div className="flex flex-wrap items-start justify-between gap-2 px-3 py-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-baseline gap-x-2 text-xs">
-            <span className="capitalize text-ink">{prettyItem(m)}</span>
+            <span className="text-ink">{prettyItem(m)}</span>
             <span className="text-ink-secondary">{prettyBlueprint(m.blueprintName)}</span>
             {m.level != null && (
               <span className="border border-status-active/45 px-1.5 font-mono-tabular text-micro text-status-active">
@@ -170,7 +173,7 @@ function EngineeredModuleCard({ m }: { m: EngineeredModuleRow }) {
             )}
             {m.experimentalEffect && (
               <span className="border border-accent/45 px-1.5 text-micro text-accent-hi">
-                {m.experimentalEffect}
+                {formatExperimentalEffect(m.experimentalEffect)}
               </span>
             )}
           </div>

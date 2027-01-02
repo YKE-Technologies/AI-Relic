@@ -8,6 +8,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { formatGalacticDayKey } from "../../lib/orbital/galacticTime";
+import { formatMajorFactionBadge } from "../../lib/elite/factionHierarchy";
 import type { SystemBgsSnapshot } from "../../lib/types";
 import {
   analyzeFactions,
@@ -296,7 +297,7 @@ export function MinorFactionsPanel({
                     {/* Metadata & States */}
                     <div className="flex flex-wrap items-center justify-between gap-2 text-micro font-mono-tabular">
                       <span className="text-ink-secondary">
-                        {fac.government} · {fac.allegiance}
+                        {fac.government} · {formatMajorFactionBadge(fac.allegiance)}
                         {fac.happiness ? ` · ${fac.happiness}` : ""}
                       </span>
 

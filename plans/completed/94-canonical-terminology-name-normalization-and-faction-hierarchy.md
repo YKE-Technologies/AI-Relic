@@ -1,7 +1,7 @@
 ---
 id: 94
 title: "Canonical Elite Terminology, Frontier Name Normalization Engine & Faction Hierarchy Lexicon"
-status: planned
+status: done
 target_version: v2.1
 priority: P1
 ai_connectivity: none

@@ -80,10 +80,10 @@ describe("Plan 76: Dedicated Missions Tab", () => {
     expect(missionsSrc).toContain("No active missions.");
     expect(missionsSrc).toContain("No missions in this period.");
 
-    // Plan 81 + Plan 93: Pilot Ops holds Missions, Passengers, Trade, Commodities, Mining, Engineering;
-    // Lore Archive is its own dedicated NavRail category with Encyclopedia, GalNet, Corporations, etc.
+    // Plan 81 + Plan 93 + Plan 94: Operations holds Missions, Passengers, Trade, Commodities, Mining, Engineering;
+    // Lore Archive is its own dedicated NavRail category with Galactic Wiki, GalNet, Corporations, etc.
     expect(navRailSrc).toContain('label: "Trailblazers"');
-    expect(navRailSrc).toContain('label: "Pilot Ops"');
+    expect(navRailSrc).toContain('label: "Operations"');
     expect(navRailSrc).toContain('{ id: "missions", label: "Missions"');
     expect(navRailSrc).toContain('{ id: "passengers", label: "Passengers"');
     expect(navRailSrc).toContain('{ id: "commodities", label: "Commodities"');

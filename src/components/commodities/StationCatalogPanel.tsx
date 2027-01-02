@@ -6,6 +6,7 @@ import {
   searchStationModules,
   searchStationShips,
 } from "../../lib/ipc";
+import { formatModuleName, formatShipName } from "../../lib/elite/nameNormalizer";
 import type { StationModuleHit, StationShipHit } from "../../lib/types";
 
 type CatalogKind = "modules" | "ships";
@@ -25,7 +26,7 @@ interface CatalogRow {
 function moduleRow(h: StationModuleHit): CatalogRow {
   return {
     key: "m:" + h.marketId + ":" + h.symbol,
-    label: h.label,
+    label: formatModuleName(h.symbol, h.label),
     symbol: h.symbol,
     stationName: h.stationName,
     starSystem: h.starSystem,
@@ -39,7 +40,7 @@ function moduleRow(h: StationModuleHit): CatalogRow {
 function shipRow(h: StationShipHit): CatalogRow {
   return {
     key: "s:" + h.marketId + ":" + h.symbol,
-    label: h.label,
+    label: formatShipName(h.symbol, h.label),
     symbol: h.symbol,
     stationName: h.stationName,
     starSystem: h.starSystem,

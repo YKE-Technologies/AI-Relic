@@ -112,12 +112,12 @@ const SAMPLE_LEDGER: OnFootCrewLedger = {
 };
 
 describe("Plan 60: OnFootCrewPanel", () => {
-  it("falls back to SuitName when SuitName_Localised starts with $", () => {
+  it("normalizes SuitName cleanly when SuitName_Localised starts with $ or is null", () => {
     expect(
       resolveSuitDisplayName("explorationsuit_class1", "$ExplorationSuit_Class1_Name;"),
-    ).toBe("explorationsuit_class1");
+    ).toBe("Artemis Suit G1");
     expect(resolveSuitDisplayName("flightsuit", "Flight Suit")).toBe("Flight Suit");
-    expect(resolveSuitDisplayName("tacticalsuit_class3", null)).toBe("tacticalsuit_class3");
+    expect(resolveSuitDisplayName("tacticalsuit_class3", null)).toBe("Dominator Suit G3");
   });
 
   it("renders crew wage totals, fired status, suit loadouts, current badge, and consumables", () => {
@@ -133,15 +133,15 @@ describe("Plan 60: OnFootCrewPanel", () => {
     expect(html).toContain("29,543,881 cr");
 
     expect(html).toContain("Imhotep");
-    expect(html).toContain("explorationsuit_class1");
+    expect(html).toContain("Artemis Suit G1");
     expect(html).not.toContain("$ExplorationSuit_Class1_Name;");
-    expect(html).toContain("improvedjumpassist");
+    expect(html).toContain("Improved Jump Assist");
     expect(html).toContain("TK Zenith");
     expect(html).toContain("PACIS LATOR");
     expect(html).toContain("Current");
     expect(html).toContain("TK Aphelion");
     expect(html).toContain("G3");
-    expect(html).toContain("suppression pressurised");
+    expect(html).toContain("Noise Suppressor");
 
     expect(html).toContain("Consumables (2)");
     expect(html).toContain("Medkit");

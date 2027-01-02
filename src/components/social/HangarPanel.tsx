@@ -2,6 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { ChevronDown, ChevronRight, RefreshCw, Search, Warehouse } from "lucide-react";
 import { backfillHangar, getHangarSummary, isTauriRuntime } from "../../lib/ipc";
+import {
+  formatBlueprintName,
+  formatExperimentalEffect,
+  formatModuleName,
+  formatShipName,
+} from "../../lib/elite/nameNormalizer";
 import type { HangarShip, HangarStoredModule, HangarSummary } from "../../lib/types";
 
 type ShipSortKey = "name" | "type" | "location" | "jump" | "cargo" | "rebuy" | "seen";
@@ -23,25 +29,19 @@ function shipDisplayName(ship: HangarShip): string {
 }
 
 function shipTypeLabel(ship: HangarShip): string {
-  return ship.shipTypeLocalised?.trim() || prettifySymbol(ship.shipType);
-}
-
-function prettifySymbol(raw: string): string {
-  const cleaned = raw.replace(/^\$/, "").replace(/_name;$/i, "").replace(/;/g, "");
-  return cleaned
-    .split("_")
-    .filter(Boolean)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ");
+  return formatShipName(ship.shipType, ship.shipTypeLocalised);
 }
 
 function moduleLabel(m: HangarStoredModule): string {
-  return m.itemLocalised?.trim() || prettifySymbol(m.item);
+  return formatModuleName(m.item, m.itemLocalised);
 }
 
 function blueprintLabel(raw?: string | null): string {
-  if (!raw) return "";
-  return raw.replace(/_/g, " ");
+  return formatBlueprintName(raw);
+}
+
+function experimentalLabel(raw?: string | null): string {
+  return formatExperimentalEffect(raw);
 }
 
 function locationLabel(system?: string | null, station?: string | null, marketId?: number | null): string {
@@ -555,7 +555,7 @@ function ShipRows({ ship, open, onToggle }: { ship: HangarShip; open: boolean; o
                     <tr key={`${m.slot}-${idx}`} className={m.on === false ? "opacity-60" : ""}>
                       <td className="px-2 py-1 text-ink-secondary">{m.slot}</td>
                       <td className="px-2 py-1 text-ink">
-                        {prettifySymbol(m.item)}
+                        {formatModuleName(m.item)}
                         {m.on === false && <span className="ml-1 text-micro uppercase text-ink-secondary">off</span>}
                       </td>
                       <td className="px-2 py-1">
@@ -563,7 +563,7 @@ function ShipRows({ ship, open, onToggle }: { ship: HangarShip; open: boolean; o
                           <span className="px-1.5 py-0.5 border border-accent/50 text-accent-hi text-micro">
                             {blueprintLabel(m.blueprintName)}
                             {m.level != null ? ` G${m.level}` : ""}
-                            {m.experimentalEffect ? ` · ${m.experimentalEffect}` : ""}
+                            {m.experimentalEffect ? ` · ${experimentalLabel(m.experimentalEffect)}` : ""}
                           </span>
                         ) : (
                           <span className="text-ink-tertiary">—</span>
