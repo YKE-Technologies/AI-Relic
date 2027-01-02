@@ -7,7 +7,10 @@ import {
   Compass,
   Crosshair,
   Database,
+  FileText,
   Flag,
+  Globe,
+  History,
   Layers,
   List,
   LocateFixed,
@@ -21,8 +24,10 @@ import {
   Radar,
   Ruler,
   Search,
+  Shield,
   Sparkles,
   Target,
+  Upload,
   Users,
   X,
 } from "lucide-react";
@@ -36,9 +41,25 @@ import { CommanderChip } from "../social/CommanderChip";
 import { BookmarksDrawer } from "../maps/BookmarksDrawer";
 import {
   getAstrometricCatalogSummary,
+  getGalaxyBinaryCloud,
+  getGalaxyBinaryJumps,
+  getGalaxyEpochSummary,
   runAstrometricIngest,
   type AstrometricCatalogSummary,
+  type GalaxyEpochSummary,
 } from "../../lib/ipc";
+import {
+  unpackJumpTrackBinary,
+  unpackStarCloudBinary,
+  type GalaxyChartScope,
+  type GalaxyRteLens,
+  type UnpackedJumpTrack,
+  type UnpackedStarCloud,
+} from "../../lib/galaxy/rteCloud";
+import { EpochScrubberBar } from "./EpochScrubberBar";
+import { FlightHistoryImportModal } from "./FlightHistoryImportModal";
+import { GalaxyOmnibox } from "./GalaxyOmnibox";
+import { SystemDossierPanel } from "./SystemDossierPanel";
 import {
   COLONY_REACH_COLONISED_COLOR,
   COLONY_REACH_IN_PROGRESS_COLOR,
@@ -92,7 +113,7 @@ import { GalaxyMapCanvas } from "./GalaxyMapCanvas";
 import { GalaxyRoutePanel } from "./GalaxyRoutePanel";
 import { MapScaleBreadcrumb } from "./MapScaleBreadcrumb";
 
-type InspectorTab = "selected" | "directory" | "route";
+type InspectorTab = "selected" | "dossier" | "directory" | "route";
 
 const COLOR_MODES: Array<{ id: GalaxyColorMode; label: string }> = [
   { id: "default", label: "Status" },
@@ -217,17 +238,74 @@ export function GalacticMapView() {
   const [astroSummary, setAstroSummary] = useState<AstrometricCatalogSummary | null>(null);
   const [ingestingAstro, setIngestingAstro] = useState(false);
 
-  useEffect(() => {
-    void getAstrometricCatalogSummary()
-      .then((s) => setAstroSummary(s))
-      .catch(() => {});
+  // Plan 84: Binary RTE Star Cloud, Jump Track, Epoch Scrubber, Omnibox, Dossier & Importer
+  const [rteCloud, setRteCloud] = useState<UnpackedStarCloud | null>(null);
+  const [rteJumps, setRteJumps] = useState<UnpackedJumpTrack | null>(null);
+  const [epochSummary, setEpochSummary] = useState<GalaxyEpochSummary | null>(null);
+  const [chartScope, setChartScope] = useState<GalaxyChartScope>("my_chart");
+  const [rteLens, setRteLens] = useState<GalaxyRteLens>("tactical");
+  const [showRteCloud, setShowRteCloud] = useState<boolean>(true);
+  const [showRteTrack, setShowRteTrack] = useState<boolean>(true);
+  const [showGalacticRegions, setShowGalacticRegions] = useState<boolean>(true);
+  const [epochMin, setEpochMin] = useState<number>(0);
+  const [epochMax, setEpochMax] = useState<number>(0);
+  const [epochCursor, setEpochCursor] = useState<number>(0);
+  const [omniboxOpen, setOmniboxOpen] = useState<boolean>(false);
+  const [scrubberOpen, setScrubberOpen] = useState<boolean>(false);
+  const [importModalOpen, setImportModalOpen] = useState<boolean>(false);
+  const [dossierSystemAddr, setDossierSystemAddr] = useState<number | null>(null);
+  const [dossierFallbackName, setDossierFallbackName] = useState<string | undefined>(undefined);
+
+  const loadRteBinaryData = useCallback(async () => {
+    try {
+      const [cloudBuf, jumpsBuf, summary, astro] = await Promise.all([
+        getGalaxyBinaryCloud(),
+        getGalaxyBinaryJumps(),
+        getGalaxyEpochSummary(),
+        getAstrometricCatalogSummary(),
+      ]);
+      setRteCloud(unpackStarCloudBinary(cloudBuf));
+      setRteJumps(unpackJumpTrackBinary(jumpsBuf));
+      setEpochSummary(summary);
+      setAstroSummary(astro);
+    } catch {
+      // Non-blocking fallback
+    }
   }, []);
+
+  useEffect(() => {
+    void loadRteBinaryData();
+  }, [loadRteBinaryData]);
+
+  const rteUniforms = useMemo(
+    () => ({
+      minEpoch: epochMin,
+      maxEpoch: epochMax,
+      cursorEpoch: epochCursor,
+      lensMode: rteLens,
+      scopeMode: chartScope,
+      showCloud: showRteCloud,
+      showTrack: showRteTrack,
+      showRegions: showGalacticRegions,
+    }),
+    [
+      epochMin,
+      epochMax,
+      epochCursor,
+      rteLens,
+      chartScope,
+      showRteCloud,
+      showRteTrack,
+      showGalacticRegions,
+    ]
+  );
 
   const handleRunAstrometricIngest = async () => {
     setIngestingAstro(true);
     try {
       const report = await runAstrometricIngest();
       setAstroSummary(report.summary);
+      await loadRteBinaryData();
     } finally {
       setIngestingAstro(false);
     }
@@ -694,7 +772,18 @@ export function GalacticMapView() {
       ) {
         return;
       }
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "f") {
+        ev.preventDefault();
+        setOmniboxOpen(true);
+        return;
+      }
       if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+
+      if (ev.key === "/") {
+        ev.preventDefault();
+        setOmniboxOpen(true);
+        return;
+      }
 
       if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
         if (filteredNodes.length === 0) return;
@@ -907,13 +996,30 @@ export function GalacticMapView() {
             showBridges={showBridges}
             jumpTrailSegments={jumpTrailSegments}
             showJumpTrail={showJumpTrail}
+            rteCloud={rteCloud}
+            rteJumps={rteJumps}
+            rteUniforms={rteUniforms}
             initialCamera={mapNav.lastGalaxyCamera}
             topDownLocked={topDownLocked}
             liveShipPosLy={journalCtx?.liveShip?.posLy ?? null}
             controllerRef={controllerRef}
             onSelectNode={(id) => {
               setSelectedNodeId(id);
+              const picked = nodeById.get(id);
+              if (picked?.systemAddress != null) {
+                setDossierSystemAddr(picked.systemAddress);
+                setDossierFallbackName(picked.name);
+              }
               if (inspectorTab === "route") setInspectorTab("selected");
+            }}
+            onPickCloudStar={(addr, posLy) => {
+              setDossierSystemAddr(addr);
+              setDossierFallbackName(undefined);
+              setSidebarOpen(true);
+              setInspectorTab("dossier");
+              if (centerOnClick) {
+                controllerRef.current?.focusCoords(posLy, 48);
+              }
             }}
             onHoverNode={(id) => setHoveredNodeId(id)}
             onRulerPick={handleRulerPick}
@@ -925,20 +1031,156 @@ export function GalacticMapView() {
 
           <SystemSwitchOverlay currentSystemName={snapshot?.systemName} />
 
+          {/* Plan 84: In-Map Omnibox (Ctrl+F or /) */}
+          <GalaxyOmnibox
+            open={omniboxOpen}
+            onClose={() => setOmniboxOpen(false)}
+            onSelectSystem={(hit) => {
+              setDossierSystemAddr(hit.systemAddress);
+              setDossierFallbackName(hit.name);
+              const existing = nodes.find((n) => n.systemAddress === hit.systemAddress);
+              if (existing) setSelectedNodeId(existing.id);
+              setSidebarOpen(true);
+              setInspectorTab("dossier");
+              controllerRef.current?.focusCoords(hit.posLy, 48);
+            }}
+            onSelectRegion={(reg) => {
+              setShowGalacticRegions(true);
+              controllerRef.current?.focusCoords(reg.centerLy, 14000);
+            }}
+          />
+
+          {/* Plan 84: Collapsible Career Epoch Scrubber & Expedition Playback */}
+          <EpochScrubberBar
+            open={scrubberOpen}
+            summary={epochSummary}
+            minEpoch={epochMin}
+            maxEpoch={epochMax}
+            cursorEpoch={epochCursor}
+            onRangeChange={(mn, mx, cur) => {
+              setEpochMin(mn);
+              setEpochMax(mx);
+              setEpochCursor(cur);
+            }}
+            onFocusMilestone={(m) => {
+              setDossierSystemAddr(m.systemAddress);
+              setDossierFallbackName(m.systemName);
+              setSidebarOpen(true);
+              setInspectorTab("dossier");
+              controllerRef.current?.focusCoords(m.posLy, 90);
+            }}
+            onSelectExpedition={(exp) => {
+              if (exp.farthestSystemAddress != null) {
+                setDossierSystemAddr(exp.farthestSystemAddress);
+                setDossierFallbackName(exp.farthestSystemName ?? undefined);
+              }
+            }}
+            onClose={() => setScrubberOpen(false)}
+          />
+
+          {/* Plan 84: Strictly-Inbound Multi-Source Flight History Importer */}
+          <FlightHistoryImportModal
+            open={importModalOpen}
+            onClose={() => setImportModalOpen(false)}
+            onImported={() => void loadRteBinaryData()}
+          />
+
           {/* Icon-First Left Vertical Spatial Tool Rail + Side Popovers */}
           <div className="pointer-events-none absolute top-3 left-3 z-20 flex items-start gap-2.5">
             <div
               aria-label="Galactic Map tools and camera controls"
               className="pointer-events-auto flex flex-col items-center border border-hairline bg-surface-panel/95 font-mono-tabular shadow-md"
             >
-              {/* Primary Spatial Tools */}
+              {/* Plan 84: Chart Scope Switcher (Territory | My Chart | YTEC Atlas) */}
+              <button
+                type="button"
+                onClick={() => setChartScope("territory")}
+                aria-pressed={chartScope === "territory"}
+                aria-label="Territory Only Scope"
+                title="Chart Scope: Territory Only (YTEC Sovereign & Anchors)"
+                className={`w-9 h-9 inline-flex items-center justify-center cursor-pointer transition-colors ${
+                  chartScope === "territory"
+                    ? "bg-surface-elevated text-accent-hi"
+                    : "text-ink-secondary hover:text-ink hover:bg-surface-elevated/60"
+                }`}
+              >
+                <Shield className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setChartScope("my_chart")}
+                aria-pressed={chartScope === "my_chart"}
+                aria-label="My Chart Scope"
+                title="Chart Scope: My Chart (Personal Lifetime Frontier + Flight Track)"
+                className={`w-9 h-9 border-t border-hairline inline-flex items-center justify-center cursor-pointer transition-colors ${
+                  chartScope === "my_chart"
+                    ? "bg-surface-elevated text-accent-hi"
+                    : "text-ink-secondary hover:text-ink hover:bg-surface-elevated/60"
+                }`}
+              >
+                <Compass className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setChartScope("ytec_atlas")}
+                aria-pressed={chartScope === "ytec_atlas"}
+                aria-label="YTEC Living Atlas Scope"
+                title="Chart Scope: YTEC Living Atlas (Survey Depth Frontier)"
+                className={`w-9 h-9 border-t border-hairline inline-flex items-center justify-center cursor-pointer transition-colors ${
+                  chartScope === "ytec_atlas"
+                    ? "bg-surface-elevated text-accent-hi"
+                    : "text-ink-secondary hover:text-ink hover:bg-surface-elevated/60"
+                }`}
+              >
+                <Globe className="w-4 h-4" />
+              </button>
+              <div className="w-full h-px bg-line-strong" />
+
+              {/* Plan 84: Omnibox, Epoch Scrubber, Importer & Primary Spatial Tools */}
+              <button
+                type="button"
+                onClick={() => setOmniboxOpen((v) => !v)}
+                aria-pressed={omniboxOpen}
+                aria-label="Search Galactic Atlas"
+                title="In-Map Omnibox: search 15,000+ stars & 42 regions (/ or Ctrl+F)"
+                className={`w-9 h-9 inline-flex items-center justify-center cursor-pointer transition-colors ${
+                  omniboxOpen
+                    ? "bg-surface-elevated text-accent-hi"
+                    : "text-ink-secondary hover:text-ink hover:bg-surface-elevated/60"
+                }`}
+              >
+                <Search className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setScrubberOpen((v) => !v)}
+                aria-pressed={scrubberOpen}
+                aria-label="Career Epoch Scrubber"
+                title="Career Epoch Scrubber & Expedition Playback"
+                className={`w-9 h-9 border-t border-hairline inline-flex items-center justify-center cursor-pointer transition-colors ${
+                  scrubberOpen
+                    ? "bg-surface-elevated text-accent-hi"
+                    : "text-ink-secondary hover:text-ink hover:bg-surface-elevated/60"
+                }`}
+              >
+                <History className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setImportModalOpen(true)}
+                aria-label="Import Flight History"
+                title="Inbound Flight History Importer (Archived Journals, EDSM, CSV, ImportStars)"
+                className="w-9 h-9 border-t border-hairline inline-flex items-center justify-center cursor-pointer text-ink-secondary hover:text-ink hover:bg-surface-elevated/60 transition-colors"
+              >
+                <Upload className="w-4 h-4" />
+              </button>
               <button
                 type="button"
                 onClick={() => setLayersPopoverOpen((v) => !v)}
                 aria-expanded={layersPopoverOpen}
                 aria-label="Layers and Color Modes"
                 title={`Layers & Color Modes${activeLayerBadges > 0 ? ` (${activeLayerBadges} active)` : ""}`}
-                className={`relative w-9 h-9 inline-flex items-center justify-center cursor-pointer transition-colors ${
+                className={`relative w-9 h-9 border-t border-hairline inline-flex items-center justify-center cursor-pointer transition-colors ${
                   layersPopoverOpen || activeLayerBadges > 0
                     ? "bg-surface-elevated text-accent-hi"
                     : "text-ink-secondary hover:text-ink hover:bg-surface-elevated/60"
@@ -1131,6 +1373,21 @@ export function GalacticMapView() {
                     {(
                       [
                         {
+                          label: `RTE Career Star Cloud (${rteCloud?.count.toLocaleString() ?? 0} stars)`,
+                          on: showRteCloud,
+                          toggle: () => setShowRteCloud((v) => !v),
+                        },
+                        {
+                          label: `RTE Lifetime Flight Track (${rteJumps?.count.toLocaleString() ?? 0} jumps)`,
+                          on: showRteTrack,
+                          toggle: () => setShowRteTrack((v) => !v),
+                        },
+                        {
+                          label: "42 Galactic Regions Polar Grid",
+                          on: showGalacticRegions,
+                          toggle: () => setShowGalacticRegions((v) => !v),
+                        },
+                        {
                           label: `Squadron Pilots (${presenceIndex.onlinePilots.filter((p) => !p.isSelf).length} live)`,
                           on: showSquadron,
                           toggle: () => setShowSquadron((v) => !v),
@@ -1193,6 +1450,34 @@ export function GalacticMapView() {
                         </span>
                       </button>
                     ))}
+                  </div>
+                  <div className="pt-2 border-t border-hairline">
+                    <div className="text-micro uppercase tracking-wider text-ink-tertiary mb-1">
+                      RTE Star Cloud Lens
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 text-micro">
+                      {(
+                        [
+                          { id: "tactical", label: "Tactical" },
+                          { id: "survey_depth", label: "Survey Depth" },
+                          { id: "thermal", label: "Thermal Density" },
+                          { id: "chronology", label: "Chronology" },
+                        ] as const
+                      ).map((l) => (
+                        <button
+                          key={l.id}
+                          type="button"
+                          onClick={() => setRteLens(l.id)}
+                          className={`px-2 py-1 border text-left cursor-pointer ${
+                            rteLens === l.id
+                              ? "border-accent bg-accent/15 text-accent-hi"
+                              : "border-hairline bg-surface-canvas text-ink-secondary hover:text-ink"
+                          }`}
+                        >
+                          {l.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1403,11 +1688,11 @@ export function GalacticMapView() {
         {sidebarOpen && (
           <aside className="w-full lg:w-84 border-t lg:border-t-0 lg:border-l border-hairline bg-surface-panel flex flex-col min-h-0 max-h-[45vh] lg:max-h-none shrink-0 font-mono-tabular">
             {/* Inspector Tab Strip */}
-            <div className="grid grid-cols-3 border-b border-hairline bg-surface-inset text-micro uppercase tracking-wider shrink-0">
+            <div className="grid grid-cols-4 border-b border-hairline bg-surface-inset text-micro uppercase tracking-wider shrink-0">
               <button
                 type="button"
                 onClick={() => setInspectorTab("selected")}
-                className={`py-2 px-1.5 inline-flex items-center justify-center gap-1 border-b-2 cursor-pointer whitespace-nowrap ${
+                className={`py-2 px-1 inline-flex items-center justify-center gap-1 border-b-2 cursor-pointer whitespace-nowrap ${
                   inspectorTab === "selected"
                     ? "border-accent bg-surface-panel text-accent-hi"
                     : "border-transparent text-ink-secondary hover:text-ink"
@@ -1418,20 +1703,32 @@ export function GalacticMapView() {
               </button>
               <button
                 type="button"
+                onClick={() => setInspectorTab("dossier")}
+                className={`py-2 px-1 inline-flex items-center justify-center gap-1 border-b-2 cursor-pointer whitespace-nowrap ${
+                  inspectorTab === "dossier"
+                    ? "border-accent bg-surface-panel text-accent-hi"
+                    : "border-transparent text-ink-secondary hover:text-ink"
+                }`}
+              >
+                <FileText className="w-3 h-3 shrink-0" />
+                <span>Dossier</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setInspectorTab("directory")}
-                className={`py-2 px-1.5 inline-flex items-center justify-center gap-1 border-b-2 cursor-pointer whitespace-nowrap ${
+                className={`py-2 px-1 inline-flex items-center justify-center gap-1 border-b-2 cursor-pointer whitespace-nowrap ${
                   inspectorTab === "directory"
                     ? "border-accent bg-surface-panel text-accent-hi"
                     : "border-transparent text-ink-secondary hover:text-ink"
                 }`}
               >
                 <List className="w-3 h-3 shrink-0" />
-                <span>Systems ({filteredNodes.length})</span>
+                <span>({filteredNodes.length})</span>
               </button>
               <button
                 type="button"
                 onClick={() => setInspectorTab("route")}
-                className={`py-2 px-1.5 inline-flex items-center justify-center gap-1 border-b-2 cursor-pointer whitespace-nowrap ${
+                className={`py-2 px-1 inline-flex items-center justify-center gap-1 border-b-2 cursor-pointer whitespace-nowrap ${
                   inspectorTab === "route"
                     ? "border-status-active bg-surface-panel text-status-active"
                     : "border-transparent text-ink-secondary hover:text-ink"
@@ -1443,6 +1740,16 @@ export function GalacticMapView() {
                 </span>
               </button>
             </div>
+
+            {/* Tab: Personal System Dossier (Plan 84) */}
+            {inspectorTab === "dossier" && (
+              <div className="flex-1 min-h-0 overflow-y-auto">
+                <SystemDossierPanel
+                  systemAddress={dossierSystemAddr ?? selectedNode.systemAddress}
+                  fallbackName={dossierFallbackName ?? selectedNode.name}
+                />
+              </div>
+            )}
 
             {/* Tab 1: Selected Node Inspector */}
             {inspectorTab === "selected" && (

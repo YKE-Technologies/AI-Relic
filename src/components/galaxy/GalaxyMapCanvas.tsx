@@ -1,9 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import {
   createGalaxyScene,
+  type GalaxyRteUniformState,
   type GalaxySceneController,
   type GalaxySceneVisualState,
 } from "../../lib/galaxy/galaxyScene";
+import type {
+  UnpackedJumpTrack,
+  UnpackedStarCloud,
+} from "../../lib/galaxy/rteCloud";
 import { computeGalacticBounds } from "../../lib/galaxy/model";
 import type { FormalRouteModel } from "../../lib/galaxy/routeSystem";
 import type {
@@ -23,6 +28,10 @@ export interface GalaxyMapCanvasProps {
   showBridges?: boolean;
   jumpTrailSegments?: readonly [[number, number, number], [number, number, number]][];
   showJumpTrail?: boolean;
+  rteCloud?: UnpackedStarCloud | null;
+  rteJumps?: UnpackedJumpTrack | null;
+  rteUniforms?: GalaxyRteUniformState;
+  onPickCloudStar?: (systemAddress: number, posLy: [number, number, number]) => void;
   initialCamera?: GalaxyCameraState | null;
   initialTopDown?: boolean;
   topDownLocked?: boolean;
@@ -56,6 +65,10 @@ export function GalaxyMapCanvas({
   showBridges = false,
   jumpTrailSegments = [],
   showJumpTrail = false,
+  rteCloud = null,
+  rteJumps = null,
+  rteUniforms,
+  onPickCloudStar,
   initialCamera = null,
   initialTopDown = false,
   topDownLocked = false,
@@ -111,6 +124,7 @@ export function GalaxyMapCanvas({
     onHoverNode,
     onRulerPick,
     onEnterSystem,
+    onPickCloudStar,
     onCameraChangeEnd,
   });
   callbacksRef.current = {
@@ -118,6 +132,7 @@ export function GalaxyMapCanvas({
     onHoverNode,
     onRulerPick,
     onEnterSystem,
+    onPickCloudStar,
     onCameraChangeEnd,
   };
 
@@ -142,6 +157,7 @@ export function GalaxyMapCanvas({
         onHoverNode: (id) => callbacksRef.current.onHoverNode?.(id),
         onRulerPick: (id) => callbacksRef.current.onRulerPick?.(id),
         onEnterSystem: (node) => callbacksRef.current.onEnterSystem?.(node),
+        onPickCloudStar: (addr, pos) => callbacksRef.current.onPickCloudStar?.(addr, pos),
         onCameraChangeEnd: (cam) => callbacksRef.current.onCameraChangeEnd?.(cam),
         onContextRestored: () => setRendererEpoch((n) => n + 1),
       },
@@ -205,6 +221,16 @@ export function GalaxyMapCanvas({
   useEffect(() => {
     localCtrlRef.current?.setJumpTrail(jumpTrailSegments, showJumpTrail);
   }, [jumpTrailSegments, showJumpTrail, rendererEpoch, sceneSignature]);
+
+  useEffect(() => {
+    localCtrlRef.current?.setRteCloud(rteCloud ?? null, rteJumps ?? null);
+  }, [rteCloud, rteJumps, rendererEpoch, sceneSignature]);
+
+  useEffect(() => {
+    if (rteUniforms) {
+      localCtrlRef.current?.setRteUniforms(rteUniforms);
+    }
+  }, [rteUniforms, rendererEpoch, sceneSignature]);
 
   useEffect(() => {
     if (!lockTopDown) {

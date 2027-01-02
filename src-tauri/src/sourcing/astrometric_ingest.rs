@@ -129,9 +129,9 @@ pub fn seed_canonical_anchors(conn: &Connection) -> Result<usize, String> {
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'anchor', ?10)
              ON CONFLICT(system_address) DO UPDATE SET
                 name = excluded.name,
-                x_ly = excluded.x_ly,
-                y_ly = excluded.y_ly,
-                z_ly = excluded.z_ly,
+                x_ly = CASE WHEN galactic_systems.source_provenance = 'anchor' THEN excluded.x_ly ELSE galactic_systems.x_ly END,
+                y_ly = CASE WHEN galactic_systems.source_provenance = 'anchor' THEN excluded.y_ly ELSE galactic_systems.y_ly END,
+                z_ly = CASE WHEN galactic_systems.source_provenance = 'anchor' THEN excluded.z_ly ELSE galactic_systems.z_ly END,
                 star_class = COALESCE(excluded.star_class, galactic_systems.star_class),
                 allegiance = COALESCE(excluded.allegiance, galactic_systems.allegiance),
                 primary_role = excluded.primary_role,

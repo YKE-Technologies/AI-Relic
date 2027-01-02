@@ -20,6 +20,30 @@ import type {
   GalaxyCameraState,
 } from "./types";
 import { disposeObjectTree } from "../../components/map3d/sceneHelpers";
+import { createGalacticRegionsOverlay } from "./galacticRegions";
+import {
+  createRteJumpTrackObject,
+  createRteStarCloudObject,
+  GalaxyKdTree,
+  splitDoubleSingle,
+  type GalaxyChartScope,
+  type GalaxyRteLens,
+  type RteJumpTrackHandle,
+  type RteStarCloudHandle,
+  type UnpackedJumpTrack,
+  type UnpackedStarCloud,
+} from "./rteCloud";
+
+export interface GalaxyRteUniformState {
+  minEpoch: number;
+  maxEpoch: number;
+  cursorEpoch: number;
+  lensMode: GalaxyRteLens;
+  scopeMode: GalaxyChartScope;
+  showCloud: boolean;
+  showTrack: boolean;
+  showRegions: boolean;
+}
 
 export interface GalaxySceneVisualState {
   selectedNodeId: string;
@@ -48,6 +72,7 @@ export interface GalaxySceneCallbacks {
   onHoverNode: (nodeId: string | null) => void;
   onRulerPick: (nodeId: string) => void;
   onEnterSystem: (node: GalacticNode) => void;
+  onPickCloudStar?: (systemAddress: number, posLy: [number, number, number]) => void;
   onCameraChangeEnd: (cam: GalaxyCameraState) => void;
   onContextRestored: () => void;
 }
@@ -99,6 +124,11 @@ export interface GalaxySceneController {
     visible: boolean
   ) => void;
   setBridges: (links: readonly GalacticLink[], visible: boolean) => void;
+  setRteCloud: (
+    cloud: UnpackedStarCloud | null,
+    jumps: UnpackedJumpTrack | null
+  ) => void;
+  setRteUniforms: (next: GalaxyRteUniformState) => void;
   refreshTheme: () => void;
   captureCamera: () => GalaxyCameraState;
   requestRender: (extraDampingFrames?: number) => void;
@@ -178,7 +208,7 @@ export function createGalaxyScene(
   const initH = Math.max(1, container.clientHeight);
   const span = Math.max(80, bounds.radiusLy * 2.2);
 
-  const camera = new THREE.PerspectiveCamera(45, initW / initH, 0.5, span * 16);
+  const camera = new THREE.PerspectiveCamera(45, initW / initH, 0.5, Math.max(span * 16, 180_000));
   const renderer = new THREE.WebGLRenderer({
     antialias: true,
     powerPreference: "high-performance",
@@ -207,7 +237,7 @@ export function createGalaxyScene(
   controls.enableDamping = !prefersReducedMotion;
   controls.dampingFactor = 0.09;
   controls.minDistance = 8;
-  controls.maxDistance = span * 5;
+  controls.maxDistance = Math.max(span * 5, 95_000);
   controls.maxPolarAngle = Math.PI * 0.92;
   if (interactive === "click_only") {
     controls.enableRotate = false;
@@ -279,6 +309,7 @@ export function createGalaxyScene(
     }
   }
 
+  let stemMat: THREE.LineBasicMaterial | null = null;
   if (stemPositions.length > 0) {
     const stemGeo = new THREE.BufferGeometry();
     stemGeo.setAttribute(
@@ -289,13 +320,84 @@ export function createGalaxyScene(
       "color",
       new THREE.Float32BufferAttribute(stemColors, 3)
     );
-    const stemMat = new THREE.LineBasicMaterial({
+    stemMat = new THREE.LineBasicMaterial({
       vertexColors: true,
       transparent: true,
       opacity: 0.38,
     });
     scene.add(new THREE.LineSegments(stemGeo, stemMat));
   }
+
+  // Plan 84: Dual-Tier RTE Star Cloud, Jump Track, KD-Tree & 42 Galactic Regions overlay
+  const regionsOverlay = createGalacticRegionsOverlay(bounds.centroidLy, borderHex);
+  regionsOverlay.visible = false;
+  scene.add(regionsOverlay);
+
+  let rteStarCloud: RteStarCloudHandle | null = null;
+  let rteJumpTrack: RteJumpTrackHandle | null = null;
+  let rteCloudData: UnpackedStarCloud | null = null;
+  let rteKdTree: GalaxyKdTree | null = null;
+  let rteUniformState: GalaxyRteUniformState = {
+    minEpoch: 0,
+    maxEpoch: 0,
+    cursorEpoch: 0,
+    lensMode: "tactical",
+    scopeMode: "my_chart",
+    showCloud: true,
+    showTrack: true,
+    showRegions: false,
+  };
+
+  const applyRteUniforms = () => {
+    const lensIdx =
+      rteUniformState.lensMode === "survey_depth"
+        ? 1
+        : rteUniformState.lensMode === "thermal"
+          ? 2
+          : rteUniformState.lensMode === "chronology"
+            ? 3
+            : 0;
+    const scopeIdx =
+      rteUniformState.scopeMode === "territory"
+        ? 0
+        : rteUniformState.scopeMode === "ytec_atlas"
+          ? 2
+          : 1;
+    regionsOverlay.visible = rteUniformState.showRegions;
+    if (rteStarCloud) {
+      rteStarCloud.points.visible = rteUniformState.showCloud;
+      rteStarCloud.material.uniforms.uMinEpoch.value = rteUniformState.minEpoch;
+      rteStarCloud.material.uniforms.uMaxEpoch.value = rteUniformState.maxEpoch;
+      rteStarCloud.material.uniforms.uLensMode.value = lensIdx;
+      rteStarCloud.material.uniforms.uScopeMode.value = scopeIdx;
+    }
+    if (rteJumpTrack) {
+      rteJumpTrack.lines.visible =
+        rteUniformState.showTrack && rteUniformState.scopeMode !== "territory";
+      rteJumpTrack.material.uniforms.uMinEpoch.value = rteUniformState.minEpoch;
+      rteJumpTrack.material.uniforms.uMaxEpoch.value = rteUniformState.maxEpoch;
+      rteJumpTrack.material.uniforms.uCursorEpoch.value = rteUniformState.cursorEpoch;
+    }
+  };
+
+  const syncRteCameraUniforms = () => {
+    if (!rteStarCloud && !rteJumpTrack) return;
+    // Camera true galactic coordinates in Three.js axes (x, y, -z)
+    const camGx = camera.position.x + bounds.centroidLy[0];
+    const camGy = camera.position.y + bounds.centroidLy[1];
+    const camGz = camera.position.z - bounds.centroidLy[2];
+    const [xHi, xLo] = splitDoubleSingle(camGx);
+    const [yHi, yLo] = splitDoubleSingle(camGy);
+    const [zHi, zLo] = splitDoubleSingle(camGz);
+    if (rteStarCloud) {
+      rteStarCloud.material.uniforms.uCameraHi.value.set(xHi, yHi, zHi);
+      rteStarCloud.material.uniforms.uCameraLo.value.set(xLo, yLo, zLo);
+    }
+    if (rteJumpTrack) {
+      rteJumpTrack.material.uniforms.uCameraHi.value.set(xHi, yHi, zHi);
+      rteJumpTrack.material.uniforms.uCameraLo.value.set(xLo, yLo, zLo);
+    }
+  };
 
   const nodeCount = Math.max(1, nodes.length);
   const dummy = new THREE.Object3D();
@@ -913,6 +1015,13 @@ export function createGalaxyScene(
     }
 
     const moved = controls.update();
+    // Adaptive LOD: fade vertical drop-stems smoothly above 2,500 LY Galactic zoom
+    if (stemMat) {
+      const camDist = camera.position.distanceTo(controls.target);
+      const fade = camDist > 2500 ? Math.max(0, 1 - (camDist - 2500) / 3000) : 1;
+      stemMat.opacity = 0.38 * fade;
+    }
+    syncRteCameraUniforms();
     applyVisualState();
     renderer.render(scene, camera);
     projectLabels();
@@ -1454,7 +1563,35 @@ export function createGalaxyScene(
     const moved = Math.hypot(ev.clientX - downPos.x, ev.clientY - downPos.y);
     if (moved > 5) return;
     const hit = pickNodeAt(ev);
-    if (!hit) return;
+    if (!hit) {
+      // Fallback: sub-millisecond KD-tree picking on RTE background star cloud
+      if (rteKdTree && rteCloudData && rteUniformState.showCloud && callbacks.onPickCloudStar) {
+        const rect = renderer.domElement.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          pointer.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+          pointer.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+          raycaster.setFromCamera(pointer, camera);
+          const ox = raycaster.ray.origin.x + bounds.centroidLy[0];
+          const oy = raycaster.ray.origin.y + bounds.centroidLy[1];
+          const oz = raycaster.ray.origin.z - bounds.centroidLy[2];
+          const d = raycaster.ray.direction;
+          const idx = rteKdTree.pickRay(ox, oy, oz, d.x, d.y, d.z, 0.02);
+          if (idx >= 0 && idx < rteCloudData.count) {
+            const addr = rteCloudData.systemAddresses[idx];
+            const posLy: [number, number, number] = [
+              rteCloudData.positionsF64[idx * 3],
+              rteCloudData.positionsF64[idx * 3 + 1],
+              rteCloudData.positionsF64[idx * 3 + 2],
+            ];
+            if (visualState.centerOnClick) {
+              focusCoords(posLy);
+            }
+            callbacks.onPickCloudStar(addr, posLy);
+          }
+        }
+      }
+      return;
+    }
     if (visualState.rulerMode) {
       callbacks.onRulerPick(hit.id);
     } else if (visualState.centerOnClick) {
@@ -1464,7 +1601,35 @@ export function createGalaxyScene(
   };
   const onDblClick = (ev: MouseEvent) => {
     const hit = pickNodeAt(ev);
-    if (!hit) return;
+    if (!hit) {
+      // Fallback: sub-millisecond KD-tree picking on RTE background star cloud
+      if (rteKdTree && rteCloudData && rteUniformState.showCloud && callbacks.onPickCloudStar) {
+        const rect = renderer.domElement.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          pointer.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+          pointer.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+          raycaster.setFromCamera(pointer, camera);
+          const ox = raycaster.ray.origin.x + bounds.centroidLy[0];
+          const oy = raycaster.ray.origin.y + bounds.centroidLy[1];
+          const oz = raycaster.ray.origin.z - bounds.centroidLy[2];
+          const d = raycaster.ray.direction;
+          const idx = rteKdTree.pickRay(ox, oy, oz, d.x, d.y, d.z, 0.02);
+          if (idx >= 0 && idx < rteCloudData.count) {
+            const addr = rteCloudData.systemAddresses[idx];
+            const posLy: [number, number, number] = [
+              rteCloudData.positionsF64[idx * 3],
+              rteCloudData.positionsF64[idx * 3 + 1],
+              rteCloudData.positionsF64[idx * 3 + 2],
+            ];
+            if (visualState.centerOnClick) {
+              focusCoords(posLy);
+            }
+            callbacks.onPickCloudStar(addr, posLy);
+          }
+        }
+      }
+      return;
+    }
     callbacks.onSelectNode(hit.id);
     if (!isOriginNode(hit)) {
       callbacks.onEnterSystem(hit);
@@ -1490,6 +1655,81 @@ export function createGalaxyScene(
   const onBridgeRedraw = () => requestRender(2);
   window.addEventListener("ai-relic:redraw-webgl", onBridgeRedraw);
 
+  // Plan 84: Scale-adaptive WASD + Q/E free-flight camera pan
+  const fwdVec = new THREE.Vector3();
+  const rightVec = new THREE.Vector3();
+  const upVec = new THREE.Vector3(0, 1, 0);
+  const deltaVec = new THREE.Vector3();
+  const onKeyDown = (ev: KeyboardEvent) => {
+    if (interactive === "click_only") return;
+    const tag = (ev.target as HTMLElement | null)?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (ev.target as HTMLElement | null)?.isContentEditable) {
+      return;
+    }
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    const k = ev.key.toLowerCase();
+    if (k !== "w" && k !== "a" && k !== "s" && k !== "d" && k !== "q" && k !== "e") return;
+    const camDist = Math.max(4, camera.position.distanceTo(controls.target));
+    const step = camDist * 0.09;
+    camera.getWorldDirection(fwdVec);
+    fwdVec.y = 0;
+    if (fwdVec.lengthSq() < 1e-6) fwdVec.set(0, 0, -1);
+    fwdVec.normalize();
+    rightVec.crossVectors(fwdVec, upVec).normalize();
+    deltaVec.set(0, 0, 0);
+    if (k === "w") deltaVec.addScaledVector(fwdVec, step);
+    else if (k === "s") deltaVec.addScaledVector(fwdVec, -step);
+    else if (k === "d") deltaVec.addScaledVector(rightVec, step);
+    else if (k === "a") deltaVec.addScaledVector(rightVec, -step);
+    else if (k === "e") deltaVec.y += step * 0.7;
+    else if (k === "q") deltaVec.y -= step * 0.7;
+    activeGlide = null;
+    camera.position.add(deltaVec);
+    controls.target.add(deltaVec);
+    controls.update();
+    requestRender(2);
+  };
+  if (interactive === "full") {
+    window.addEventListener("keydown", onKeyDown);
+  }
+
+  const setRteCloud = (
+    cloud: UnpackedStarCloud | null,
+    jumps: UnpackedJumpTrack | null
+  ) => {
+    if (rteStarCloud) {
+      scene.remove(rteStarCloud.points);
+      rteStarCloud.dispose();
+      rteStarCloud = null;
+    }
+    if (rteJumpTrack) {
+      scene.remove(rteJumpTrack.lines);
+      rteJumpTrack.dispose();
+      rteJumpTrack = null;
+    }
+    rteCloudData = cloud;
+    rteKdTree = cloud && cloud.count > 0 ? new GalaxyKdTree(cloud.positionsF64) : null;
+    if (cloud && cloud.count > 0) {
+      rteStarCloud = createRteStarCloudObject(
+        cloud,
+        Math.min(window.devicePixelRatio || 1, 2)
+      );
+      scene.add(rteStarCloud.points);
+      if (jumps && jumps.count > 0) {
+        rteJumpTrack = createRteJumpTrackObject(cloud, jumps);
+        scene.add(rteJumpTrack.lines);
+      }
+    }
+    applyRteUniforms();
+    requestRender(2);
+  };
+
+  const setRteUniforms = (next: GalaxyRteUniformState) => {
+    rteUniformState = next;
+    applyRteUniforms();
+    requestRender();
+  };
+
   requestRender(2);
 
   return {
@@ -1509,12 +1749,27 @@ export function createGalaxyScene(
     setFormalRoute,
     setJumpTrail,
     setBridges,
+    setRteCloud,
+    setRteUniforms,
     refreshTheme,
     captureCamera,
     requestRender,
     dispose() {
       themeObserver?.disconnect();
       window.removeEventListener("ai-relic:redraw-webgl", onBridgeRedraw);
+      if (interactive === "full") {
+        window.removeEventListener("keydown", onKeyDown);
+      }
+      if (rteStarCloud) {
+        scene.remove(rteStarCloud.points);
+        rteStarCloud.dispose();
+        rteStarCloud = null;
+      }
+      if (rteJumpTrack) {
+        scene.remove(rteJumpTrack.lines);
+        rteJumpTrack.dispose();
+        rteJumpTrack = null;
+      }
       callbacks.onCameraChangeEnd(captureCamera());
       if (rafId !== null) cancelAnimationFrame(rafId);
       resizeObserver.disconnect();

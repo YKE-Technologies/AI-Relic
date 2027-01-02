@@ -7,8 +7,8 @@ updated: 2027-01-01
 # AI-Relic Engineering Plans
 
 > **Folder Structure:**
-> - `plans/backlog/` : Active & upcoming specs not yet completed — **5 Remaining**: Plan `99` (P0 Sync Bandwidth Hardening & Self-Hosted Backend Sovereignty), Plan `88` (P0 Squadron v1.0 Launch Readiness), Plan `84` (P1 Galactic Map Rebuild & YTEC Living Atlas), Plan `109` (P2 Context-Based Roleplay Document Typography & Dev Font Audition Lab — M109.1 Done), and Plan `78` (local complete; cloud sharing held).
-> - `plans/completed/` : Completed & verified specs (**103 Done**: `00`, `08`–`10`, `12`–`77`, `79`–`83`, `85`–`87`, `89`, `90`, `91`, `92`, `93`, `94`, `95`, `96`, `97`, `98`, `100`, `101`, `102`, `103`, `104`, `105`, `106`, `107`, `108`, `110`, `111`, `112`, `113`, `114`, `115`).
+> - `plans/backlog/` : Active & upcoming specs not yet completed — **4 Held/Gated Remaining**: Plan `99` (Phase 1 Done; Phase 2 Self-Hosted Rack Blueprint held), Plan `88` (M88.6–M88.8 manual 2-account live QA pending), Plan `109` (M109.1 Font Audition Lab Done; awaiting font picks), and Plan `78` (local complete; cloud sharing held).
+> - `plans/completed/` : Completed & verified specs (**104 Done**: `00`, `08`–`10`, `12`–`77`, `79`–`87`, `89`–`98`, `100`–`108`, `110`–`115`).
 > - `plans/research/` : Deep domain & engineering research index ([[research/README|Astrometry, Trailblazers, Two-Light Accord, Territory Scale, Domain Lexicon & Nadir R&D]]).
 > - Root `plans/` : Vault entrypoints: [[ROADMAP]] (`ROADMAP.md`), `README.md`, ![[Plans.base]], `_templates/`, and `_scratch/`.
 >
@@ -17,7 +17,7 @@ updated: 2027-01-01
 
 ---
 
-## Backlog — Active & Upcoming Track (`plans/backlog/`, 14 Remaining)
+## Backlog — Active & Upcoming Track (`plans/backlog/`, 4 Held / Gated)
 
 | # | Plan | Focus | Status | AI Impact | Target |
 |---|---|---|---|---|---|
@@ -25,14 +25,14 @@ updated: 2027-01-01
 | 88 | [[88-squadron-v1-launch-readiness-and-multi-user-polish]] | **Squadron v1.0 Launch Readiness: NavRail Polish, Zero-Friction Onboarding, Shared Roleplay Sync, Runtime Hygiene & 2-Account QA Gate (P0):** Comprehensive pre-release gate covering NavRail `Dashboard` pin/icon/label unification (`M88.1`), bundled build-time Supabase config + in-app Architect Member Approvals (`M88.2`), `0015_squadron_roleplay.sql` live cloud sync for Initiatives/shared Flight Logs/Events (`M88.3`), fresh-pilot Day-1 empty states (`M88.4`), slow-IPC log noise fix (`M88.5`), mandatory 2-account E2EE/Presence/Voice QA runbook (`M88.6`), multi-theme zoom smoke pass (`M88.7`), and release kit + `SQUADRON_RELEASE_GUIDE.md` (`M88.8`). M88.1–M88.5 + 0015 migration + release guide implemented; M88.6–M88.8 verification pending | **In Progress (M88.6 QA Pending)** | None | v2.0.0-rc1 |
 | 109 | [[109-context-based-document-fonts-and-roleplay-typography-studio]] | **Context-Based Roleplay Document Typography & Dev Font Audition Lab (P2):** Dev-only audition lab for `.temp/FontPack01..03` (60 families across Neo-Corporate, Cyberpunk Terminal, Field Typewriter, Imperial Charter, and Handwritten Script templates), `.woff2` packaging of shortlisted winners (`< 600 KB`), and per-document `doc_style` rendering in Flight Chronicles | **In Progress (M109.1 Done)** | None | v2.2 |
 | 78 | [[78-unified-corporation-contribution-rewards-promotions]] | **Grok · Unified Corporation Contribution, Rewards and Promotions System (P2):** Local SQLite phase (`db/contribution.rs`, `CorporationContributionPanel.tsx`, promotions, recognitions, local objectives, sharing defaults OFF) is shipped and tested. Remains in backlog solely for the optional Supabase server-side sharing migration, held pending cloud sharing sign-off | **Local Complete (Cloud Held)** | None | v1.7+ |
-| 84 | [[84-galactic-map-rebuild-lifetime-flight-history-and-rte-engine]] | **Galactic Map Rebuild: YTEC Living Atlas, Lifetime Flight History, Binary RTE Engine & Icon-First Viewport (P1):** Rebuilds the Galactic Map into a 60 FPS lifetime Milky Way **YTEC Living Astrometric Atlas** (15,000+ stars, 30,000+ jumps, 65,000 LY span) built around a strict 5-tier Star Ontology (Astrometric Anchors, YTEC Territory, Local Personal Chart, Opt-In Shared YTEC Living Atlas with `Transit / FSS / DSS / Sovereign` Survey Depth + `First Charted By` attribution over an uncharted sky, and Ephemeral Overlays): raw binary Tauri IPC buffers, shader-level Double-Single (`RTE`) Floating Origin, Dual-Tier WebGL2 shaders + Tactical `InstancedMesh` foreground, sub-ms KD-tree picking, multi-source inbound historical importers, 42 Galactic Regions, Epoch Scrubber, Personal System Dossier, In-Map Omnibox, scale-adaptive `WASD/QE` free-flight, and an edge-docked icon-first viewport layout. Open Decisions D1–D3 await Dylan | **Planned** | Low | v1.9+ |
 
 ---
 
-## Completed — Shipped & Verified (`plans/completed/`, 103 Done)
+## Completed — Shipped & Verified (`plans/completed/`, 104 Done)
 
 | # | Plan | Focus | Status | AI Impact | Target |
 |---|---|---|---|---|---|
+| 84 | [[84-galactic-map-rebuild-lifetime-flight-history-and-rte-engine]] | **Galactic Map Rebuild: Binary RTE Engine, Lifetime Flight History & Career Cartography (P1):** Shipped raw binary `YKEC`/`YKEJ` Tauri IPC packers (`db/flight_history.rs`), Double-Single RTE WebGL2 shaders + `GalaxyKdTree` picking (`rteCloud.ts`), 42 Galactic Regions polar overlay (`galacticRegions.ts`), zoom-adaptive drop-stem fade + `WASD/QE` free-flight (`galaxyScene.ts`), Chart Scope & RTE Lens switcher, `Ctrl+F`/`/` `<GalaxyOmnibox />`, `<EpochScrubberBar />` with playback, `<SystemDossierPanel />` with private local Field Notes, and strictly-inbound `<FlightHistoryImportModal />`. Verified 2027-01-02 (`tsc` 0 errors, `vitest` 93/93 515/515, `cargo test` 206/206, live `relic-ctl.ps1` shot clean) | **Done** | Low | v1.9+ |
 | 115 | [[115-thargoid-barnacle-xenobiology-and-meta-alloy-depletion-ledger]] | **Thargoid Barnacle Xenobiology, Meta-Alloy Depletion Ledger & HIP 88323 Viability Audit (P2):** Shipped empirical Classic & Canonn Matrix (`N=57`) envelopes (`barnacleViability.ts`), SQLite `barnacle_sites` + `barnacle_harvest_reports` (`db/barnacles.rs`, `0029_barnacle_depletion.sql`), and `XenobiologyPage.tsx` under `Operations`. Visually verified via `relic-ctl.ps1` (`tsc` 0 errors, `vitest` 92/92, `cargo test` 204/204) | **Done** | Low | v2.3 |
 | 100 | [[100-routine-astrometric-ingest-and-galactic-anchor-catalog]] | **Routine Astrometric Ingest & Galactic Anchor Catalog (P1):** Shipped curated `data/galactic_anchors.json` (14 anchors with dual-role tags), unbounded `galactic_systems` + `flight_history_jumps` idempotent journal sweep (`astrometric_ingest.rs`), and Atlas Ingest trigger in `GalacticMapView`. Verified 2027-01-02 (`tsc` 0 errors, `vitest` 91/91, `cargo test` 203/203) | **Done** | Low | v2.1 |
 | 96 | [[96-per-user-and-squadron-astrometric-bookmarks]] | **Per-User & Squadron Astrometric Bookmarks (P2):** Shipped `pilot_bookmarks` SQLite (`db/bookmarks.rs`), `0023_squadron_bookmarks.sql` (strict local/global isolation), IPC CRUD (`commands/astrometry.rs`), and `<BookmarksDrawer />` mounted in `GalacticMapView` with 1-click live `latLonAlt` capture & JSON export. Verified 2027-01-02 (`cargo test` 203/203) | **Done** | Low | v2.1 |

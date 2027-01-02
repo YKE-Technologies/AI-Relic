@@ -122,3 +122,114 @@ pub fn delete_bookmark(
     let _ = app.emit("bookmarks://updated", ());
     Ok(())
 }
+
+// =============================================================================
+// Plan 84: Binary RTE Star Cloud & Jump Track IPC + Dossier, Epochs & Importers
+// =============================================================================
+
+#[tauri::command]
+pub fn get_galaxy_binary_cloud(
+    state: State<'_, AppState>,
+) -> Result<tauri::ipc::Response, String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    let bytes = db::pack_galaxy_star_cloud_binary(&conn)?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+pub fn get_galaxy_binary_jumps(
+    state: State<'_, AppState>,
+) -> Result<tauri::ipc::Response, String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    let bytes = db::pack_galaxy_jumps_binary(&conn)?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+pub fn get_galaxy_epoch_summary(
+    state: State<'_, AppState>,
+) -> Result<db::GalaxyEpochSummary, String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    db::load_galaxy_epoch_summary(&conn)
+}
+
+#[tauri::command]
+pub fn get_galaxy_system_dossier(
+    state: State<'_, AppState>,
+    system_address: i64,
+) -> Result<Option<db::GalaxySystemDossier>, String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    db::load_galaxy_system_dossier(&conn, system_address)
+}
+
+#[tauri::command]
+pub fn save_system_field_note(
+    state: State<'_, AppState>,
+    system_address: i64,
+    system_name: String,
+    note_md: String,
+    tags: Vec<String>,
+) -> Result<(), String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    db::save_system_field_note(&conn, system_address, &system_name, &note_md, &tags)
+}
+
+#[tauri::command]
+pub fn rename_flight_expedition(
+    state: State<'_, AppState>,
+    id: String,
+    title: String,
+    notes: String,
+) -> Result<(), String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    db::rename_flight_expedition(&conn, &id, &title, &notes)
+}
+
+#[tauri::command]
+pub fn search_galaxy_catalog(
+    state: State<'_, AppState>,
+    query: String,
+    limit: Option<usize>,
+) -> Result<Vec<db::GalaxySearchHit>, String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|_| "Database lock poisoned".to_string())?;
+    db::search_galaxy_catalog(&conn, &query, limit.unwrap_or(25))
+}
+
+#[tauri::command]
+pub async fn import_flight_history_source(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    source_kind: String,
+    path: String,
+) -> Result<db::FlightHistoryImportReport, String> {
+    let report = {
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| "Database lock poisoned".to_string())?;
+        db::import_flight_history_source(&conn, &source_kind, &path)?
+    };
+    let _ = app.emit("astrometric://ingest-progress", &report.summary);
+    Ok(report)
+}

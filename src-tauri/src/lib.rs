@@ -798,6 +798,15 @@ pub fn run() {
             // Plan 115: Thargoid Barnacle Xenobiology & Meta-Alloy Depletion Ledger.
             commands::list_barnacle_sites,
             commands::log_barnacle_harvest_report,
+            // Plan 84: Binary RTE Galactic Map, Flight History, Expeditions & System Dossier.
+            commands::get_galaxy_binary_cloud,
+            commands::get_galaxy_binary_jumps,
+            commands::get_galaxy_epoch_summary,
+            commands::get_galaxy_system_dossier,
+            commands::save_system_field_note,
+            commands::rename_flight_expedition,
+            commands::search_galaxy_catalog,
+            commands::import_flight_history_source,
         ])
         .build(tauri::generate_context!())
         .expect("error while building YKE Network Tauri application")
