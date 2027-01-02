@@ -13,9 +13,9 @@ pub const UPDATE_LAST_CHECKED_SETTING_KEY: &str = "update_last_checked_at";
 pub const AUTO_CHECK_COOLDOWN_SECS: i64 = 6 * 60 * 60; // 6 hours
 
 pub const STABLE_UPDATE_ENDPOINT: &str =
-    "https://github.com/YKE-Technologies/AI-Relic/releases/latest/download/latest.json";
+    "https://github.com/YKE-Technologies/YKE-Network/releases/latest/download/latest.json";
 pub const NIGHTLY_UPDATE_ENDPOINT: &str =
-    "https://github.com/YKE-Technologies/AI-Relic/releases/download/nightly/latest.json";
+    "https://github.com/YKE-Technologies/YKE-Network/releases/download/nightly/latest.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

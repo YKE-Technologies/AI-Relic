@@ -1,8 +1,8 @@
 ---
-description: Canonical Project Context, Guardrails, Commands & Workflow for AI-Relic
+description: Canonical Project Context, Guardrails, Commands & Workflow for YKE Network
 ---
 
-# AI-Relic (YKE Technologies — HIP 88323 Colony Operations)
+# YKE Network (YKE Technologies — HIP 88323 Colony Operations)
 
 Standalone Windows desktop application dedicated to developing and coordinating the **HIP 88323** (`SystemAddress: 560182888811`) Elite Dangerous Trailblazers colony for **YKE Technologies (YTEC)**, framed diegetically as an authenticated pre-ban AI Relic salvaged from the California Nebula and suspended inside a YTEC fusion containment core.
 
@@ -21,7 +21,7 @@ Every architectural, mathematical, and visual decision is self-contained inside 
 ## Locked Stack & Directory Map
 
 - **Desktop Runtime:** Tauri 2 (Rust backend + Windows WebView2 + React 19 + TypeScript + Vite + Tailwind CSS 4 + Three.js + Zustand). Ships as a standalone Windows `.exe` / installer.
-- **Local Persistence:** Embedded SQLite (`rusqlite`, WAL mode) in `%APPDATA%\YTEC\AI-Relic\relic.db` plus rotating diagnostics in `logs\app.log` and `logs\crash.log`.
+- **Local Persistence:** Embedded SQLite (`rusqlite`, WAL mode) in `%APPDATA%\YTEC\YKE-Network\yke-network.db` plus rotating diagnostics in `logs\app.log` and `logs\crash.log`.
 - **Shared YTEC Backend:** Private Supabase project (Postgres + RLS + Discord OAuth + YTEC allowlist). Optional **Local-Only Mode** disables all outbound cloud sync and presence.
 - **Directory Map:**
   - `src/` — Frontend: `components/` (`ai`, `archive`, `bgs`, `bridge`, `carriers`, `commodities`, `construction`, `dashboard`, `dev`, `economy`, `engineering`, `galaxy`, `map3d`, `mining`, `missions`, `orrery2d`, `planetary`, `relic`, `settings`, `shell`, `social`, `trade`, `ui`), `lib/` (`ipc/` barrel), `store/appStore.ts`, `styles/tokens.css`, `App.tsx`, `main.tsx`.
@@ -38,7 +38,7 @@ Every architectural, mathematical, and visual decision is self-contained inside 
 1. **Squadron-Scoped Discipline (HIP 88323 Primary Home):** Keep **HIP 88323** (`560182888811`) pinned as YKE Technologies' Primary Home and default boot anchor. Outward expansion runs through the registered Squadron & dynamic intake architecture.
 2. **Zero Outbound Public Telemetry:** Never transmit YTEC build plans, carrier cargo, journals, or research notes to Raven Colonial, EDDN, EDSM, or Inara. Community market lookups (Spansh / Ardent) are strictly one-way read-only.
 3. **`f64` Physics + Floating Origin Only:** All Keplerian 4D propagation, parent-chain transforms, and distance calculations run in `f64` SI units (`m`, `s`, `rad`). Never pass raw world meters to GPU `float32`; always apply hierarchical compression or camera-relative Floating Origin subtraction (`pos_f64 - camera_f64`) before casting to `f32`. Never hallucinate stars — star fields must use real/in-game catalog data.
-4. **Local AI Core (Nadir) Off by Default & External:** Nadir (`llama-server.exe` + GGUF weights) stays outside the main installer, ships **OFF by default (Zero-AI Mode)**, downloads nothing until explicitly opted in into `%APPDATA%\YTEC\AI-Relic\relic_core\` with SHA-256 verification, binds `127.0.0.1` with a per-session bearer token, and keeps its 10-tool read-only charter untouched (no shell/filesystem write tools).
+4. **Local AI Core (Nadir) Off by Default & External:** Nadir (`llama-server.exe` + GGUF weights) stays outside the main installer, ships **OFF by default (Zero-AI Mode)**, downloads nothing until explicitly opted in into `%APPDATA%\YTEC\YKE-Network\relic_core\` with SHA-256 verification, binds `127.0.0.1` with a per-session bearer token, and keeps its 10-tool read-only charter untouched (no shell/filesystem write tools).
 5. **Privacy & Hygiene:** Never commit personal ED journals, OAuth tokens, Supabase service keys, `control-bridge.json`, or machine-specific user paths to tracked files. Store secrets in Windows Credential Manager via Tauri keyring.
 6. **Plan → Implement → Review Loop:** Create new specs in `plans/backlog/` with a concise, standalone copy-pastable **Antigravity Prompt** at the very top (right after YAML frontmatter) and a detailed follow-up prompt at the bottom. After implementation, review changes into `plans/review/<NN>-review.md`; promote a plan to `plans/completed/` and update `plans/README.md` only once code and tests pass, **every new UI component is visibly mounted in its target workspace(s)** (no orphaned widgets or placeholder math), **cloud sync tables are wired end-to-end**, and UI-touching plans are visually verified via `scripts/relic-ctl.ps1 shot` whenever the desktop app is running. Keep directory structure shallow — do not churn folders just for tidiness.
 7. **Git & Automated Shipping (`origin/master`):** Repo hooks in `.githooks/` (`git config core.hooksPath .githooks`) enforce Conventional Commits (`feat|fix|ui|perf|refactor|sync|docs|test|build|ci|chore(scope): summary`) and secret/path hygiene. Once a plan or bugfix is fully verified (`tsc --noEmit`, `vitest run`, and `cargo test --jobs 4` green), stage only its relevant files, update `CHANGELOG.md` under `[Unreleased]`, create one atomic Conventional Commit, and push directly to `origin/master`. Cut versioned GitHub Releases only via `scripts/bump-version.ps1 -Version X.Y.Z -Tag` when asked to release.

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Synchronizes the AI-Relic version across package.json, src-tauri/Cargo.toml,
+  Synchronizes the YKE Network version across package.json, src-tauri/Cargo.toml,
   and src-tauri/tauri.conf.json, with optional git commit + annotated tag.
 
 .EXAMPLE
@@ -70,7 +70,7 @@ try {
         if (Test-Path $candidate) { $cargoExe = $candidate }
     }
     if ($cargoExe) {
-        & $cargoExe update --manifest-path (Join-Path $repoRoot "src-tauri\Cargo.toml") --package ai-relic --offline 2>$null | Out-Null
+        & $cargoExe update --manifest-path (Join-Path $repoRoot "src-tauri\Cargo.toml") --package yke-network --offline 2>$null | Out-Null
     }
 
     Write-Host "Updated manifests to v${cleanVer}:"
@@ -87,7 +87,7 @@ try {
         }
         git add package.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock
         git commit -m "chore(release): $tagName"
-        git tag -a $tagName -m "AI-Relic $tagName"
+        git tag -a $tagName -m "YKE Network $tagName"
         Write-Host ""
         Write-Host "Created commit and annotated tag '$tagName'."
         Write-Host "Push when ready to trigger the GitHub Release build:"
@@ -96,7 +96,7 @@ try {
         Write-Host ""
         Write-Host "Next steps:"
         Write-Host "  1. Update CHANGELOG.md for v$cleanVer"
-        Write-Host "  2. Commit and tag: git tag -a v$cleanVer -m `"AI-Relic v$cleanVer`""
+        Write-Host "  2. Commit and tag: git tag -a v$cleanVer -m `"YKE Network v$cleanVer`""
         Write-Host "  3. Push tag to build & draft release on GitHub: git push origin v$cleanVer"
     }
 } finally {

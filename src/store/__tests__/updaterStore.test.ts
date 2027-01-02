@@ -35,7 +35,7 @@ describe("Plan 105: updaterStore", () => {
       channel: "stable",
       currentVersion: "1.9.0",
       localOnlyMode: true,
-      endpoint: "https://github.com/YKE-Technologies/AI-Relic/releases/latest/download/latest.json",
+      endpoint: "https://github.com/YKE-Technologies/YKE-Network/releases/latest/download/latest.json",
       lastCheckedAt: null,
     });
 
@@ -49,7 +49,7 @@ describe("Plan 105: updaterStore", () => {
       channel: "stable",
       currentVersion: "1.9.0",
       localOnlyMode: false,
-      endpoint: "https://github.com/YKE-Technologies/AI-Relic/releases/latest/download/latest.json",
+      endpoint: "https://github.com/YKE-Technologies/YKE-Network/releases/latest/download/latest.json",
       lastCheckedAt: null,
     });
     ipcMocks.checkForAppUpdate.mockResolvedValue({
@@ -73,7 +73,7 @@ describe("Plan 105: updaterStore", () => {
       channel: "nightly",
       currentVersion: "1.9.0",
       localOnlyMode: false,
-      endpoint: "https://github.com/YKE-Technologies/AI-Relic/releases/download/nightly/latest.json",
+      endpoint: "https://github.com/YKE-Technologies/YKE-Network/releases/download/nightly/latest.json",
       lastCheckedAt: null,
     });
     await useUpdaterStore.getState().switchChannel("nightly");

@@ -123,7 +123,7 @@ try {
         exit 1
     }
 
-    $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("ai-relic-release-" + [Guid]::NewGuid().ToString("N"))
+    $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("yke-network-release-" + [Guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Force -Path $tempDir | Out-Null
 
     $bt = [char]96
@@ -259,7 +259,7 @@ try {
             Authorization = "Bearer $token"
             Accept = "application/vnd.github+json"
             "X-GitHub-Api-Version" = "2022-11-28"
-            "User-Agent" = "AI-Relic-Local-Release/$version"
+            "User-Agent" = "YKE-Network-Local-Release/$version"
         }
 
         $apiBase = "https://api.github.com/repos/$Repo"

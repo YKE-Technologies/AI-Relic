@@ -1,4 +1,4 @@
-# AI-Relic
+# YKE Network
 
 ## DISCLAIMER: 
 1. This was created using Google's Antigravity Neon Agentic Model. If you are uncomfortable with using AI-created tools, here is your disclaimer. 
@@ -25,7 +25,7 @@ Diegetically framed as an authenticated pre-ban AI Relic suspended inside a YTEC
 
 ## Privacy, Telemetry & AI Isolation
 
-- **Zero Outbound Public Telemetry:** AI-Relic never sends squadron build plans, carrier cargo, flight journals, or notes to EDDN, EDSM, Inara, or Raven Colonial. Market and system lookups (Spansh, Ardent, Frontier GalNet) are strictly one-way read-only.
+- **Zero Outbound Public Telemetry:** YKE Network never sends squadron build plans, carrier cargo, flight journals, or notes to EDDN, EDSM, Inara, or Raven Colonial. Market and system lookups (Spansh, Ardent, Frontier GalNet) are strictly one-way read-only.
 - **Zero-AI Main Release:** The experimental local AI core (`Nadir`) and dev control bridge are gated out of default release builds at compile time via Cargo and Vite feature flags. Nothing downloads or runs in the background.
 - **Local Secrets Only:** Session credentials live in Windows Credential Manager via Tauri keyring. Build-time public server URLs live in gitignored `.env.production.local` (see [.env.example](.env.example)).
 
@@ -62,7 +62,7 @@ npx.cmd vitest run
 cargo test --manifest-path src-tauri\Cargo.toml --jobs 4
 
 # 5. Build clean Zero-AI Windows release installer
-.\rebuild-ai-relic.bat
+.\rebuild-yke-network.bat
 ```
 
 The compiled installer is written to `src-tauri\target\release\bundle\nsis\`.
